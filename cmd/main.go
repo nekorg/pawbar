@@ -382,6 +382,9 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			// The pointer is on this bar, so this is the bar whose menus
 			// can be opened next: the warm panels belong on this monitor.
 			menus.PointerPresent(true)
+			if ev.EventType == vaxis.EventPress && menus.DismissButton(ev.Button) {
+				menus.BarPressed()
+			}
 			leftHalf := true
 			if sz := vx.Size(); sz.XPixel > 0 && sz.Cols > 0 {
 				// Pixel offset within the clicked cell; inverts

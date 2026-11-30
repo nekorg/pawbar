@@ -28,6 +28,10 @@ const (
 	MsgResized       // panel resized itself; Geo carries the new position/size
 	MsgReady         // host is warm (mapped off-screen) and awaiting MsgOpen
 	MsgClosed        // menu is done and the host has parked itself warm again
+
+	// parent -> catcher. the catcher answers a click with MsgClicked.
+	MsgShow // cover the output
+	MsgHide // park off-screen
 )
 
 type Toggle int8

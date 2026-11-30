@@ -39,6 +39,13 @@ const (
 	// supervisor -> bar
 	MsgGranted // lease ID is yours; attach its wire at Path
 	MsgDenied  // no panel: Err says why
+
+	// bar -> supervisor
+	MsgMenu // this bar has a menu that closes on outside clicks (On) or no longer does
+
+	// both ways. from a bar: it was clicked, close menus on the other bars.
+	// from the supervisor: close yours.
+	MsgDismiss
 )
 
 type Msg struct {
@@ -47,7 +54,7 @@ type Msg struct {
 	Output string `cbor:",omitempty"` // this bar's monitor (MsgHello)
 	Path   string `cbor:",omitempty"` // katnip stream to attach (MsgGranted)
 	Err    string `cbor:",omitempty"` // MsgDenied
-	On     bool   `cbor:",omitempty"` // MsgPointer
+	On     bool   `cbor:",omitempty"` // MsgPointer, MsgMenu
 	Warm   bool   `cbor:",omitempty"` // MsgRelease: the panel parked itself and can be reused
 }
 
@@ -59,35 +66,89 @@ const acquireTimeout = 6 * time.Second
 // Client is a bar's connection to the supervisor. One request is in flight
 // at a time: menus open one at a time anyway.
 type Client struct {
-	mu   sync.Mutex
-	conn net.Conn
-	enc  *cbor.Encoder
-	dec  *cbor.Decoder
+	encMu sync.Mutex
+	enc   *cbor.Encoder
+	conn  net.Conn
+
+	// acqMu keeps one acquire in flight. mu guards pending, the reply slot
+	// that acquire is waiting on, and dead.
+	acqMu   sync.Mutex
+	mu      sync.Mutex
+	pending chan Msg
+	dead    bool
+
+	onDismiss func()
 }
 
-// Dial connects and announces which bar this is.
-func Dial(output string) (*Client, error) {
+// Dial connects and announces which bar this is. onDismiss runs on the
+// reader goroutine whenever the supervisor says to close this bar's menu, so
+// it must not block.
+func Dial(output string, onDismiss func()) (*Client, error) {
 	conn, err := net.Dial("unix", SocketPath())
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{conn: conn, enc: cbor.NewEncoder(conn), dec: cbor.NewDecoder(conn)}
+	c := &Client{conn: conn, enc: cbor.NewEncoder(conn), onDismiss: onDismiss}
 	if err := c.send(Msg{Type: MsgHello, Output: output}); err != nil {
 		conn.Close()
 		return nil, err
 	}
+	go c.read()
 	return c, nil
 }
 
 func (c *Client) send(m Msg) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.encMu.Lock()
+	defer c.encMu.Unlock()
 	return c.enc.Encode(m)
+}
+
+// read is the only reader of the connection: replies go to whoever is
+// acquiring, dismissals to the callback.
+func (c *Client) read() {
+	dec := cbor.NewDecoder(c.conn)
+	for {
+		var m Msg
+		if err := dec.Decode(&m); err != nil {
+			c.mu.Lock()
+			c.dead = true
+			if c.pending != nil {
+				close(c.pending)
+				c.pending = nil
+			}
+			c.mu.Unlock()
+			return
+		}
+		switch m.Type {
+		case MsgGranted, MsgDenied:
+			c.mu.Lock()
+			ch := c.pending
+			c.pending = nil
+			c.mu.Unlock()
+			if ch != nil {
+				ch <- m
+			} else if m.Type == MsgGranted {
+				// the acquire that asked for this gave up waiting. the panel
+				// never got touched, so it goes back warm.
+				c.Release(m.ID, true)
+			}
+		case MsgDismiss:
+			if c.onDismiss != nil {
+				c.onDismiss()
+			}
+		}
+	}
 }
 
 // Pointer reports that the pointer entered or left this bar, which is how
 // the supervisor decides where to keep the spares.
 func (c *Client) Pointer(on bool) error { return c.send(Msg{Type: MsgPointer, On: on}) }
+
+// Menu reports whether this bar has a menu open that outside clicks close.
+func (c *Client) Menu(on bool) error { return c.send(Msg{Type: MsgMenu, On: on}) }
+
+// Dismiss reports a click on this bar, which closes menus on every other bar.
+func (c *Client) Dismiss() error { return c.send(Msg{Type: MsgDismiss}) }
 
 // Release hands a leased panel back. warm says the panel answered MsgClose by
 // parking itself, so the supervisor can put it straight back in the pool;
@@ -99,23 +160,55 @@ func (c *Client) Release(id uint64, warm bool) error {
 // Acquire leases a panel for this bar's output and returns its id and the
 // katnip stream path to attach to.
 func (c *Client) Acquire() (uint64, string, error) {
+	c.acqMu.Lock()
+	defer c.acqMu.Unlock()
+
+	ch := make(chan Msg, 1)
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	if c.dead {
+		c.mu.Unlock()
+		return 0, "", net.ErrClosed
+	}
+	c.pending = ch
+	c.mu.Unlock()
 
-	if err := c.enc.Encode(Msg{Type: MsgAcquire}); err != nil {
+	if err := c.send(Msg{Type: MsgAcquire}); err != nil {
+		c.abandon(ch)
 		return 0, "", err
 	}
-	c.conn.SetReadDeadline(time.Now().Add(acquireTimeout))
-	defer c.conn.SetReadDeadline(time.Time{})
 
-	var m Msg
-	if err := c.dec.Decode(&m); err != nil {
-		return 0, "", err
+	t := time.NewTimer(acquireTimeout)
+	defer t.Stop()
+	select {
+	case m, ok := <-ch:
+		if !ok {
+			return 0, "", net.ErrClosed
+		}
+		if m.Type != MsgGranted {
+			return 0, "", &Error{m.Err}
+		}
+		return m.ID, m.Path, nil
+	case <-t.C:
+		c.abandon(ch)
+		return 0, "", os.ErrDeadlineExceeded
 	}
-	if m.Type != MsgGranted {
-		return 0, "", &Error{m.Err}
+}
+
+// abandon stops waiting on ch, so a late grant is handed straight back.
+func (c *Client) abandon(ch chan Msg) {
+	c.mu.Lock()
+	if c.pending == ch {
+		c.pending = nil
 	}
-	return m.ID, m.Path, nil
+	c.mu.Unlock()
+	// the reader may have taken the slot just before we cleared it
+	select {
+	case m, ok := <-ch:
+		if ok && m.Type == MsgGranted {
+			c.Release(m.ID, true)
+		}
+	default:
+	}
 }
 
 func (c *Client) Close() error { return c.conn.Close() }

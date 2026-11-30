@@ -203,15 +203,6 @@ func (s *supervisor) run() int {
 	}
 }
 
-// spawner is where menu panels come from: the shared instance, or a kitty
-// process each. Nil means the default, which is a process each.
-func (s *supervisor) spawner() func(outputs.Monitor) (*katnip.Panel, error) {
-	if s.host == nil {
-		return nil
-	}
-	return menus.Spawner(s.host)
-}
-
 // startHost brings up the shared instance with cfg as its first panel. kitty
 // lives as long as it has a window, so the instance is exactly as long-lived
 // as the bars and menus in it: the first bar pays for it, and every panel
@@ -238,7 +229,7 @@ func (s *supervisor) startHost(cfg katnip.Config) (*katnip.Panel, error) {
 	}()
 
 	// The pool had nowhere to put a spare until now.
-	s.panels.rehost(s.spawner())
+	s.panels.rehost(s.host)
 	return first, nil
 }
 

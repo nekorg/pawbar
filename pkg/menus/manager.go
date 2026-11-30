@@ -103,7 +103,40 @@ func openRoot(o owner, name string, at Anchor, wCells, hCells int, autoClose boo
 		// the user is looking at; the other goes away.
 		raced.close()
 	}
+	syncMenu()
 	return h, nil
+}
+
+// menuSync makes reading the menu state and reporting it one step, so two
+// racing reports cannot leave a stale state as the last word.
+var menuSync sync.Mutex
+
+// syncMenu tells the supervisor whether this bar has a menu up that outside
+// clicks should close, which is what puts the catchers on screen.
+func syncMenu() {
+	menuSync.Lock()
+	defer menuSync.Unlock()
+	mgr.mu.Lock()
+	t := mgr.current
+	mgr.mu.Unlock()
+	panels().menu(t != nil && t.dismissable())
+}
+
+// dismissLocal closes this bar's menu if outside clicks may close it.
+func dismissLocal() {
+	mgr.mu.Lock()
+	t := mgr.current
+	mgr.mu.Unlock()
+	if t != nil && t.dismissable() {
+		t.close()
+	}
+}
+
+// BarPressed handles a button press anywhere on the bar. to an open menu that
+// is a click outside it, here and on every other bar.
+func BarPressed() {
+	go dismissLocal()
+	panels().dismiss()
 }
 
 // acquire gets a panel to put a menu in, from the supervisor when there is
@@ -128,6 +161,7 @@ func (m *manager) noteClosed(t *tree) {
 	m.lastClosed = t.owner
 	m.lastClosedAt = time.Now()
 	m.mu.Unlock()
+	syncMenu()
 }
 
 // tree is one open menu: a root panel plus its chain of submenu panels,
@@ -196,6 +230,14 @@ func (t *tree) close() {
 	for i := len(panels) - 1; i >= 0; i-- {
 		panels[i].shutdown()
 	}
+	syncMenu()
+}
+
+// dismissable reports whether an outside click should close the tree.
+func (t *tree) dismissable() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.autoClose && !t.closed
 }
 
 // closeBelow closes every panel deeper than h (used when the hovered

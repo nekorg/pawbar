@@ -67,6 +67,10 @@ func RegisterHost() {
 		logging.SetupFileOnly(hostInstance)
 		return runHost(k, rw)
 	})
+	katnip.RegisterFunc(catcherInstance, func(k *katnip.Kitty, rw io.ReadWriter) int {
+		logging.SetupFileOnly(catcherInstance)
+		return runCatcher(k, rw)
+	})
 }
 
 // Session is a menu app's handle to its panel: the vaxis screen, the

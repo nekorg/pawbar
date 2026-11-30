@@ -44,6 +44,10 @@ type panelConn struct {
 type panelSource interface {
 	acquire() (*panelConn, error)
 	pointer(on bool)
+	// menu says whether this bar has a menu outside clicks should close
+	menu(on bool)
+	// dismiss tells the other bars this one was clicked
+	dismiss()
 }
 
 var (
@@ -71,7 +75,8 @@ func panels() panelSource {
 }
 
 func dial() panelSource {
-	c, err := lease.Dial(monitor.Self())
+	// off the lease reader: closing a menu writes to its panel, which can block
+	c, err := lease.Dial(monitor.Self(), func() { go dismissLocal() })
 	if err != nil {
 		logging.Log.Warn().Msgf("menus: no panel broker (%v); spawning menu panels locally", err)
 		return local{}
@@ -83,6 +88,8 @@ func dial() panelSource {
 type leased struct {
 	client *lease.Client
 	on     atomic.Bool
+	// guarded by menuSync
+	menuOn bool
 }
 
 func (s *leased) acquire() (*panelConn, error) {
@@ -113,6 +120,22 @@ func (s *leased) pointer(on bool) {
 	}
 }
 
+func (s *leased) menu(on bool) {
+	if s.menuOn == on {
+		return
+	}
+	s.menuOn = on
+	if err := s.client.Menu(on); err != nil {
+		logging.Log.Debug().Msgf("menus: reporting the menu: %v", err)
+	}
+}
+
+func (s *leased) dismiss() {
+	if err := s.client.Dismiss(); err != nil {
+		logging.Log.Debug().Msgf("menus: reporting a bar click: %v", err)
+	}
+}
+
 // local is the fallback for a bar running without a supervisor (started by
 // hand, or during development): it spawns its own panel per menu, cold. No
 // pooling — one bar on its own has nobody to share spares with, and the
@@ -132,6 +155,10 @@ func (local) acquire() (*panelConn, error) {
 }
 
 func (local) pointer(bool) {}
+
+// a bar on its own has no catcher and no other bars to tell
+func (local) menu(bool) {}
+func (local) dismiss()  {}
 
 func newConn(rw io.ReadWriter, release func(bool), free func()) *panelConn {
 	var freeOnce, releaseOnce sync.Once

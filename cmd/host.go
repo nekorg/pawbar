@@ -30,6 +30,8 @@ func hostOverrides(extra []string) []string {
 	o = append(o,
 		"window_margin_width=0",
 		"background_opacity=1",
+		// lets the menu catchers alone drop to 0, see menus.CatcherSpawner
+		"dynamic_background_opacity=yes",
 	)
 	return append(o, extra...)
 }
