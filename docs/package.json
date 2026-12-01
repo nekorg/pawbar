@@ -8,6 +8,6 @@
   "devDependencies": {
     "vitepress": "^2.0.0-alpha.21",
     "vitepress-plugin-group-icons": "^1.6.3",
-    "vitepress-theme-pawbar": "^0.2.0"
+    "vitepress-theme-pawbar": "^0.2.1"
   }
 }
