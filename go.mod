@@ -6,6 +6,7 @@ replace go.rockorager.dev/vaxis => ./vaxis
 
 require (
 	github.com/Wifx/gonetworkmanager/v3 v3.2.0
+	github.com/anatol/uevent.go v1.0.1
 	github.com/codelif/gorsvg v0.1.1
 	github.com/codelif/outputs v0.1.0
 	github.com/codelif/pulseaudio v1.2.0
@@ -15,7 +16,6 @@ require (
 	github.com/go-text/typesetting v0.3.5
 	github.com/godbus/dbus/v5 v5.1.0
 	github.com/itchyny/timefmt-go v0.1.6
-	github.com/jochenvg/go-udev v0.0.0-20240801134859-b65ed646224b
 	github.com/nekorg/katnip v0.4.0
 	github.com/rs/zerolog v1.35.1
 	github.com/shirou/gopsutil/v3 v3.24.5
@@ -29,7 +29,6 @@ require (
 	github.com/codelif/shmstream v0.1.0 // indirect
 	github.com/go-ole/go-ole v1.2.6 // indirect
 	github.com/jezek/xgb v1.3.0 // indirect
-	github.com/jkeiser/iter v0.0.0-20200628201005-c8aa0ae784d1 // indirect
 	github.com/lufia/plan9stats v0.0.0-20211012122336-39d0f177ccd0 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect

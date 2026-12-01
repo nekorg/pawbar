@@ -10,7 +10,6 @@ Currently, you have to manually compile and install `pawbar`.
 The following dependencies are required at compile time:
 ### Dependencies
  - `go`
- - `udev`
  - `librsvg`
 
 At runtime, external-monitor brightness additionally needs the `i2c-dev`

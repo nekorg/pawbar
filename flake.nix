@@ -29,9 +29,8 @@
           # pawbar only ever runs inside a kitty it spawned itself, so the
           # terminal compatibility layer in vaxis is dead weight
           tags = [ "kittyonly" ];
-          vendorHash = "sha256-eTgDxzV1ZZ0zdE+S5U4WWXgFLzFhT6KX57d0txq8iTU=";
+          vendorHash = "sha256-O4SzxirLbNW0rQh0ANp/wgG6Kk6wK3/PMRd3Z32N/yc=";
           buildInputs = with pkgs; [
-            udev
             librsvg
             cairo
           ];

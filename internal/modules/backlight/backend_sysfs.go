@@ -7,7 +7,6 @@
 package backlight
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -15,10 +14,11 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/anatol/uevent.go"
 	"github.com/godbus/dbus/v5"
-	"github.com/jochenvg/go-udev"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/pkg/module"
+	"golang.org/x/sys/unix"
 )
 
 // The kernel backlight class: internal panels.
@@ -147,43 +147,46 @@ func (b *sysfsBackend) setViaBrightnessctl(raw int) error {
 	return nil
 }
 
-// udevSource emits a signal for every backlight udev event.
+// udevSource emits a signal for every backlight uevent.
 func udevSource() module.Source[struct{}] {
 	return module.NewSource(func(emit func(struct{})) (module.Conn, error) {
-		u := udev.Udev{}
-		monitor := u.NewMonitorFromNetlink("udev")
-		if err := monitor.FilterAddMatchSubsystem("backlight"); err != nil {
-			return nil, err
-		}
-		cctx, cancel := context.WithCancel(context.Background())
-		devChan, errChan, err := monitor.DeviceChan(cctx)
-		if err != nil || devChan == nil || errChan == nil {
-			cancel()
-			if err == nil {
-				err = fmt.Errorf("failed to initialize backlight udev monitor")
-			}
+		f, err := openUevent()
+		if err != nil {
 			return nil, err
 		}
 		go func() {
-			defer logging.Recover("backlight.udev")
+			defer logging.Recover("backlight.uevent")
+			dec := uevent.NewDecoder(f)
 			for {
-				select {
-				case d, ok := <-devChan:
-					if !ok || d == nil {
-						logging.Log.Warn().Msg("backlight: udev monitor closed; live brightness updates stopped")
-						return
+				ev, err := dec.Decode()
+				if err != nil {
+					if !errors.Is(err, os.ErrClosed) {
+						logging.Log.Warn().Msgf("backlight: uevent: %v; live brightness updates stopped", err)
 					}
-					emit(struct{}{})
-				case e := <-errChan:
-					if e != nil {
-						logging.Log.Warn().Msgf("backlight: udev monitor: %v; live brightness updates stopped", e)
-						return
-					}
-				case <-cctx.Done():
 					return
+				}
+				if ev.Subsystem == "backlight" {
+					emit(struct{}{})
 				}
 			}
 		}()
-		return module.ConnFuncs{StopFn: cancel}, nil
+		return module.ConnFuncs{StopFn: func() { f.Close() }}, nil
 	})
+}
+
+// openUevent joins the kernel's uevent multicast group. parsing is
+// github.com/anatol/uevent.go's Decoder; its Reader isn't used because it binds
+// pid=getpid (EADDRINUSE on a second socket or after a reload) and blocks in
+// read(2) where Close can't wake it. pid 0 lets the kernel pick a port, and
+// the nonblocking fd puts reads on the netpoller so Close does unblock them.
+func openUevent() (*os.File, error) {
+	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_NONBLOCK|unix.SOCK_CLOEXEC, unix.NETLINK_KOBJECT_UEVENT)
+	if err != nil {
+		return nil, fmt.Errorf("uevent socket: %w", err)
+	}
+	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK, Groups: 1}); err != nil {
+		unix.Close(fd)
+		return nil, fmt.Errorf("uevent bind: %w", err)
+	}
+	return os.NewFile(uintptr(fd), "uevent"), nil
 }
