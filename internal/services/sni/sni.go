@@ -17,8 +17,6 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
-	"github.com/godbus/dbus/v5/introspect"
-	"github.com/godbus/dbus/v5/prop"
 	"github.com/nekorg/pawbar/internal/logging"
 )
 
@@ -109,7 +107,7 @@ type Service struct {
 	watchers map[string]chan struct{}
 
 	// Properties when acting as watcher
-	props *prop.Properties
+	props *watcherProps
 	hosts map[string]bool // track registered hosts
 	// publishMu serializes taking a snapshot of items and publishing it.
 	// See publishItems.
@@ -402,7 +400,7 @@ func (s *Service) attemptWatcherTakeover() {
 	// Restore items to properties
 	s.publishItems()
 	if s.props != nil {
-		s.props.SetMust(ifaceWatcher, "IsStatusNotifierHostRegistered", s.isAnyHostRegistered())
+		s.props.set("IsStatusNotifierHostRegistered", s.isAnyHostRegistered())
 	}
 
 	// Start monitoring all existing items since we're now the watcher,
@@ -467,7 +465,7 @@ func (w *watcherServer) RegisterStatusNotifierHost(sender dbus.Sender, service s
 	w.s.mu.Unlock()
 
 	// Update property
-	w.s.props.SetMust(ifaceWatcher, "IsStatusNotifierHostRegistered", w.s.isAnyHostRegistered())
+	w.s.props.set("IsStatusNotifierHostRegistered", w.s.isAnyHostRegistered())
 
 	// Emit signal
 	w.s.conn.Emit(pathWatcher, sigHostRegistered)
@@ -482,36 +480,14 @@ const (
 )
 
 func (s *Service) exportWatcher() error {
-	// Create properties map
-	propsSpec := map[string]map[string]*prop.Prop{
-		ifaceWatcher: {
-			"RegisteredStatusNotifierItems": {
-				Value:    s.getRegisteredItems(),
-				Writable: false,
-				Emit:     prop.EmitTrue,
-				Callback: func(c *prop.Change) *dbus.Error {
-					c.Value = s.getRegisteredItems()
-					return nil
-				},
-			},
-			"IsStatusNotifierHostRegistered": {
-				Value:    s.isAnyHostRegistered(),
-				Writable: false,
-				Emit:     prop.EmitTrue,
-				Callback: func(c *prop.Change) *dbus.Error {
-					c.Value = s.isAnyHostRegistered()
-					return nil
-				},
-			},
-			"ProtocolVersion": {
-				Value:    int32(0),
-				Writable: false,
-				Emit:     prop.EmitFalse,
-			},
-		},
-	}
-
-	props, err := prop.Export(s.conn, pathWatcher, propsSpec)
+	props, err := exportWatcherProps(s.conn, map[string]any{
+		"RegisteredStatusNotifierItems":  s.getRegisteredItems(),
+		"IsStatusNotifierHostRegistered": s.isAnyHostRegistered(),
+		"ProtocolVersion":                int32(0),
+	}, map[string]bool{
+		"RegisteredStatusNotifierItems":  true,
+		"IsStatusNotifierHostRegistered": true,
+	})
 	if err != nil {
 		return err
 	}
@@ -519,7 +495,10 @@ func (s *Service) exportWatcher() error {
 
 	// Export the watcher methods
 	ws := &watcherServer{s: s}
-	if err := s.conn.Export(ws, pathWatcher, ifaceWatcher); err != nil {
+	if err := s.conn.ExportMethodTable(map[string]any{
+		"RegisterStatusNotifierItem": ws.RegisterStatusNotifierItem,
+		"RegisterStatusNotifierHost": ws.RegisterStatusNotifierHost,
+	}, pathWatcher, ifaceWatcher); err != nil {
 		return err
 	}
 
@@ -546,8 +525,7 @@ func (s *Service) exportWatcher() error {
 		</interface>
 	</node>`
 
-	if err := s.conn.Export(introspect.Introspectable(introspectXML), pathWatcher,
-		"org.freedesktop.DBus.Introspectable"); err != nil {
+	if err := exportIntrospect(s.conn, pathWatcher, introspectXML); err != nil {
 		return err
 	}
 	rootXML := `
@@ -555,21 +533,13 @@ func (s *Service) exportWatcher() error {
         <node name="StatusNotifierWatcher"/>
         <node name="StatusNotifierHost"/>
     </node>`
-	if err := s.conn.Export(
-		introspect.Introspectable(rootXML),
-		dbus.ObjectPath("/"),
-		"org.freedesktop.DBus.Introspectable",
-	); err != nil {
+	if err := exportIntrospect(s.conn, dbus.ObjectPath("/"), rootXML); err != nil {
 		return err
 	}
 
 	// (Optional) introspection for the host path too
 	hostXML := `<node><interface name="org.kde.StatusNotifierHost"/></node>`
-	if err := s.conn.Export(
-		introspect.Introspectable(hostXML),
-		pathHost,
-		"org.freedesktop.DBus.Introspectable",
-	); err != nil {
+	if err := exportIntrospect(s.conn, pathHost, hostXML); err != nil {
 		logging.Log.Warn().Msgf("sni: exporting host introspection: %v", err)
 	}
 
@@ -605,7 +575,7 @@ func (s *Service) publishItems() {
 	}
 	s.publishMu.Lock()
 	defer s.publishMu.Unlock()
-	s.props.SetMust(ifaceWatcher, "RegisteredStatusNotifierItems", s.getRegisteredItems())
+	s.props.set("RegisteredStatusNotifierItems", s.getRegisteredItems())
 }
 
 func (s *Service) isAnyHostRegistered() bool {
@@ -625,7 +595,7 @@ func (s *Service) registerHost() error {
 	if _, err := s.conn.RequestName(s.hostName, dbus.NameFlagDoNotQueue); err != nil {
 		logging.Log.Warn().Msgf("sni: requesting host name %s: %v", s.hostName, err)
 	}
-	if err := s.conn.Export(struct{}{}, pathHost, ifaceHost); err != nil {
+	if err := s.conn.ExportMethodTable(map[string]any{}, pathHost, ifaceHost); err != nil {
 		logging.Log.Warn().Msgf("sni: exporting host object: %v", err)
 	}
 
@@ -642,7 +612,7 @@ func (s *Service) registerHost() error {
 	s.hosts[s.hostName] = true
 	s.mu.Unlock()
 	if s.props != nil {
-		s.props.SetMust(ifaceWatcher, "IsStatusNotifierHostRegistered", s.isAnyHostRegistered())
+		s.props.set("IsStatusNotifierHostRegistered", s.isAnyHostRegistered())
 	}
 	s.conn.Emit(pathWatcher, sigHostRegistered)
 
@@ -1006,8 +976,7 @@ func (s *Service) loop() {
 							s.mu.Unlock()
 
 							if s.owned && s.props != nil {
-								s.props.SetMust(ifaceWatcher, "IsStatusNotifierHostRegistered",
-									s.isAnyHostRegistered())
+								s.props.set("IsStatusNotifierHostRegistered", s.isAnyHostRegistered())
 							}
 						} else {
 							s.mu.Unlock()
