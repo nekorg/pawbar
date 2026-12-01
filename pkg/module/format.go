@@ -12,10 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"text/template"
 	"time"
 
 	"github.com/itchyny/timefmt-go"
+	"github.com/nekorg/pawbar/internal/template"
 	"gopkg.in/yaml.v3"
 )
 
