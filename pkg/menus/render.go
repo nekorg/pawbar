@@ -62,13 +62,15 @@ func newListRenderer(win vaxis.Window, fg color.Color) *listRenderer {
 	return r
 }
 
-func (r *listRenderer) draw(st *listState, showIcons bool) {
+// draw places every icon on every frame: vaxis deletes graphics a frame does
+// not place again. unchanged placements are not resent, so this is free.
+func (r *listRenderer) draw(st *listState) {
 	for i := range st.items {
 		it := &st.items[i]
 		if it.Separator {
 			r.drawSeparator(i)
 		} else {
-			r.drawItem(it, i, st, showIcons)
+			r.drawItem(it, i, st)
 		}
 	}
 }
@@ -102,7 +104,7 @@ func (r *listRenderer) itemStyle(it *wire.Item, row int, st *listState) vaxis.St
 	return style
 }
 
-func (r *listRenderer) drawItem(it *wire.Item, row int, st *listState, showIcons bool) {
+func (r *listRenderer) drawItem(it *wire.Item, row int, st *listState) {
 	style := r.itemStyle(it, row, st)
 	iconColor := r.fg
 	if it.Disabled {
@@ -119,7 +121,7 @@ func (r *listRenderer) drawItem(it *wire.Item, row int, st *listState, showIcons
 		r.win.New(w-1, row, 1, 1).Println(0, vaxis.Segment{Text: submenuArrow, Style: style})
 	}
 
-	if showIcons && gutterMark(it) == "" &&
+	if gutterMark(it) == "" &&
 		(it.IconData != nil || it.IconPath != "" || it.IconName != "") {
 		r.renderIcon(it, row, iconColor)
 	}

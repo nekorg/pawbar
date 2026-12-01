@@ -366,13 +366,13 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		case vaxis.FocusOut:
 			menus.PointerPresent(false)
 			engine.PointerLeft()
-			updateMouseShape(vx, vaxis.MouseShapeDefault, &mouseShape)
+			updateMouseShape(vx, render, vaxis.MouseShapeDefault, &mouseShape)
 			haveLastHit = false
 		case vaxis.Mouse:
 			if ev.EventType == vaxis.EventLeave {
 				menus.PointerPresent(false)
 				engine.PointerLeft()
-				updateMouseShape(vx, vaxis.MouseShapeDefault, &mouseShape)
+				updateMouseShape(vx, render, vaxis.MouseShapeDefault, &mouseShape)
 				haveLastHit = false
 				return false
 			}
@@ -406,7 +406,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			if ok {
 				shape = hit.Shape
 			}
-			updateMouseShape(vx, shape, &mouseShape)
+			updateMouseShape(vx, render, shape, &mouseShape)
 		case vaxis.QuitEvent:
 			log.Info().Msg("received exit signal")
 			return true
@@ -508,7 +508,7 @@ func setTextCell(sh *textrun.Shaper, size vaxis.Resize) {
 	sh.SetCellSize(size.XPixel/size.Cols, size.YPixel/size.Rows)
 }
 
-func updateMouseShape(vx *vaxis.Vaxis, target vaxis.MouseShape, old *vaxis.MouseShape) {
+func updateMouseShape(vx *vaxis.Vaxis, render func(), target vaxis.MouseShape, old *vaxis.MouseShape) {
 	if target == "" {
 		target = vaxis.MouseShapeDefault
 	}
@@ -517,7 +517,9 @@ func updateMouseShape(vx *vaxis.Vaxis, target vaxis.MouseShape, old *vaxis.Mouse
 	}
 	*old = target
 	vx.SetMouseShape(target)
-	vx.Render()
+	// a full frame, not a bare vx.Render: vaxis deletes every graphic the
+	// frame did not place again, so that would blank the icons
+	render()
 }
 
 // newestMotion collapses a burst of pointer motion down to its latest event.

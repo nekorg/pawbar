@@ -273,8 +273,8 @@ func listApp(s *Session) int {
 		}
 	}
 
-	draw := func(icons bool) {
-		r.draw(st, icons)
+	draw := func() {
+		r.draw(st)
 		s.Render()
 	}
 
@@ -288,12 +288,12 @@ func listApp(s *Session) int {
 			case vaxis.Redraw:
 				// Posted (among others) when an icon finishes its
 				// async encode; redraw so cached images get placed.
-				draw(true)
+				draw()
 
 			case vaxis.Resize:
 				r = newListRenderer(s.Window(), fg)
 				r.win.Clear()
-				draw(true)
+				draw()
 
 			case vaxis.Mouse:
 				switch ev.EventType {
@@ -313,7 +313,7 @@ func listApp(s *Session) int {
 						click()
 					}
 				}
-				draw(false)
+				draw()
 
 			case vaxis.Key:
 				if ev.EventType != vaxis.EventPress {
@@ -324,12 +324,12 @@ func listApp(s *Session) int {
 					st.navigate(-1)
 					st.closeSub() // keys are deliberate; no grace
 					st.hover()
-					draw(false)
+					draw()
 				case ev.Keycode == vaxis.KeyDown || ev.Keycode == 'j':
 					st.navigate(+1)
 					st.closeSub()
 					st.hover()
-					draw(false)
+					draw()
 				case ev.Keycode == vaxis.KeyEnter:
 					if st.selectable(st.row) {
 						st.send(wire.Msg{Type: wire.MsgClicked, ItemID: st.items[st.row].ID})
@@ -345,11 +345,11 @@ func listApp(s *Session) int {
 
 		case <-timerC(st.openTimer):
 			st.openFired()
-			draw(false)
+			draw()
 
 		case <-timerC(st.closeTimer):
 			st.closeFired()
-			draw(false)
+			draw()
 
 		case m, ok := <-s.Messages():
 			if !ok {
@@ -363,7 +363,7 @@ func listApp(s *Session) int {
 			// New items mean new wire IDs; drop the stale icon cache.
 			r = newListRenderer(s.Window(), fg)
 			r.win.Clear()
-			draw(true)
+			draw()
 			w, h := listDims(st.items)
 			cols, rows := r.win.Size()
 			switch {
