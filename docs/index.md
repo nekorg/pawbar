@@ -4,7 +4,7 @@ layout: home
 
 hero:
   name: pawbar
-  text: Kat vibes for your desktop
+  text: "Kat vibes for <em>your desktop.</em>"
   tagline: kitten-panel based desktop status bar
   actions:
     - theme: brand

@@ -6,7 +6,4 @@
  * SPDX-License-Identifier: bsd
  */
 
-import Theme from 'vitepress/theme'
-import './styles.css'
-
-export default Theme
+export { default } from 'vitepress-theme-pawbar'

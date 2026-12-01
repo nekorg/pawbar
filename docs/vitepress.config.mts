@@ -1,9 +1,9 @@
-import {
-  defineConfig,
-} from 'vitepress'
+import { defineConfig } from 'vitepress'
+import pawbar from 'vitepress-theme-pawbar/config'
 
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
+  extends: pawbar,
   title: "pawbar",
   description: "Kat vibes for your desktop",
   srcExclude: ['**/README.md'],
@@ -12,24 +12,9 @@ export default defineConfig({
     [
       'link',
       { rel: 'icon', type: 'image/svg+xml', href: '/pawbar.svg' }
-    ],
-    [
-      'link',
-      {
-        rel: 'stylesheet',
-        href: 'https://fonts.googleapis.com/css2?family=Karla:wght@400;500;700&family=Source+Code+Pro:wght@400;500;700&display=swap'
-      }
-    ],
-    [
-      'link',
-      {
-        rel: 'stylesheet',
-        href: 'https://www.nerdfonts.com/assets/css/webfont.css'
-      }
     ]
   ],
   themeConfig: {
-    logo: '/pawbar.svg',
     outline: [2, 3],
     search: { provider: 'local' },
     // https://vitepress.dev/reference/default-theme-config
