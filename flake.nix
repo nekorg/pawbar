@@ -25,11 +25,11 @@
           pname = "pawbar";
           version = "0-unstable-2025-08-31";
           src = ./.;
-          subPackages = [ "cmd/pawbar" ];
+          subPackages = [ "." ];
           # pawbar only ever runs inside a kitty it spawned itself, so the
           # terminal compatibility layer in vaxis is dead weight
           tags = [ "kittyonly" ];
-          vendorHash = "sha256-DUjfFrmpjSUWDicncTXvL1mnnPqEEKGyz6PTLEnGD7E=";
+          vendorHash = "sha256-eTgDxzV1ZZ0zdE+S5U4WWXgFLzFhT6KX57d0txq8iTU=";
           buildInputs = with pkgs; [
             udev
             librsvg
