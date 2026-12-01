@@ -1,5 +1,5 @@
 RESVG := native/resvg/target/release/libpawbar_resvg.a
-TAGS ?= kittyonly
+TAGS ?= kittyonly,netgo
 
 .PHONY: all pawbar resvg test clean
 

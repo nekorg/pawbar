@@ -41,7 +41,11 @@
           subPackages = [ "." ];
           # pawbar only ever runs inside a kitty it spawned itself, so the
           # terminal compatibility layer in vaxis is dead weight
-          tags = [ "kittyonly" ];
+          # netgo: pure go resolver, pawbar does no dns and libresolv goes away
+          tags = [
+            "kittyonly"
+            "netgo"
+          ];
           vendorHash = "sha256-7++BBl6TtjfZKhupTuhQXkLgPuhGbaAJm+xCWU92v/M=";
           # through the env, not a #cgo line: see internal/svg
           env.CGO_LDFLAGS = "${resvg}/lib/libpawbar_resvg.a";

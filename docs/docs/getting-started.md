@@ -26,7 +26,7 @@ make
 
 The `kittyonly` tag drops the terminal compatibility layer, which pawbar has no
 use for: it only ever runs inside a kitty it spawned itself. Building without it
-still works (`make TAGS=`) and is what you want if you are testing against
+still works (`make TAGS=netgo`) and is what you want if you are testing against
 upstream vaxis.
 
 A bare `go build` fails with undefined `pawbar_svg_*` references: the svg
