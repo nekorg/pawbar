@@ -2,8 +2,6 @@ github.com/Wifx/gonetworkmanager/v3 v3.2.0 h1:qYBNHTSCRg+cwXRFlAYrlAGyPid9MPy9vd
 github.com/Wifx/gonetworkmanager/v3 v3.2.0/go.mod h1:JPAftRDTjp5o37GNOYytCzerFU8ZjudV/jC/g41kvHE=
 github.com/anatol/uevent.go v1.0.1 h1:p28ivKinE87sf0hfzvLBv5Dlu8XnNQDYdh/K/gGIVbE=
 github.com/anatol/uevent.go v1.0.1/go.mod h1:h/9exRJPbae3O9/DICbplzjY5yQ7alypsuWErAVIplA=
-github.com/codelif/gorsvg v0.1.1 h1:EoG/viWQbtL9fabCvPZgsixIz2ffOGydEj1vq0Yfa5s=
-github.com/codelif/gorsvg v0.1.1/go.mod h1:cXVdsYlvdqygLesNWkXOaleeeL1RhBJfDcSmghY7TJQ=
 github.com/codelif/outputs v0.1.0 h1:qKISjFRoJgD6KDvBer8QEjXGsChFlvmyH6p5aNivRo8=
 github.com/codelif/outputs v0.1.0/go.mod h1:Xh071cMvrv+e1krHKW5fwbHwWinQPLO50unk+D/onMA=
 github.com/codelif/pulseaudio v1.2.0 h1:RQFB33mSOm4w83BbGfEwN4w42xGi7ipDJe3+5EUU0rA=

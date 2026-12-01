@@ -7,7 +7,6 @@ replace go.rockorager.dev/vaxis => ./vaxis
 require (
 	github.com/Wifx/gonetworkmanager/v3 v3.2.0
 	github.com/anatol/uevent.go v1.0.1
-	github.com/codelif/gorsvg v0.1.1
 	github.com/codelif/outputs v0.1.0
 	github.com/codelif/pulseaudio v1.2.0
 	github.com/codelif/xdgicons v0.4.0

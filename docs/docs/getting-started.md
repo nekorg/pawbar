@@ -10,7 +10,7 @@ Currently, you have to manually compile and install `pawbar`.
 The following dependencies are required at compile time:
 ### Dependencies
  - `go`
- - `librsvg`
+ - `cargo` (rust), for the svg renderer
 
 At runtime, external-monitor brightness additionally needs the `i2c-dev`
 kernel module and access to `/dev/i2c-*`; see the
@@ -21,12 +21,17 @@ Clone and compile `pawbar`
 ```sh
 git clone --recurse-submodules https://github.com/nekorg/pawbar
 cd pawbar
-go build -tags kittyonly .
+make
 ```
 
 The `kittyonly` tag drops the terminal compatibility layer, which pawbar has no
 use for: it only ever runs inside a kitty it spawned itself. Building without it
-still works and is what you want if you are testing against upstream vaxis.
+still works (`make TAGS=`) and is what you want if you are testing against
+upstream vaxis.
+
+A bare `go build` fails with undefined `pawbar_svg_*` references: the svg
+renderer is a rust static library that `make` builds first and hands to the
+linker through `CGO_LDFLAGS`.
 
 Install using the installation script:
 ```sh

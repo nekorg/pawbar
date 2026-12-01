@@ -19,6 +19,19 @@
         pkgs = import nixpkgs {
           inherit system;
         };
+        resvg = pkgs.rustPlatform.buildRustPackage {
+          pname = "pawbar-resvg";
+          version = "0.1.0";
+          src = ./native/resvg;
+          cargoLock.lockFile = ./native/resvg/Cargo.lock;
+          doCheck = false;
+          # the stock install hook only picks up binaries and shared libs
+          installPhase = ''
+            runHook preInstall
+            install -Dm644 target/*/release/libpawbar_resvg.a -t $out/lib
+            runHook postInstall
+          '';
+        };
       in
       {
         packages.default = pkgs.buildGoModule (finalAttrs: {
@@ -29,12 +42,9 @@
           # pawbar only ever runs inside a kitty it spawned itself, so the
           # terminal compatibility layer in vaxis is dead weight
           tags = [ "kittyonly" ];
-          vendorHash = "sha256-O4SzxirLbNW0rQh0ANp/wgG6Kk6wK3/PMRd3Z32N/yc=";
-          buildInputs = with pkgs; [
-            librsvg
-            cairo
-          ];
-          nativeBuildInputs = with pkgs; [ pkg-config ];
+          vendorHash = "sha256-7++BBl6TtjfZKhupTuhQXkLgPuhGbaAJm+xCWU92v/M=";
+          # through the env, not a #cgo line: see internal/svg
+          env.CGO_LDFLAGS = "${resvg}/lib/libpawbar_resvg.a";
         });
       }
     );

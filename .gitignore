@@ -267,3 +267,6 @@ $RECYCLE.BIN/
 
 **/.vitepress/dist
 **/.vitepress/cache
+
+# rust
+native/resvg/target

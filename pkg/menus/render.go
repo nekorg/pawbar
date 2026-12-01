@@ -16,9 +16,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/codelif/gorsvg"
 	"github.com/codelif/xdgicons/missing"
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/internal/svg"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 	"go.rockorager.dev/vaxis"
 	"golang.org/x/image/colornames"
@@ -230,9 +230,9 @@ func loadIcon(path, name string, c color.Color) (image.Image, error) {
 	switch ext {
 	case ".svg":
 		if isSymbolic {
-			return gorsvg.DecodeWithColor(f, 48, 48, c)
+			return svg.DecodeWithColor(f, 48, 48, c)
 		}
-		return gorsvg.Decode(f, 48, 48)
+		return svg.Decode(f, 48, 48)
 	case ".png":
 		return png.Decode(f)
 	default:

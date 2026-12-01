@@ -17,9 +17,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/codelif/gorsvg"
 	"github.com/codelif/xdgicons"
 	"github.com/nekorg/pawbar/internal/services/sni"
+	"github.com/nekorg/pawbar/internal/svg"
 	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/nekorg/pawbar/pkg/module"
 )
@@ -154,9 +154,9 @@ func loadIcon(path, name string, c color.Color) (image.Image, error) {
 		// Rasterize larger than the drawn size so the renderer's
 		// high-quality downscale has detail to work with.
 		if isSymbolic {
-			return gorsvg.DecodeWithColor(f, 128, 128, c)
+			return svg.DecodeWithColor(f, 128, 128, c)
 		}
-		return gorsvg.Decode(f, 128, 128)
+		return svg.Decode(f, 128, 128)
 	case ".png":
 		return png.Decode(f)
 	default:
