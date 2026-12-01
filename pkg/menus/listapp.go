@@ -257,12 +257,6 @@ func listApp(s *Session) int {
 	r := newListRenderer(s.Window(), fg)
 
 	click := func() {
-		if !st.mouseOnSurface {
-			// Released outside every menu surface: tell the bar so it
-			// can close the whole tree.
-			st.send(wire.Msg{Type: wire.MsgClicked, ItemID: -1})
-			return
-		}
 		if it := st.current(); it != nil && st.selectable(st.row) {
 			if st.row != st.openRow {
 				// Acting on another row; the open submenu goes now rather
@@ -300,7 +294,12 @@ func listApp(s *Session) int {
 				case vaxis.EventLeave:
 					st.pointerLeft()
 				case vaxis.EventMotion:
-					if st.row != ev.Row || !st.mouseOnSurface {
+					// a held-button drag keeps reporting here after it leaves
+					if ev.Outside {
+						if st.mouseOnSurface {
+							st.pointerLeft()
+						}
+					} else if st.row != ev.Row || !st.mouseOnSurface {
 						st.pointerTo(ev.Row)
 					}
 				case vaxis.EventPress:
@@ -310,7 +309,11 @@ func listApp(s *Session) int {
 				case vaxis.EventRelease:
 					if ev.Button == vaxis.MouseLeftButton {
 						st.mousePressed = false
-						click()
+						// dragged off before letting go: a change of mind,
+						// so nothing fires and the menu stays
+						if !ev.Outside {
+							click()
+						}
 					}
 				}
 				draw()

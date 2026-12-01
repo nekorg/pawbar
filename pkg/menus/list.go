@@ -457,11 +457,6 @@ func (c *listCtrl) run(h *Handle, lvl int32) {
 	for m := range h.Messages() {
 		switch m.Type {
 		case wire.MsgClicked:
-			if m.ItemID < 0 {
-				// Click outside any menu surface.
-				h.Close()
-				continue
-			}
 			it, e, ok := c.item(m.ItemID)
 			if !ok {
 				continue
