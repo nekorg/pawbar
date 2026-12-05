@@ -378,6 +378,8 @@ func runCatcher(k *katnip.Kitty, rw io.ReadWriter) int {
 			switch m.Type {
 			case wire.MsgShow:
 				shown = true
+				// a config reload of the instance puts opacity back to 1
+				k.SetOpacity(0)
 				coverOutput(k)
 			case wire.MsgHide:
 				shown = false
