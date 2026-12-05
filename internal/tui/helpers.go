@@ -7,6 +7,8 @@
 package tui
 
 import (
+	"unicode/utf8"
+
 	"github.com/nekorg/pawbar/internal/textrun"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
@@ -205,12 +207,9 @@ func (lay *Layout) textToCells(s string, style vaxis.Style, hit Hit, hasMod, spa
 }
 
 func (lay *Layout) plainCells(s string, style vaxis.Style, hit Hit, hasMod, spacer bool) []cell {
-	chars := vaxis.Characters(s)
+	chars := lay.characters(s)
 	out := make([]cell, 0, len(chars))
 	for _, ch := range chars {
-		if lay.term != nil {
-			ch.Width = lay.term.CharacterWidth(ch.Grapheme)
-		}
 		out = append(out, cell{
 			c:        vaxis.Cell{Character: ch, Style: style},
 			hit:      hit,
@@ -244,15 +243,52 @@ func (lay *Layout) SegmentsWidth(segs []module.Segment) int {
 					continue
 				}
 			}
-			for _, ch := range vaxis.Characters(p.Text) {
-				if lay.term != nil {
-					ch.Width = lay.term.CharacterWidth(ch.Grapheme)
-				}
+			for _, ch := range lay.characters(p.Text) {
 				w += ch.Width
 			}
 		}
 	}
 	return w
+}
+
+// characters splits s into graphemes with the widths the bar draws them at.
+func (lay *Layout) characters(s string) []vaxis.Character {
+	chars := vaxis.Characters(s)
+	out := chars[:0]
+	icon := false
+	for _, ch := range chars {
+		// kitty draws a wide icon over the space after it. the icon claims
+		// both columns itself now, so that space would be one too many
+		if icon && (ch.Grapheme == " " || ch.Grapheme == "\u2002") {
+			icon = false
+			continue
+		}
+		icon = isIcon(ch.Grapheme)
+		switch {
+		case icon:
+			ch.Width = 2
+		case lay.term != nil:
+			ch.Width = lay.term.CharacterWidth(ch.Grapheme)
+		}
+		out = append(out, ch)
+	}
+	return out
+}
+
+// isIcon is a lone private use codepoint, which is where nerd font icons
+// live, minus the ranges kitty draws itself at one cell (powerline, fira
+// code progress, branch drawing).
+func isIcon(g string) bool {
+	r, n := utf8.DecodeRuneInString(g)
+	if n != len(g) {
+		return false
+	}
+	switch {
+	case r >= 0xe0b0 && r <= 0xe0bf, r >= 0xe0d6 && r <= 0xe0d7,
+		r >= 0xee00 && r <= 0xee0b, r >= 0xf5d0 && r <= 0xf60d:
+		return false
+	}
+	return r >= 0xe000 && r <= 0xf8ff || r >= 0xf0000 && r <= 0xffffd || r >= 0x100000 && r <= 0x10fffd
 }
 
 // placeCell puts one cell in the bar row at x, padding a wide grapheme

@@ -7,6 +7,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -228,5 +229,53 @@ func TestGapDonatesHitArea(t *testing.T) {
 	hit, ok = lay.HitAt(gapCol, false)
 	if !ok || hit.Index != 1 {
 		t.Errorf("right half of the gap: got %+v ok=%v, want slot 1", hit, ok)
+	}
+}
+
+func TestIconsTakeTwoColumns(t *testing.T) {
+	t.Parallel()
+	lay := New(nil, nil, 20, config.BarSettings{}, vaxis.Style{})
+	for _, c := range []struct {
+		s    string
+		want []int
+	}{
+		{"\U000f057e", []int{2}},              // md icon alone
+		{"\U000f057e 50%", []int{2, 1, 1, 1}}, // the space after it is the icon's
+		{"  5", []int{2, 1, 1}},              // only one space goes
+		{"50", []int{2, 1, 1}},
+		{" a", []int{1, 1, 1}}, // powerline is kitty's own, one cell
+		{"a b", []int{1, 1, 1}},
+	} {
+		var got []int
+		for _, ch := range lay.characters(c.s) {
+			got = append(got, ch.Width)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%q: widths %v, want %v", c.s, got, c.want)
+		}
+		sum := 0
+		for _, w := range c.want {
+			sum += w
+		}
+		if w := lay.SegmentsWidth([]module.Segment{module.Txt(c.s)}); w != sum {
+			t.Errorf("%q: SegmentsWidth %d, the cells take %d", c.s, w, sum)
+		}
+
+	}
+}
+
+func TestIconSpanCoversBothColumns(t *testing.T) {
+	t.Parallel()
+	lay := New(nil, nil, 20, config.BarSettings{TruncatePriority: []string{"left", "middle", "right"}}, vaxis.Style{})
+	lay.SetSlotCounts(1, 0, 0)
+	lay.SetSpacerSlots([]bool{false}, nil, nil)
+	lay.SetSlotPriorities([]int{0}, nil, nil)
+	lay.SetSnapshot(0, 0, [][]module.Segment{{module.Txt("\U000f057e")}})
+	lay.layout()
+	if c0, c1, ok := lay.Span(Hit{Side: 0, Index: 0}); !ok || c0 != 0 || c1 != 2 {
+		t.Errorf("[%d,%d) ok=%v, want [0,2)", c0, c1, ok)
+	}
+	if h, ok := lay.HitAt(1, false); !ok || h.Side != 0 || h.Index != 0 {
+		t.Errorf("second column of the icon hits %+v ok=%v", h, ok)
 	}
 }
