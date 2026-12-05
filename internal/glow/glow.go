@@ -1,39 +1,12 @@
-// Package glow is pawbar's hover effect: a soft underline under the
-// clickable module the pointer is on, drawn by a kitty custom shader. The
-// bar tells the shader where the module is through a vaxis data strip, and
-// animates the fade and the slide between modules itself, so kitty only
-// draws when pawbar does.
+// Package glow animates pawbar's hover effect: a soft underline under the
+// clickable module the pointer is on, the glow effect in internal/effects.
+// The bar animates the fade and the slide between modules itself, so kitty
+// only draws when pawbar does.
 package glow
 
-import (
-	"embed"
-	"time"
+import "time"
 
-	"github.com/nekorg/katnip/shader"
-	"go.rockorager.dev/vaxis"
-)
-
-//go:embed glow.slang
-var files embed.FS
-
-const (
-	// Event turns the glow on for one panel, see katnip.Kitty.ShaderEvent.
-	Event = "pawbar-glow"
-	// Env is set on a bar's environment when its kitty loaded the glow.
-	Env = "PAWBAR_SHADERS"
-
-	fieldBytes = 5
-	duration   = 120 * time.Millisecond
-)
-
-// Install writes the pipeline into dir and returns the kitty option that
-// loads it.
-func Install(dir string) (string, error) {
-	return shader.Install(dir, shader.Pipeline{
-		Files:  files,
-		Groups: []shader.Group{{On: Event, Shaders: []string{"glow.slang"}}},
-	})
-}
+const duration = 120 * time.Millisecond
 
 // state is where the underline is: content pixels, x1 exclusive, and how
 // lit it is.
@@ -88,48 +61,9 @@ func (g *Anim) Moving(now time.Time) bool {
 	return !g.start.IsZero() && now.Sub(g.start) < duration
 }
 
-// Painter keeps the strip the shader reads.
-type Painter struct {
-	vx    *vaxis.Vaxis
-	strip *vaxis.DataStrip
-	enc   *shader.Encoder
-}
-
-func NewPainter(vx *vaxis.Vaxis) *Painter { return &Painter{vx: vx} }
-
-// Draw places the strip for this frame with the animation at now. Call it
-// every frame before Render: like any vaxis graphic, a frame that does not
-// draw it deletes it.
-func (p *Painter) Draw(g *Anim, now time.Time) {
-	w := p.vx.Size().XPixel
-	if w <= 0 {
-		return
-	}
-	if p.strip == nil || len(p.strip.Pixels()) != w*3 {
-		if p.strip != nil {
-			p.strip.Destroy()
-			p.strip = nil
-		}
-		s, err := p.vx.NewDataStrip(w)
-		if err != nil {
-			return
-		}
-		enc, err := shader.NewEncoder(s.Pixels(), fieldBytes)
-		if err != nil {
-			s.Destroy()
-			return
-		}
-		p.strip, p.enc = s, enc
-	}
-	st := g.at(now)
-	f := p.enc.Fields()
-	shader.PutU16(f[0:], clampU16(st.x0))
-	shader.PutU16(f[2:], clampU16(st.x1))
-	f[4] = byte(min(max(st.a*255+0.5, 0), 255))
-	p.enc.Seal()
-	p.strip.Draw(0, 0)
-}
-
-func clampU16(v float64) uint16 {
-	return uint16(min(max(v+0.5, 0), 0xffff))
+// At is where the underline is at now: content pixels, x1 exclusive, and
+// how lit it is, 0 to 1.
+func (g *Anim) At(now time.Time) (x0, x1, a float64) {
+	s := g.at(now)
+	return s.x0, s.x1, s.a
 }

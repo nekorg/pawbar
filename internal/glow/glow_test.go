@@ -1,35 +1,9 @@
 package glow
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
-
-func TestInstallWritesTheGlowPipeline(t *testing.T) {
-	dir := t.TempDir()
-	ov, err := Install(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ov != "custom_shaders="+filepath.Join(dir, "katnip.pipeline") {
-		t.Fatalf("override = %q", ov)
-	}
-	pl, err := os.ReadFile(filepath.Join(dir, "katnip.pipeline"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(pl), "animation_start user:"+Event) || !strings.Contains(string(pl), "shaders glow.slang") {
-		t.Fatalf("pipeline:\n%s", pl)
-	}
-	for _, f := range []string{"glow.slang", "strip.slang"} {
-		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
-			t.Error(err)
-		}
-	}
-}
 
 func TestAnimFadesInInPlace(t *testing.T) {
 	var g Anim

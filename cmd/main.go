@@ -20,6 +20,7 @@ import (
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/core"
+	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/glow"
 	"github.com/nekorg/pawbar/internal/logging"
 	_ "github.com/nekorg/pawbar/internal/modules/builtin"
@@ -258,14 +259,19 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	// sequences go through vaxis rather than around it.
 	kitty.SetWriter(vx.ControlWriter())
 
-	// the supervisor sets this only when it loaded the glow into our kitty
-	glowOn := os.Getenv(glow.Env) != ""
-	if glowOn {
-		if err := kitty.ShaderEvent(glow.Event); err != nil {
+	// the supervisor sets this only when it loaded the pipeline into our kitty
+	var fx *effects.Set
+	if dir := os.Getenv(effects.Env); dir != "" {
+		var err error
+		if fx, err = effects.Load(dir); err == nil {
+			err = kitty.ShaderEvent(effects.Event)
+		}
+		if err != nil {
 			log.Warn().Msgf("shaders: %v", err)
-			glowOn = false
+			fx = nil
 		}
 	}
+	glowOn := fx != nil && fx.Has("glow")
 
 	defer func() {
 		p := recover()
@@ -338,7 +344,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	// clickable. glowTick runs only while it fades or slides.
 	var (
 		anim       glow.Anim
-		painter    = glow.NewPainter(vx)
+		painter    = effects.NewPainter(vx)
+		glowFx, _  = fx.New("glow")
 		hoverHit   tui.Hit
 		hovering   bool
 		glowTicker *time.Ticker
@@ -364,7 +371,12 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			glowTicker = time.NewTicker(16 * time.Millisecond)
 			glowTick = glowTicker.C
 		}
-		painter.Draw(&anim, now)
+		var fxs []effects.Entry
+		if x0, x1, a := anim.At(now); a > 0 {
+			glowFx.Set("amount", a)
+			fxs = append(fxs, effects.Entry{X0: int(x0 + 0.5), X1: int(x1 + 0.5), State: effects.Hover, Params: glowFx})
+		}
+		painter.Draw(fxs)
 	}
 	render := func() {
 		lay.Render(win)

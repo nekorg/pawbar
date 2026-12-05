@@ -20,7 +20,7 @@ import (
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/core"
-	"github.com/nekorg/pawbar/internal/glow"
+	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/pkg/menus"
@@ -403,7 +403,7 @@ func (s *supervisor) startKitty(name string) (*barPanel, error) {
 	cfg := barPanelConfig(name)
 	cfg.Env = monitor.WithOutput(nil, name)
 	if s.shaders != nil {
-		cfg.Env = append(cfg.Env, glow.Env+"=1")
+		cfg.Env = append(cfg.Env, effects.Env+"="+shaderDir())
 	}
 
 	var (

@@ -9,16 +9,19 @@ import (
 
 	"github.com/nekorg/katnip/shader"
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/rs/zerolog"
 )
 
 func shaderSupervisor(t *testing.T, on bool, avail error) (*supervisor, *[]string) {
 	t.Helper()
 	var notes []string
-	oldA, oldI, oldN := shadersAvailable, installGlow, notify
-	t.Cleanup(func() { shadersAvailable, installGlow, notify = oldA, oldI, oldN })
+	oldA, oldI, oldN := shadersAvailable, installEffects, notify
+	t.Cleanup(func() { shadersAvailable, installEffects, notify = oldA, oldI, oldN })
 	shadersAvailable = func(string) error { return avail }
-	installGlow = func(dir string) (string, error) { return "custom_shaders=" + dir + "/katnip.pipeline", nil }
+	installEffects = func(o effects.Options, _ []effects.Effect) (effects.Result, error) {
+		return effects.Result{Override: "custom_shaders=" + o.Dir + "/katnip.pipeline"}, nil
+	}
 	notify = func(summary, body string) { notes = append(notes, summary+": "+body) }
 	t.Setenv("XDG_CACHE_HOME", "/cache")
 	k := config.KittySettings{Host: config.KittyHostNone}
@@ -64,5 +67,21 @@ func TestShaderOptionGoesAfterTheUsersOverrides(t *testing.T) {
 	o := hostConfig(k, "", []string{"custom_shaders=/ours"}).KittyOverrides
 	if o[len(o)-1] != "custom_shaders=/ours" {
 		t.Fatalf("last override = %q", o[len(o)-1])
+	}
+}
+
+func TestBrokenEffectsAreReportedAndTheRestLoad(t *testing.T) {
+	s, notes := shaderSupervisor(t, true, nil)
+	installEffects = func(o effects.Options, _ []effects.Effect) (effects.Result, error) {
+		return effects.Result{
+			Override: "custom_shaders=" + o.Dir + "/katnip.pipeline",
+			Problems: []effects.Problem{{Effect: "ember", File: "ember.slang", Err: errors.New("ember.slang:3:1: oops")}},
+		}, nil
+	}
+	if ov := s.shaderOverrides(); len(ov) != 1 {
+		t.Fatalf("ov = %v, want the pipeline anyway", ov)
+	}
+	if len(*notes) != 1 || !strings.Contains((*notes)[0], "ember") || strings.Contains((*notes)[0], "shader effects are off") {
+		t.Fatalf("notes = %v", *notes)
 	}
 }
