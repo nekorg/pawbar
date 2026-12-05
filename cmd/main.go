@@ -204,8 +204,8 @@ func checkConfig() int {
 	}
 
 	// a missing slangc is the machine, not the config: report, do not fail
-	if k := f.Bar.Kitty; k.Shaders.Enabled {
-		if err := shaderProblem(k); err != nil {
+	if f.Bar.Shaders {
+		if err := shaderProblem(f.Bar.Kitty); err != nil {
 			fmt.Fprintf(os.Stderr, "shaders: %v. shader effects are off\n", err)
 		} else {
 			fmt.Println("shaders: OK")

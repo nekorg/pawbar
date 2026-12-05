@@ -44,7 +44,7 @@ func shaderProblem(k config.KittySettings) error {
 // they are off once, in the log and as a notification, when the config
 // asked for them.
 func (s *supervisor) shaderOverrides() []string {
-	if !s.kitty.Shaders.Enabled {
+	if !s.shadersAsked {
 		return nil
 	}
 	err := shaderProblem(s.kitty)

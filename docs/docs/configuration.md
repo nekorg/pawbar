@@ -39,6 +39,7 @@ bar:
   defaults: true
   outputs: all
   exit_without_monitors: false
+  shaders: false
   font: ""
   text: {}
   kitty: {}
@@ -64,6 +65,17 @@ bar:
 - `outputs`: which monitors get a bar. See [Monitors](#monitors).
 - `exit_without_monitors`: leave instead of waiting when the compositor
   reports no monitors at all. See [Monitors](#monitors).
+- `shaders`: turns on kitty custom shader effects. For now that is
+  one: a soft underline that slides under the clickable module the pointer
+  is on. Shaders are compiled by `slangc`, from the `shader-slang` package
+  (or whatever `$SLANGC` names), and need kitty 0.49 or newer. When either
+  is missing pawbar says so in its log, in a notification and in
+  `pawbar --check`, and runs without the effects. Changing this needs a
+  restart of pawbar. The first start after enabling takes a couple of
+  seconds longer while kitty compiles the shaders; later starts use its
+  cache. With this off, `custom_shaders` from your `kitty.conf` also run
+  on the bar and menus: kitty has no value that clears the option, so use
+  `kitty.config: none` if they get in the way.
 - `font`: the font family every panel draws with. Unset (the default) takes
   whatever your `kitty.conf` says. See [Complex scripts](#complex-scripts).
 - `text`: how text a terminal cell grid cannot hold is drawn. See
@@ -222,8 +234,6 @@ bar:
     config: inherit    # inherit (default) | none | /path/to/kitty.conf
     overrides: []      # extra kitty -o settings for the instance
     command: kitty     # the kitty binary to run
-    shaders:
-      enabled: false   # shader effects, needs slangc and kitty 0.49+
   menus:
     target: 2          # warm panels one monitor wants
     max: 4             # cap for the whole desktop; omit to work it out
@@ -239,17 +249,6 @@ bar:
 - `overrides`: extra `-o` settings for the instance. Panels sharing a kitty
   process cannot carry their own, so anything a bar or a menu needs goes
   here.
-- `shaders.enabled`: turns on kitty custom shader effects. For now that is
-  one: a soft underline that slides under the clickable module the pointer
-  is on. Shaders are compiled by `slangc`, from the `shader-slang` package
-  (or whatever `$SLANGC` names), and need kitty 0.49 or newer. When either
-  is missing pawbar says so in its log, in a notification and in
-  `pawbar --check`, and runs without the effects. Changing this needs a
-  restart of pawbar. The first start after enabling takes a couple of
-  seconds longer while kitty compiles the shaders; later starts use its
-  cache. With this off, `custom_shaders` from your `kitty.conf` also run
-  on the bar and menus: kitty has no value that clears the option, so use
-  `config: none` if they get in the way.
 
 `menus.target` is how many warm panels one monitor wants: two, so that a
 menu and the submenu behind it both open instantly. `menus.max` caps the

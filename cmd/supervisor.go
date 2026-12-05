@@ -118,7 +118,7 @@ type supervisor struct {
 	// shaders is the kitty option loading pawbar's shader effects, nil
 	// when they are off. Decided once per run.
 	shaders []string
-	// shadersAsked is the last bar.kitty.shaders.enabled seen, so a reload
+	// shadersAsked is the last bar.shaders seen, so a reload
 	// that changes it is reported once.
 	shadersAsked bool
 	menus        menus.PoolSettings
@@ -143,7 +143,7 @@ func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.Out
 		flagSel:      flagSel,
 		sel:          sel,
 		kitty:        bar.Kitty,
-		shadersAsked: bar.Kitty.Shaders.Enabled,
+		shadersAsked: bar.Shaders,
 		font:         bar.Font,
 		menus:        menus.PoolSettings{Target: bar.Menus.Target, Max: bar.Menus.PoolMax()},
 		running:      make(map[string]*barPanel),
@@ -272,9 +272,9 @@ func (s *supervisor) reloadSelection() bool {
 		s.log.Warn().Msg("config: unreadable, keeping the current output selection")
 		return false
 	}
-	if on := f.Bar.Kitty.Shaders.Enabled; on != s.shadersAsked {
+	if on := f.Bar.Shaders; on != s.shadersAsked {
 		s.shadersAsked = on
-		s.log.Info().Msgf("config: bar.kitty.shaders.enabled is now %v, restart pawbar for it to apply", on)
+		s.log.Info().Msgf("config: bar.shaders is now %v, restart pawbar for it to apply", on)
 	}
 	if s.flagSel != nil {
 		return false // --output pins the selection for this run

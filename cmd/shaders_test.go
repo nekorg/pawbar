@@ -21,8 +21,8 @@ func shaderSupervisor(t *testing.T, on bool, avail error) (*supervisor, *[]strin
 	installGlow = func(dir string) (string, error) { return "custom_shaders=" + dir + "/katnip.pipeline", nil }
 	notify = func(summary, body string) { notes = append(notes, summary+": "+body) }
 	t.Setenv("XDG_CACHE_HOME", "/cache")
-	k := config.KittySettings{Host: config.KittyHostNone, Shaders: config.ShaderSettings{Enabled: on}}
-	return newSupervisor(zerolog.New(io.Discard), config.OutputSel{}, nil, config.BarSettings{Kitty: k}), &notes
+	k := config.KittySettings{Host: config.KittyHostNone}
+	return newSupervisor(zerolog.New(io.Discard), config.OutputSel{}, nil, config.BarSettings{Kitty: k, Shaders: on}), &notes
 }
 
 func TestShadersOffByConfigLoadNothingAndSayNothing(t *testing.T) {
