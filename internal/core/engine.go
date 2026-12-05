@@ -187,6 +187,25 @@ func (e *Engine) runnerAt(side Side, idx int) *runner {
 	return s[idx]
 }
 
+// Interactive reports whether clicking or scrolling the slot does anything:
+// it has an `on:` binding for a button, or the module handles the mouse
+// itself. Hover bindings do not count.
+func (e *Engine) Interactive(side Side, idx int) bool {
+	r := e.runnerAt(side, idx)
+	if r == nil || r.broken.Load() {
+		return false
+	}
+	if _, ok := r.mod.(module.MouseHandler); ok {
+		return true
+	}
+	for btn, acts := range r.in().On {
+		if btn != "hover" && len(acts) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // PointerLeft handles the pointer leaving the bar entirely.
 func (e *Engine) PointerLeft() {
 	e.setHover(nil, "")

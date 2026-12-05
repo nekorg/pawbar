@@ -20,6 +20,7 @@ import (
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/core"
+	"github.com/nekorg/pawbar/internal/glow"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/pkg/menus"
@@ -113,8 +114,14 @@ type supervisor struct {
 	// of them are kept warm.
 	kitty config.KittySettings
 	// font is bar.font, pinned on every kitty pawbar starts.
-	font  string
-	menus menus.PoolSettings
+	font string
+	// shaders is the kitty option loading pawbar's shader effects, nil
+	// when they are off. Decided once per run.
+	shaders []string
+	// shadersAsked is the last bar.kitty.shaders.enabled seen, so a reload
+	// that changes it is reported once.
+	shadersAsked bool
+	menus        menus.PoolSettings
 	// host is the shared instance every panel lives in, nil when panels
 	// get a process each or when the instance has yet to come up.
 	host *katnip.Host
@@ -132,17 +139,18 @@ type supervisor struct {
 
 func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.OutputSel, bar config.BarSettings) *supervisor {
 	s := &supervisor{
-		log:       log,
-		flagSel:   flagSel,
-		sel:       sel,
-		kitty:     bar.Kitty,
-		font:      bar.Font,
-		menus:     menus.PoolSettings{Target: bar.Menus.Target, Max: bar.Menus.PoolMax()},
-		running:   make(map[string]*barPanel),
-		fails:     make(map[string]int),
-		retryAt:   make(map[string]time.Time),
-		exits:     make(chan panelExit, 4),
-		hostExits: make(chan struct{}, 1),
+		log:          log,
+		flagSel:      flagSel,
+		sel:          sel,
+		kitty:        bar.Kitty,
+		shadersAsked: bar.Kitty.Shaders.Enabled,
+		font:         bar.Font,
+		menus:        menus.PoolSettings{Target: bar.Menus.Target, Max: bar.Menus.PoolMax()},
+		running:      make(map[string]*barPanel),
+		fails:        make(map[string]int),
+		retryAt:      make(map[string]time.Time),
+		exits:        make(chan panelExit, 4),
+		hostExits:    make(chan struct{}, 1),
 	}
 	s.listOutputs = connectedOutputs
 	s.startPanel = s.startKitty
@@ -167,6 +175,7 @@ func (s *supervisor) run() int {
 	// There is no instance yet: the first bar brings it up. Until then the
 	// pool has nowhere to put a spare, which is what a nil spawner means.
 	s.panels = startBroker(s.log, s.kitty.Shared(), s.menus)
+	s.shaders = s.shaderOverrides()
 
 	tick := time.NewTicker(pollInterval)
 	defer tick.Stop()
@@ -208,7 +217,7 @@ func (s *supervisor) run() int {
 // as the bars and menus in it: the first bar pays for it, and every panel
 // after that is a cheap window.
 func (s *supervisor) startHost(cfg katnip.Config) (*katnip.Panel, error) {
-	host, first, err := katnip.Spawn(hostConfig(s.kitty, s.font), "pawbar", cfg)
+	host, first, err := katnip.Spawn(hostConfig(s.kitty, s.font, s.shaders), "pawbar", cfg)
 	if err != nil {
 		s.hostFails++
 		backoff := min(respawnBase<<(s.hostFails-1), respawnMax)
@@ -258,13 +267,17 @@ func (s *supervisor) closeHost() {
 // reloadSelection re-reads bar.outputs after a config change. Panels that
 // stay selected are left alone; each one hot-reloads its own section.
 func (s *supervisor) reloadSelection() bool {
-	if s.flagSel != nil {
-		return false // --output pins the selection for this run
-	}
 	f, issues := config.Read(configPath())
 	if issues.Fatal() {
 		s.log.Warn().Msg("config: unreadable, keeping the current output selection")
 		return false
+	}
+	if on := f.Bar.Kitty.Shaders.Enabled; on != s.shadersAsked {
+		s.shadersAsked = on
+		s.log.Info().Msgf("config: bar.kitty.shaders.enabled is now %v, restart pawbar for it to apply", on)
+	}
+	if s.flagSel != nil {
+		return false // --output pins the selection for this run
 	}
 	if f.Bar.Outputs.String() == s.sel.String() {
 		return false
@@ -389,6 +402,9 @@ func (s *supervisor) spawn(name string) {
 func (s *supervisor) startKitty(name string) (*barPanel, error) {
 	cfg := barPanelConfig(name)
 	cfg.Env = monitor.WithOutput(nil, name)
+	if s.shaders != nil {
+		cfg.Env = append(cfg.Env, glow.Env+"=1")
+	}
 
 	var (
 		p   *katnip.Panel
@@ -396,7 +412,7 @@ func (s *supervisor) startKitty(name string) (*barPanel, error) {
 	)
 	switch {
 	case !s.kitty.Shared():
-		cfg.KittyOverrides = append(fontOverride(s.font), menus.PanelOverrides...)
+		cfg.KittyOverrides = append(append(fontOverride(s.font), menus.PanelOverrides...), s.shaders...)
 		p = katnip.NewPanel("pawbar", cfg)
 		err = p.Start()
 	case s.host != nil:

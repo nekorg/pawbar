@@ -231,3 +231,24 @@ func TestLayoutFillsTheRowWithoutAWindow(t *testing.T) {
 		t.Error("empty column claimed a module")
 	}
 }
+
+func TestSpanIsTheColumnsAModuleWasDrawnIn(t *testing.T) {
+	t.Parallel()
+	lay := New(nil, nil, 20, config.BarSettings{TruncatePriority: []string{"left", "middle", "right"}}, vaxis.Style{})
+	lay.SetSlotCounts(1, 0, 1)
+	lay.SetSpacerSlots([]bool{false}, nil, []bool{false})
+	lay.SetSlotPriorities([]int{0}, nil, []int{0})
+	lay.SetSnapshot(0, 0, [][]module.Segment{{module.Txt("cpu")}})
+	lay.SetSnapshot(2, 0, [][]module.Segment{{module.Txt("12:00")}})
+	lay.layout()
+
+	if c0, c1, ok := lay.Span(Hit{Side: 0, Index: 0}); !ok || c0 != 0 || c1 != 3 {
+		t.Errorf("left: [%d,%d) ok=%v, want [0,3)", c0, c1, ok)
+	}
+	if c0, c1, ok := lay.Span(Hit{Side: 2, Index: 0}); !ok || c0 != 15 || c1 != 20 {
+		t.Errorf("right: [%d,%d) ok=%v, want [15,20)", c0, c1, ok)
+	}
+	if _, _, ok := lay.Span(Hit{Side: 1, Index: 0}); ok {
+		t.Error("a slot that drew nothing has a span")
+	}
+}

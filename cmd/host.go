@@ -46,12 +46,13 @@ func fontOverride(font string) []string {
 	return []string{"font_family=" + font}
 }
 
-// hostConfig describes the shared kitty instance.
-func hostConfig(k config.KittySettings, font string) katnip.HostConfig {
+// hostConfig describes the shared kitty instance. shaders goes last so the
+// user's overrides cannot unload the effects pawbar checked for.
+func hostConfig(k config.KittySettings, font string, shaders []string) katnip.HostConfig {
 	return katnip.HostConfig{
 		Socket:         session.RuntimePath("kitty"),
 		ConfigFile:     k.ConfigFile(),
-		KittyOverrides: hostOverrides(append(fontOverride(font), k.Overrides...)),
+		KittyOverrides: append(hostOverrides(append(fontOverride(font), k.Overrides...)), shaders...),
 		// Keyed to this session so a second compositor session, or a
 		// stray kitty --single-instance, never lands in our instance.
 		InstanceGroup: "pawbar-" + session.Key(),

@@ -288,6 +288,22 @@ func (lay *Layout) HitAt(col int, leftHalf bool) (Hit, bool) {
 	return c.hit, c.hasMod
 }
 
+// Span is the columns [c0, c1) the module behind hit was drawn in, as of the
+// last Render. Spacer padding is not part of it.
+func (lay *Layout) Span(hit Hit) (c0, c1 int, ok bool) {
+	c0 = -1
+	for i, c := range lay.state {
+		if !c.hasMod || c.isSpacer || c.hit.Side != hit.Side || c.hit.Index != hit.Index {
+			continue
+		}
+		if c0 < 0 {
+			c0 = i
+		}
+		c1 = i + 1
+	}
+	return c0, c1, c0 >= 0
+}
+
 // Render lays all snapshots out and writes them to the window.
 func (lay *Layout) Render(win vaxis.Window) {
 	lay.layout()

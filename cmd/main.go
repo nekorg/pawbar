@@ -15,10 +15,12 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/core"
+	"github.com/nekorg/pawbar/internal/glow"
 	"github.com/nekorg/pawbar/internal/logging"
 	_ "github.com/nekorg/pawbar/internal/modules/builtin"
 	"github.com/nekorg/pawbar/internal/monitor"
@@ -201,6 +203,15 @@ func checkConfig() int {
 		}
 	}
 
+	// a missing slangc is the machine, not the config: report, do not fail
+	if k := f.Bar.Kitty; k.Shaders.Enabled {
+		if err := shaderProblem(k); err != nil {
+			fmt.Fprintf(os.Stderr, "shaders: %v. shader effects are off\n", err)
+		} else {
+			fmt.Println("shaders: OK")
+		}
+	}
+
 	if bad {
 		return 1
 	}
@@ -246,6 +257,15 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	// A bar drives its own kitty panel over its terminal, so the escape
 	// sequences go through vaxis rather than around it.
 	kitty.SetWriter(vx.ControlWriter())
+
+	// the supervisor sets this only when it loaded the glow into our kitty
+	glowOn := os.Getenv(glow.Env) != ""
+	if glowOn {
+		if err := kitty.ShaderEvent(glow.Event); err != nil {
+			log.Warn().Msgf("shaders: %v", err)
+			glowOn = false
+		}
+	}
 
 	defer func() {
 		p := recover()
@@ -314,8 +334,41 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	var lastHit hitState
 	haveLastHit := false
 
+	// glow follows hoverHit, the slot under the pointer, when that slot is
+	// clickable. glowTick runs only while it fades or slides.
+	var (
+		anim       glow.Anim
+		painter    = glow.NewPainter(vx)
+		hoverHit   tui.Hit
+		hovering   bool
+		glowTicker *time.Ticker
+		glowTick   <-chan time.Time
+	)
+	// placeGlow aims the underline at the hovered slot as it was just laid
+	// out, and draws the strip. Called on every frame, so a module that
+	// changes width under the pointer takes the underline with it.
+	placeGlow := func() {
+		if !glowOn {
+			return
+		}
+		now := time.Now()
+		c0, c1, ok := lay.Span(hoverHit)
+		sz := vx.Size()
+		if hovering && ok && sz.Cols > 0 && engine.Interactive(core.Side(hoverHit.Side), hoverHit.Index) {
+			cw := sz.XPixel / sz.Cols
+			anim.Show(c0*cw, c1*cw, now)
+		} else {
+			anim.Hide(now)
+		}
+		if anim.Moving(now) && glowTicker == nil {
+			glowTicker = time.NewTicker(16 * time.Millisecond)
+			glowTick = glowTicker.C
+		}
+		painter.Draw(&anim, now)
+	}
 	render := func() {
 		lay.Render(win)
+		placeGlow()
 		vx.Render()
 	}
 	// fullResize repaints every cell instead of diffing. It is also the way
@@ -326,6 +379,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		w, h = win.Size()
 		lay.Resize(w)
 		lay.Render(win)
+		placeGlow()
 		vx.Refresh()
 	}
 
@@ -366,12 +420,20 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		case vaxis.FocusOut:
 			menus.PointerPresent(false)
 			engine.PointerLeft()
+			hovering = false
+			if glowOn && mouseShape == vaxis.MouseShapeDefault {
+				render()
+			}
 			updateMouseShape(vx, render, vaxis.MouseShapeDefault, &mouseShape)
 			haveLastHit = false
 		case vaxis.Mouse:
 			if ev.EventType == vaxis.EventLeave {
 				menus.PointerPresent(false)
 				engine.PointerLeft()
+				hovering = false
+				if glowOn && mouseShape == vaxis.MouseShapeDefault {
+					render()
+				}
 				updateMouseShape(vx, render, vaxis.MouseShapeDefault, &mouseShape)
 				haveLastHit = false
 				return false
@@ -403,8 +465,13 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			lastHit, haveLastHit = st, true
 			engine.Mouse(core.Side(hit.Side), hit.Index, hit.Region, ev, ok)
 			shape := vaxis.MouseShapeDefault
-			if ok {
+			if ok && hit.Shape != "" {
 				shape = hit.Shape
+			}
+			moved := glowOn && (ok != hovering || hit.Side != hoverHit.Side || hit.Index != hoverHit.Index)
+			hoverHit, hovering = hit, ok
+			if moved && shape == mouseShape {
+				render()
 			}
 			updateMouseShape(vx, render, shape, &mouseShape)
 		case vaxis.QuitEvent:
@@ -494,6 +561,13 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 
 		case s := <-engine.Restarts():
 			engine.RestartSlot(s)
+
+		case <-glowTick:
+			render()
+			if !anim.Moving(time.Now()) {
+				glowTicker.Stop()
+				glowTicker, glowTick = nil, nil
+			}
 		}
 	}
 }

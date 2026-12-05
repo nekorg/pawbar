@@ -93,6 +93,14 @@ type KittySettings struct {
 	Overrides []string `yaml:"overrides"`
 	// Command is the kitty binary to run.
 	Command string `yaml:"command"`
+	// Shaders turns on kitty custom shader effects. Off by default: they
+	// need slangc and kitty 0.49 or newer.
+	Shaders ShaderSettings `yaml:"shaders"`
+}
+
+// ShaderSettings switch pawbar's kitty custom shader effects.
+type ShaderSettings struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 // MenuSettings size the pool of pre-warmed menu panels. A menu opens
