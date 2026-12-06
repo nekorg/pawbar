@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
 )
@@ -394,6 +395,12 @@ func (h host) States() []string { return slices.Clone(h.r.active) }
 func (h host) Block() module.Block { return h.r.in().Table.ResolveBlock(h.r.active) }
 
 func (h host) Refresh() { h.r.postNudge() }
+
+func (h host) EffectSet() *effects.Set { return h.r.eng.effects }
+
+// Fail is for module mistakes the SDK catches, like an effect parameter
+// that does not exist. Runner goroutine only, as every module call is.
+func (h host) Fail(msg string) { h.r.fail(msg) }
 
 func (h host) Go(fn func()) {
 	go func() {

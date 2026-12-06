@@ -15,6 +15,8 @@ const (
 	Int   Kind = "int"
 	Uint  Kind = "uint"
 	Bool  Kind = "bool"
+	// Bulk is a byte array from Go, carried in the strip
+	Bulk Kind = "bulk"
 )
 
 // Param is one field of an effect's Params struct.
@@ -30,17 +32,25 @@ type Param struct {
 	// Range clamps, when Lo < Hi
 	Lo float64 `json:"lo,omitempty"`
 	Hi float64 `json:"hi,omitempty"`
+	// Max is a Bulk's most bytes
+	Max int `json:"max,omitempty"`
 	// Offset into the effect's parameter block
 	Offset int `json:"offset"`
 }
 
-// Size is the parameter's bytes in the strip.
+// Size is the parameter's bytes in the parameter block. A Bulk takes 4 there,
+// its offset and length; the bytes go after every block.
 func (p Param) Size() int { return 4 * p.N }
 
 // Decl is what an effect file declares.
 type Decl struct {
 	Params []Param `json:"params"`
 	Margin int     `json:"margin,omitempty"`
+	// Animated effects need frames for as long as they are on screen
+	Animated bool `json:"animated,omitempty"`
+	// Trigger is how many ms a triggered effect shows for, 0 when it is not
+	// one; it needs frames for that long
+	Trigger int `json:"trigger,omitempty"`
 }
 
 // Size is the bytes of one parameter block.
@@ -65,10 +75,19 @@ func (d *Decl) Param(name string) (Param, bool) {
 // a parameter block has to fit a u16 offset with room for the table
 const maxParamBytes = 1024
 
+const (
+	defaultBulk = 256
+	// the whole strip is a few kB, one array cannot have all of it
+	maxBulk = 4096
+	// u16 ms in the table
+	maxTrigger = 60000
+)
+
 var colorDefault = regexp.MustCompile(`^(@[a-z][a-z0-9_-]*|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$`)
 
 type reflType struct {
 	Kind        string     `json:"kind"`
+	Name        string     `json:"name"`
 	ScalarType  string     `json:"scalarType"`
 	ElemCount   int        `json:"elementCount"`
 	ElementType *reflType  `json:"elementType"`
@@ -107,14 +126,25 @@ func parseDecl(reflection []byte, param string) (Decl, error) {
 	}
 	var d Decl
 	for _, a := range append(params.Type.UserAttribs, params.UserAttribs...) {
-		if a.Name != "Margin" {
-			continue
+		switch a.Name {
+		case "Margin":
+			var m int
+			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &m) != nil || m < 0 || m > 255 {
+				return Decl{}, errors.New("Margin takes a pixel count from 0 to 255")
+			}
+			d.Margin = m
+		case "Animated":
+			d.Animated = true
+		case "Trigger":
+			var ms int
+			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &ms) != nil || ms < 1 || ms > maxTrigger {
+				return Decl{}, fmt.Errorf("Trigger takes a run in ms from 1 to %d", maxTrigger)
+			}
+			d.Trigger = ms
 		}
-		var m int
-		if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &m) != nil || m < 0 || m > 255 {
-			return Decl{}, errors.New("Margin takes a pixel count from 0 to 255")
-		}
-		d.Margin = m
+	}
+	if d.Animated && d.Trigger > 0 {
+		return Decl{}, errors.New("an effect is Animated or Trigger, not both")
 	}
 	off := 0
 	for _, f := range params.Type.Fields {
@@ -137,6 +167,9 @@ var kinds = map[string]Kind{"float32": Float, "int32": Int, "uint32": Uint, "boo
 func parseParam(f reflVar) (Param, error) {
 	p := Param{Name: f.Name, N: 1}
 	t := f.Type
+	if t.Kind == "struct" && t.Name == "Bulk" {
+		return parseBulk(p, f)
+	}
 	switch t.Kind {
 	case "scalar":
 	case "vector":
@@ -170,6 +203,8 @@ func parseParam(f reflVar) (Param, error) {
 			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &p.Color) != nil || !colorDefault.MatchString(p.Color) {
 				return p, errors.New(`Color takes "@name" or "#rrggbb"`)
 			}
+		case "Max":
+			return p, errors.New("Max is for Bulk")
 		case "Range":
 			if k == Bool {
 				return p, errors.New("Range does not apply to bool")
@@ -184,6 +219,21 @@ func parseParam(f reflVar) (Param, error) {
 	}
 	if p.Lo < p.Hi && (p.Default < p.Lo || p.Default > p.Hi) {
 		return p, fmt.Errorf("Default %v is outside Range", p.Default)
+	}
+	return p, nil
+}
+
+func parseBulk(p Param, f reflVar) (Param, error) {
+	p.Kind, p.Max = Bulk, defaultBulk
+	for _, a := range f.UserAttribs {
+		switch a.Name {
+		case "Max":
+			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &p.Max) != nil || p.Max < 1 || p.Max > maxBulk {
+				return p, fmt.Errorf("Max takes a byte count from 1 to %d", maxBulk)
+			}
+		case "Default", "Color", "Range":
+			return p, fmt.Errorf("%s does not apply to Bulk", a.Name)
+		}
 	}
 	return p, nil
 }

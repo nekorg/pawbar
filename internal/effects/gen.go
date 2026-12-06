@@ -104,7 +104,7 @@ float4 %[3]s(float4 pos: SV_Position) : SV_Target {
 	return b.String()
 }
 
-var readers = map[Kind]string{Float: "pv1_float", Int: "pv1_int", Uint: "pv1_uint", Bool: "pv1_bool"}
+var readers = map[Kind]string{Float: "pv1_float", Int: "pv1_int", Uint: "pv1_uint", Bool: "pv1_bool", Bulk: "pv1_bulk"}
 
 // moduleSource is the effect as a module of the pipeline. pawbar_draw sits
 // inside the namespace, so the effect's own names never need to be public.

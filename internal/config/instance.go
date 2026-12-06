@@ -48,6 +48,8 @@ type Bar struct {
 	// they have no entry of their own to style; they take theme.defaults.
 	// Styling one join means writing a `gap` entry there.
 	GapStyle vaxis.Style
+	// Vars are the theme's variables for this output, without the @
+	Vars map[string]string
 }
 
 // Instances iterates all slots left to right.
@@ -67,7 +69,7 @@ func Compile(f *File) (*Bar, Issues) {
 	theme := compileTheme(&f.Theme, &issues)
 	barDefaults := f.Bar.Defaults == nil || *f.Bar.Defaults
 
-	bar := &Bar{Settings: f.Bar, GapStyle: theme.block.Style()}
+	bar := &Bar{Settings: f.Bar, GapStyle: theme.block.Style(), Vars: f.Theme.Vars}
 	bar.Left = compileSide(f.Left, "left", theme, barDefaults, &issues)
 	bar.Middle = compileSide(f.Middle, "middle", theme, barDefaults, &issues)
 	bar.Right = compileSide(f.Right, "right", theme, barDefaults, &issues)

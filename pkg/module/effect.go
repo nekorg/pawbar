@@ -1,0 +1,160 @@
+// Copyright (c) 2025 Nekorg All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// SPDX-License-Identifier: bsd
+
+package module
+
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/nekorg/pawbar/internal/effects"
+)
+
+// Effect is a module's handle on a shader effect: values it keeps between
+// renders, drawn over the segments Use marks.
+//
+//	glow := ctx.Effect("pulse")         // in Init
+//	glow.Set("speed", 2)                // in any hook
+//	w.Text(p, module.Use(glow))         // in Render
+//
+// When shader effects are off, or the effect failed its check, the handle
+// does nothing. Asking for an effect nobody wrote, or for a parameter it
+// does not declare, puts the module in its error state.
+//
+// Out of process modules will make the same calls as data, one message per
+// call, so nothing here may take a value that has no plain form. The wire
+// schema, not built yet; id is the plugin's own name for the handle:
+//
+//	ctx.Effect("pulse")       {"effect": {"id": 1, "use": "pulse"}}
+//	fx.Set("speed", 2)        {"effect": {"id": 1, "set": {"speed": [2]}}}
+//	fx.SetColor("tint", c)    {"effect": {"id": 1, "color": {"tint": "#ff8800"}}}
+//	fx.Bulk("levels", b)      {"effect": {"id": 1, "bulk": {"levels": "<base64>"}}}
+//	fx.Trigger()              {"effect": {"id": 1, "trigger": true}}
+//	module.Use(fx)            {"text": "...", "effects": [1]}
+//
+// A segment takes the handle's values as of the message that carries it.
+type Effect struct {
+	ctx  *Ctx
+	name string
+	p    effects.Params
+	// the last Trigger; when the handle was made, for effects that are not
+	// triggered
+	start  time.Time
+	warned map[string]bool
+}
+
+// effectHost is the part of the runtime effects need. Hosts without it, test
+// hosts for one, get handles that do nothing.
+type effectHost interface {
+	EffectSet() *effects.Set
+	Fail(msg string)
+}
+
+// Effect returns a handle on the named effect. Call it once, in Init.
+func (c *Ctx) Effect(name string) *Effect {
+	fx := &Effect{ctx: c, name: name}
+	h, ok := c.host.(effectHost)
+	if !ok {
+		return fx
+	}
+	set := h.EffectSet()
+	if p, ok := set.New(name); ok {
+		fx.p = p
+		if p.Decl().Trigger == 0 {
+			fx.start = time.Now()
+		}
+		return fx
+	}
+	if !set.Missing(name) {
+		h.Fail(fmt.Sprintf("no effect %q", name))
+	}
+	return fx
+}
+
+func (fx *Effect) fail(err error) {
+	if err == nil {
+		return
+	}
+	if h, ok := fx.ctx.host.(effectHost); ok {
+		h.Fail(fmt.Sprintf("effect %s: %v", fx.name, err))
+	}
+}
+
+// Set changes a number parameter, one value per component; bools take 0
+// or 1. Values past the effect's Range are clamped.
+func (fx *Effect) Set(param string, v ...float64) {
+	if fx.p.Decl() != nil {
+		fx.fail(fx.p.Set(param, v...))
+	}
+}
+
+// SetColor changes a float3 or float4 colour parameter. It stops following
+// the theme, if it did. Only rgb colours have a value to give the shader:
+// indexed and default ones leave the parameter alone.
+func (fx *Effect) SetColor(param string, c Color) {
+	if fx.p.Decl() == nil {
+		return
+	}
+	rgb := c.Go().Params()
+	if len(rgb) != 3 {
+		if !fx.warned[param] {
+			if fx.warned == nil {
+				fx.warned = map[string]bool{}
+			}
+			fx.warned[param] = true
+			fx.ctx.Log("effect %s: %s needs an rgb colour, not an indexed or default one", fx.name, param)
+		}
+		return
+	}
+	fx.fail(fx.p.SetColor(param, float64(rgb[0])/255, float64(rgb[1])/255, float64(rgb[2])/255, 1))
+}
+
+// Bulk changes a Bulk parameter. Bytes past its Max are cut off, and when
+// the bar runs out of room for them, effects see an empty Bulk for a frame.
+func (fx *Effect) Bulk(param string, data []byte) {
+	if fx.p.Decl() != nil {
+		fx.fail(fx.p.SetBulk(param, data))
+	}
+}
+
+// Trigger starts the effect's run over: a Trigger effect shows for its
+// declared time from now, and every effect's c.since counts from now.
+func (fx *Effect) Trigger() {
+	if fx.p.Decl() != nil {
+		fx.start = time.Now()
+		fx.ctx.Refresh()
+	}
+}
+
+// Use draws the effect over the segment, with its values as they are now.
+// Several segments in a row with the same effect draw as one stretch.
+func Use(fx *Effect) SegOpt {
+	return func(o *segOpts) {
+		if fx != nil && fx.p.Decl() != nil {
+			o.effects = append(o.effects, Applied{p: fx.p.Snapshot(), start: fx.start})
+		}
+	}
+}
+
+// Applied is an effect as a segment carries it, its values from when the
+// module rendered. Runtime use.
+type Applied struct {
+	p     effects.Params
+	start time.Time
+}
+
+// Params are the effect's values.
+func (a Applied) Params() effects.Params { return a.p }
+
+// Start is the last trigger, zero for a Trigger effect never triggered.
+func (a Applied) Start() time.Time { return a.start }
+
+// Same reports whether a and b draw the same: one effect, one start, the
+// same values.
+func (a Applied) Same(b Applied) bool { return a.start.Equal(b.start) && a.p.Equal(b.p) }
+
+func sameEffects(a, b []Applied) bool { return slices.EqualFunc(a, b, Applied.Same) }

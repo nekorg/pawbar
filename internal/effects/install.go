@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing/fstest"
@@ -151,7 +152,15 @@ func Install(o Options, list []Effect) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	res.Set = newSet(effects)
+	// a valid name that did not load exists all the same: asking for it is
+	// not a typo
+	var missing []string
+	for _, p := range res.Problems {
+		if ValidName(p.Effect) && !slices.ContainsFunc(effects, func(l loaded) bool { return l.Name == p.Effect }) {
+			missing = append(missing, p.Effect)
+		}
+	}
+	res.Set = newSet(effects, missing)
 	if err := res.Set.save(filepath.Join(o.Dir, manifestFile)); err != nil {
 		return res, err
 	}

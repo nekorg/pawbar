@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/pkg/module"
 	"github.com/rs/zerolog"
 	"go.rockorager.dev/vaxis"
@@ -56,7 +57,14 @@ type Engine struct {
 	hover       *runner
 	hoverRegion string
 	pressed     *runner
+
+	// set before Start, read by every runner
+	effects *effects.Set
 }
+
+// SetEffects gives modules the effects the bar's pipeline holds. Call it
+// before Start; nil, the default, makes every effect handle inert.
+func (e *Engine) SetEffects(s *effects.Set) { e.effects = s }
 
 // New builds an engine for a compiled bar. Call Start to launch modules.
 func New(bar *config.Bar, log zerolog.Logger) *Engine {

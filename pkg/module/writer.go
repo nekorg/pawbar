@@ -22,12 +22,14 @@ type Segment struct {
 	Region  string
 	Shape   vaxis.MouseShape
 	Content Content
+	// Effects drawn over the segment, in order, see Use
+	Effects []Applied
 }
 
 // Equal reports whether two segments would draw identically. The runtime
 // uses it to skip re-publishing unchanged output.
 func (s Segment) Equal(o Segment) bool {
-	if s.Style != o.Style || s.Region != o.Region || s.Shape != o.Shape {
+	if s.Style != o.Style || s.Region != o.Region || s.Shape != o.Shape || !sameEffects(s.Effects, o.Effects) {
 		return false
 	}
 	if s.Content == nil || o.Content == nil {
@@ -131,9 +133,10 @@ func NewWriter(resolve StyleResolver) *Writer {
 }
 
 type segOpts struct {
-	states []string
-	region string
-	cursor *Cursor
+	states  []string
+	region  string
+	cursor  *Cursor
+	effects []Applied
 }
 
 // SegOpt adjusts one emitted segment.
@@ -212,6 +215,7 @@ func (w *Writer) Icon(img image.Image, key string, cells int, opts ...SegOpt) {
 		Region:  o.region,
 		Shape:   shape,
 		Content: Image{Img: img, Key: key, Cells: cells},
+		Effects: o.effects,
 	})
 }
 
@@ -260,6 +264,7 @@ func (w *Writer) segment(text string, shrink int, o segOpts, r Resolved) (Segmen
 		Region:  o.region,
 		Shape:   shape,
 		Content: Text{S: text, Shrink: shrink},
+		Effects: o.effects,
 	}, true
 }
 

@@ -12,6 +12,7 @@ package tui
 import (
 	"image"
 	"image/color"
+	"slices"
 	"sync"
 
 	"github.com/nekorg/pawbar/internal/config"
@@ -46,6 +47,8 @@ type cell struct {
 	img      *imgCell
 	// txt is set on every column of a rasterised complex-script run.
 	txt *textCell
+	// fx are the segment's effects, on every column it covers
+	fx []module.Applied
 }
 
 // iconInset leaves a pixel of breathing room around a drawn tray icon.
@@ -302,6 +305,42 @@ func (lay *Layout) Span(hit Hit) (c0, c1 int, ok bool) {
 		c1 = i + 1
 	}
 	return c0, c1, c0 >= 0
+}
+
+// EffectRun is a stretch of columns one effect covers: neighbouring
+// segments of one module that carry the same effect with the same values
+// make one run.
+type EffectRun struct {
+	C0, C1 int // columns, C1 exclusive
+	Hit    Hit
+	Effect module.Applied
+}
+
+// EffectRuns are the effects as of the last Render, left to right; where
+// effects overlap, in the order the segment listed them.
+func (lay *Layout) EffectRuns() []EffectRun {
+	var out, open []EffectRun
+	for col, c := range lay.state {
+		var next []EffectRun
+		for _, a := range c.fx {
+			i := slices.IndexFunc(open, func(r EffectRun) bool {
+				return r.Hit.Side == c.hit.Side && r.Hit.Index == c.hit.Index && r.Effect.Same(a)
+			})
+			if i >= 0 {
+				r := open[i]
+				r.C1 = col + 1
+				next = append(next, r)
+				open = slices.Delete(open, i, i+1)
+				continue
+			}
+			next = append(next, EffectRun{C0: col, C1: col + 1, Hit: c.hit, Effect: a})
+		}
+		out = append(out, open...)
+		open = next
+	}
+	out = append(out, open...)
+	slices.SortStableFunc(out, func(a, b EffectRun) int { return a.C0 - b.C0 })
+	return out
 }
 
 // Render lays all snapshots out and writes them to the window.

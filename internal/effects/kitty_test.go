@@ -27,7 +27,23 @@ const (
 	appID    = "pawbar-fx-test"
 	glowX0   = 400
 	glowX1   = 800
+	// bars paints tint over every 100 px whose byte is set
+	barsSrc = `#language slang 2026
+import pawbar_v1;
+
+struct Params {
+    float3 tint;
+    [Max(16)] Bulk levels;
+};
+
+float4 draw(float4 color, Ctx c, Params p) {
+    uint i = uint((c.px.x - c.rect.x) / 100.0);
+    return c.byte_at(p.levels, i) > 127u ? float4(p.tint, 1.0) : color;
+}
+`
 )
+
+var barsBytes = []byte{255, 0, 255, 0, 0, 255}
 
 func TestMain(m *testing.M) {
 	if dir := os.Getenv(childEnv); dir != "" {
@@ -61,9 +77,12 @@ func child(dir string) error {
 	}
 	painter := NewPainter(vx)
 	glow, ok := set.New("glow")
-	if !ok {
-		return fmt.Errorf("no glow in the set")
+	bars, ok2 := set.New("bars")
+	if !ok || !ok2 {
+		return fmt.Errorf("no glow or bars in the set")
 	}
+	bars.SetColor("tint", 1, 0, 0, 1)
+	bars.SetBulk("levels", barsBytes)
 	for {
 		cmd, _ := os.ReadFile(filepath.Join(dir, "cmd"))
 		if strings.TrimSpace(string(cmd)) == "quit" {
@@ -73,8 +92,11 @@ func child(dir string) error {
 		win.Clear()
 		win.Print(vaxis.Segment{Text: strings.Repeat("pawbar effects ", 20)})
 		var fx []Entry
-		if strings.TrimSpace(string(cmd)) == "on" {
+		switch strings.TrimSpace(string(cmd)) {
+		case "on":
 			fx = append(fx, Entry{X0: glowX0, X1: glowX1, State: Hover, Params: glow})
+		case "bars":
+			fx = append(fx, Entry{X0: 0, X1: 800, Params: bars})
 		}
 		painter.Draw(fx)
 		vx.Render()
@@ -184,7 +206,7 @@ func TestGlowInKitty(t *testing.T) {
 	h.env = append(h.env, "WAYLAND_DISPLAY=wayland-1")
 
 	o := Options{Dir: filepath.Join(h.dir, "fx"), Cache: filepath.Join(h.dir, "fxcache")}
-	res, err := Install(o, Builtins())
+	res, err := Install(o, append(Builtins(), Effect{Name: "bars", File: "bars.slang", Source: []byte(barsSrc)}))
 	if err != nil || len(res.Problems) > 0 {
 		t.Fatalf("install: %v %v", err, res.Problems)
 	}
@@ -203,6 +225,8 @@ func TestGlowInKitty(t *testing.T) {
 	on := h.shot("on")
 	h.send("off")
 	back := h.shot("back")
+	h.send("bars")
+	bars := h.shot("bars")
 
 	const bottom = 40 // the last row of the 42 px window
 	inside, outside := (glowX0+glowX1)/2, 1500
@@ -218,6 +242,21 @@ func TestGlowInKitty(t *testing.T) {
 	}
 	if luma(back, inside, bottom) != luma(off, inside, bottom) {
 		t.Error("glow stayed after it went off")
+	}
+	// bulk bytes reach the shader at the offsets Go wrote them
+	red := func(img image.Image, x int) bool {
+		r, g, b, _ := img.At(x, 20).RGBA()
+		return r>>8 > 200 && g>>8 < 40 && b>>8 < 40
+	}
+	for i := range 8 {
+		x := i*100 + 50
+		set := i < len(barsBytes) && barsBytes[i] > 127
+		if red(bars, x) != set {
+			t.Errorf("bars at %d: red %v, want %v", x, red(bars, x), set)
+		}
+		if !set && luma(bars, x, 20) != luma(off, x, 20) {
+			t.Errorf("bars changed %d with no byte for it", x)
+		}
 	}
 	// the strip on row 0 is painted over
 	for x := 0; x < 10; x++ {

@@ -91,10 +91,10 @@ func (lay *Layout) slotRuns(side, idx int, spacer bool) []run {
 			if c.Img == nil || c.Cells <= 0 {
 				continue
 			}
-			out = append(out, run{cells: imageCells(c, seg.Style, hit, spacer)})
+			out = append(out, run{cells: withEffects(imageCells(c, seg.Style, hit, spacer), seg.Effects)})
 		case module.Text:
 			out = append(out, run{
-				cells:  lay.textToCells(c.S, seg.Style, hit, true, spacer),
+				cells:  withEffects(lay.textToCells(c.S, seg.Style, hit, true, spacer), seg.Effects),
 				shrink: c.Shrink,
 			})
 		}
@@ -103,6 +103,15 @@ func (lay *Layout) slotRuns(side, idx int, spacer bool) []run {
 		levelCache[lvl] = cachedRuns{runs: out, ok: true}
 	}
 	return out
+}
+
+func withEffects(cells []cell, fx []module.Applied) []cell {
+	if len(fx) > 0 {
+		for i := range cells {
+			cells[i].fx = fx
+		}
+	}
+	return cells
 }
 
 func (lay *Layout) isSpacer(side, idx int) bool {
@@ -307,7 +316,7 @@ func (lay *Layout) placeCell(x int, c cell) int {
 
 	for w := 1; w < c.c.Width; w++ {
 		empty := vaxis.Cell{Style: c.c.Style}
-		lay.state[x+w] = cell{c: empty, hit: c.hit, hasMod: c.hasMod, isSpacer: c.isSpacer}
+		lay.state[x+w] = cell{c: empty, hit: c.hit, hasMod: c.hasMod, isSpacer: c.isSpacer, fx: c.fx}
 	}
 	return x + c.c.Width
 }

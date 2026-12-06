@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,7 +48,7 @@ func testSet() *Set {
 			{Name: "tint", Kind: Float, N: 4, Color: "#ff0000", Offset: 8},
 			{Name: "count", Kind: Uint, N: 2, Default: 7, Offset: 24},
 		}}},
-	})
+	}, []string{"ember"})
 }
 
 func u32(b []byte, off int) uint32  { return binary.BigEndian.Uint32(b[off:]) }
@@ -245,5 +246,199 @@ func TestInstallLeavesOutBrokenEffects(t *testing.T) {
 	again, err := Install(o, []Effect{{Name: "ember", File: "ember.slang", Source: []byte(broken)}})
 	if err != nil || len(again.Problems) != 1 || again.Problems[0].Err.Error() != got["ember"] {
 		t.Fatalf("cached run: %v %v", err, again.Problems)
+	}
+}
+
+const meter = `#language slang 2026
+import pawbar_v1;
+
+[Trigger(600)]
+struct Params {
+    [Max(32)] Bulk levels;
+    [Color("#00ff00")] float3 tint;
+    Bulk spare;
+};
+
+float4 draw(float4 color, Ctx c, Params p) {
+    uint i = uint((c.px.x - c.rect.x) / max(c.rect.z - c.rect.x, 1.0) * float(p.levels.len));
+    float k = c.unorm_at(p.levels, i) * float(c.byte_at(p.spare, 0u) == 0u);
+    return float4(lerp(color.rgb, p.tint * color.a, k), color.a);
+}
+`
+
+const spinner = `#language slang 2026
+import pawbar_v1;
+
+[Animated]
+struct Params { float speed; };
+
+float4 draw(float4 color, Ctx c, Params p) {
+    return color * (0.5 + 0.5 * sin(c.time * p.speed));
+}
+`
+
+func TestInstallBulkAndTiming(t *testing.T) {
+	both := strings.Replace(spinner, "[Animated]", "[Animated] [Trigger(10)]", 1)
+	maxOnFloat := strings.Replace(spinner, "float speed;", "[Max(4)] float speed;", 1)
+	res, _ := install(t, []Effect{
+		{Name: "meter", File: "meter.slang", Source: []byte(meter)},
+		{Name: "spinner", File: "spinner.slang", Source: []byte(spinner)},
+		{Name: "both", File: "both.slang", Source: []byte(both)},
+		{Name: "maxfloat", File: "mf.slang", Source: []byte(maxOnFloat)},
+	})
+	got := map[string]string{}
+	for _, p := range res.Problems {
+		got[p.Effect] = p.Err.Error()
+	}
+	if len(got) != 2 || !strings.Contains(got["both"], "not both") || !strings.Contains(got["maxfloat"], "Max is for Bulk") {
+		t.Fatalf("problems: %v", got)
+	}
+	if !res.Set.Missing("both") || res.Set.Missing("nope") {
+		t.Fatal("left out effects are not missing, or made up ones are")
+	}
+	m := res.Set.effects[res.Set.ids["meter"]-1].Decl
+	want := []Param{
+		{Name: "levels", Kind: Bulk, N: 1, Max: 32},
+		{Name: "tint", Kind: Float, N: 3, Color: "#00ff00", Offset: 4},
+		{Name: "spare", Kind: Bulk, N: 1, Max: defaultBulk, Offset: 16},
+	}
+	if m.Trigger != 600 || m.Animated || len(m.Params) != len(want) {
+		t.Fatalf("meter %+v", m)
+	}
+	for i := range want {
+		if m.Params[i] != want[i] {
+			t.Errorf("param %d = %+v, want %+v", i, m.Params[i], want[i])
+		}
+	}
+	if s := res.Set.effects[res.Set.ids["spinner"]-1].Decl; !s.Animated || s.Trigger != 0 {
+		t.Fatalf("spinner %+v", s)
+	}
+}
+
+func bulkSet() *Set {
+	return newSet([]loaded{
+		{Effect{Name: "meter"}, Decl{Trigger: 600, Params: []Param{
+			{Name: "levels", Kind: Bulk, N: 1, Max: 4},
+			{Name: "tint", Kind: Float, N: 3, Color: "@accent", Offset: 4},
+		}}},
+		{Effect{Name: "glow"}, Decl{Params: []Param{{Name: "amount", Kind: Float, N: 1, Default: 1}}}},
+	}, nil)
+}
+
+func TestBulkSnapshotAndTheme(t *testing.T) {
+	s := bulkSet()
+	accent := 1.0
+	s.Theme = func(name string) (float64, float64, float64, bool) {
+		if name != "accent" {
+			return 0, 0, 0, false
+		}
+		return accent, 0, 0, true
+	}
+	p, _ := s.New("meter")
+	if f32(p.b, 4) != 1 || f32(p.b, 8) != 0 {
+		t.Fatalf("tint did not come from the theme: % x", p.b)
+	}
+	if p.Set("levels", 1) == nil || p.SetBulk("tint", nil) == nil || p.SetBulk("nope", nil) == nil {
+		t.Fatal("Bulk and number setters mixed up")
+	}
+	if err := p.SetBulk("levels", []byte{1, 2, 3, 4, 5, 6}); err != nil || string(p.bulk[0]) != "\x01\x02\x03\x04" {
+		t.Fatalf("Max did not cut: %v %v", err, p.bulk[0])
+	}
+	snap := p.Snapshot()
+	p.SetBulk("levels", []byte{9})
+	if string(snap.bulk[0]) != "\x01\x02\x03\x04" || snap.Equal(p) {
+		t.Fatal("a snapshot shares bulk with what it was taken from")
+	}
+	// a reload changes the theme, the next snapshot follows it
+	accent = 0.5
+	if f32(p.Snapshot().b, 4) != float32(linear(0.5)) || f32(snap.b, 4) != 1 {
+		t.Fatal("snapshots do not follow the theme, or old ones changed")
+	}
+	// a colour set from code stops following
+	p.SetColor("tint", 0, 0, 1, 1)
+	accent = 1
+	if f32(p.Snapshot().b, 4) != 0 {
+		t.Fatal("a set colour went back to the theme")
+	}
+	q := p.Snapshot()
+	if !q.Equal(p.Snapshot()) {
+		t.Fatal("two snapshots of the same values differ")
+	}
+	q.SetBulk("levels", []byte{9, 9})
+	if q.Equal(p) {
+		t.Fatal("different bulk compares equal")
+	}
+}
+
+func TestEncodeBulk(t *testing.T) {
+	s := bulkSet()
+	m, _ := s.New("meter")
+	m.SetBulk("levels", []byte{10, 20, 30})
+	m.SetColor("tint", 1, 1, 1, 1)
+	g, _ := s.New("glow")
+	enc, _ := shader.NewEncoder(make([]byte, 100*3), fieldBytes)
+	if n := encode(enc, []Entry{{X0: 1, X1: 9, Params: m}, {Params: g}}); n != 2 {
+		t.Fatalf("encoded %d", n)
+	}
+	d := enc.Data()
+	// table 24, meter's block 16, glow's 4, then the bulk
+	if binary.BigEndian.Uint16(d[8:]) != 24 || binary.BigEndian.Uint16(d[20:]) != 40 {
+		t.Fatalf("block offsets % x", d[:24])
+	}
+	at, n := binary.BigEndian.Uint16(d[24:]), binary.BigEndian.Uint16(d[26:])
+	if at != 44 || n != 3 || string(d[at:at+n]) != "\x0a\x14\x1e" {
+		t.Fatalf("bulk at %d len %d: % x", at, n, d[24:50])
+	}
+	if f32(d, 28) != 1 || f32(d, 40) != 1 {
+		t.Fatal("blocks around the descriptor moved")
+	}
+	// m's own block keeps a zero descriptor, encode patches the strip only
+	if u32(m.b, 0) != 0 {
+		t.Fatal("encode wrote into the params")
+	}
+}
+
+func TestEncodeDropOrder(t *testing.T) {
+	s := bulkSet()
+	m, _ := s.New("meter")
+	m.SetBulk("levels", []byte{1, 2, 3, 4})
+	g, _ := s.New("glow")
+	at := func(d []byte, i int) uint16 { return binary.BigEndian.Uint16(d[i*entryBytes:]) }
+	for _, tc := range []struct {
+		name string
+		// data bytes, whole pixels
+		bytes int
+		x0s   []uint16
+	}{
+		// meter 12+16+4, glow 12+4 twice: 64 with bulk, 60 without
+		{"fits", 66, []uint16{1, 2, 3}},
+		{"bulk goes first", 60, []uint16{1, 2, 3}},
+		{"then the last non pointer entry", 57, []uint16{1, 2}},
+		{"pointer entries last", 30, []uint16{2}},
+		{"nothing fits", 15, []uint16{}},
+	} {
+		enc, err := shader.NewEncoder(make([]byte, (shader.HeaderPixels+1)*3+tc.bytes), fieldBytes)
+		if err != nil || len(enc.Data()) != tc.bytes {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		n := encode(enc, []Entry{
+			{X0: 1, Params: m},
+			{X0: 2, Params: g, Pointer: true},
+			{X0: 3, Params: g},
+		})
+		got := make([]uint16, n)
+		for i := range got {
+			got[i] = at(enc.Data(), i)
+		}
+		if !slices.Equal(got, tc.x0s) {
+			t.Errorf("%s: kept %v, want %v", tc.name, got, tc.x0s)
+		}
+		// meter's levels descriptor, first in its block
+		if n > 0 && got[0] == 1 {
+			sent := binary.BigEndian.Uint16(enc.Data()[n*entryBytes+2:]) == 4
+			if sent != (tc.bytes >= 64) {
+				t.Errorf("%s: bulk sent %v", tc.name, sent)
+			}
+		}
 	}
 }

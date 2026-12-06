@@ -1,0 +1,123 @@
+// Copyright (c) 2025 Nekorg All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// SPDX-License-Identifier: bsd
+
+package module
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/nekorg/pawbar/internal/effects"
+	"go.rockorager.dev/vaxis"
+)
+
+const testManifest = `{"version": 1, "left_out": ["broken"], "effects": [
+	{"name": "pulse", "decl": {"params": [{"name": "speed", "kind": "float", "n": 1, "offset": 0},
+		{"name": "tint", "kind": "float", "n": 3, "color": "#ffffff", "offset": 4}]}},
+	{"name": "flash", "decl": {"trigger": 300, "params": [{"name": "data", "kind": "bulk", "n": 1, "max": 2, "offset": 0}]}}
+]}`
+
+type fxHost struct {
+	fakeHost
+	set       *effects.Set
+	fails     []string
+	logs      []string
+	refreshes int
+}
+
+func (h *fxHost) EffectSet() *effects.Set         { return h.set }
+func (h *fxHost) Fail(msg string)                 { h.fails = append(h.fails, msg) }
+func (h *fxHost) Logf(format string, args ...any) { h.logs = append(h.logs, format) }
+func (h *fxHost) Refresh()                        { h.refreshes++ }
+
+func testEffects(t *testing.T) *effects.Set {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "effects.json"), []byte(testManifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := effects.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestEffectMistakesFailTheModule(t *testing.T) {
+	h := &fxHost{set: testEffects(t)}
+	c := NewCtx(h, nil)
+	pulse := c.Effect("pulse")
+	c.Effect("broken")
+	if len(h.fails) != 0 {
+		t.Fatalf("a real effect, or one left out, failed: %v", h.fails)
+	}
+	c.Effect("typo")
+	pulse.Set("speed", 2)
+	pulse.Set("sped", 2)
+	pulse.Set("speed", 1, 2)
+	pulse.Bulk("speed", nil)
+	if len(h.fails) != 4 || !strings.Contains(h.fails[0], `no effect "typo"`) || !strings.Contains(h.fails[1], "sped") {
+		t.Fatalf("fails %q", h.fails)
+	}
+	// indexed colours have nothing to give the shader: logged once, not a failure
+	pulse.SetColor("tint", Color(vaxis.IndexColor(3)))
+	pulse.SetColor("tint", Color(vaxis.IndexColor(4)))
+	if len(h.fails) != 4 || len(h.logs) != 1 {
+		t.Fatalf("indexed colour: fails %q logs %q", h.fails, h.logs)
+	}
+}
+
+func TestEffectsOffDoNothing(t *testing.T) {
+	for name, h := range map[string]Host{"no effects host": &fakeHost{}, "shaders off": &fxHost{}} {
+		c := NewCtx(h, nil)
+		fx := c.Effect("pulse")
+		fx.Set("whatever", 1)
+		fx.Trigger()
+		w := NewWriter(func([]string) Resolved { return Resolved{} })
+		w.Raw("x", Use(fx))
+		if fh, ok := h.(*fxHost); ok && (len(fh.fails) > 0 || fh.refreshes > 0) {
+			t.Errorf("%s: %v, %d refreshes", name, fh.fails, fh.refreshes)
+		}
+		if segs := w.Segments(); len(segs) != 1 || len(segs[0].Effects) != 0 {
+			t.Errorf("%s: segments %+v", name, segs)
+		}
+	}
+}
+
+func TestUseTakesTheValuesOfThatRender(t *testing.T) {
+	h := &fxHost{set: testEffects(t)}
+	c := NewCtx(h, nil)
+	pulse, flash := c.Effect("pulse"), c.Effect("flash")
+	if pulse.start.IsZero() || !flash.start.IsZero() {
+		t.Fatal("only trigger effects start untriggered")
+	}
+	w := NewWriter(func([]string) Resolved { return Resolved{} })
+	pulse.Set("speed", 1)
+	w.Raw("a", Use(pulse))
+	pulse.Set("speed", 2)
+	w.Raw("b", Use(pulse))
+	segs := w.Segments()
+	if segs[0].Effects[0].Same(segs[1].Effects[0]) || segs[0].Effects[0].Params().Equal(pulse.p) {
+		t.Fatal("a later Set reached a segment already rendered")
+	}
+	flash.Trigger()
+	if flash.start.IsZero() || h.refreshes != 1 {
+		t.Fatal("Trigger did not start the run or ask for a render")
+	}
+	s1 := Segment{Content: Text{S: "x"}, Effects: []Applied{{p: flash.p.Snapshot(), start: flash.start}}}
+	s2 := s1
+	s2.Effects = []Applied{{p: flash.p.Snapshot(), start: flash.start}}
+	if !s1.Equal(s2) {
+		t.Fatal("same effect, same values, segments differ")
+	}
+	flash.Bulk("data", []byte{1, 2, 3})
+	s2.Effects = []Applied{{p: flash.p.Snapshot(), start: flash.start}}
+	if s1.Equal(s2) {
+		t.Fatal("new bulk did not change the segment")
+	}
+}

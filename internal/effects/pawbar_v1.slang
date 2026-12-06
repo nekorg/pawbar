@@ -12,9 +12,13 @@
 //     float4 draw(float4 color, Ctx c, Params p) { ... }
 //
 // every field of Params is a parameter, filled in every frame: float, int,
-// uint, bool and their vectors up to 4. color is the pixel as kitty drew it,
-// premultiplied, and draw returns it changed. draw runs only for pixels in
-// the module, or within Margin pixels of it.
+// uint, bool and their vectors up to 4, or a Bulk of bytes. color is the
+// pixel as kitty drew it, premultiplied, and draw returns it changed. draw
+// runs only for pixels in the module, or within Margin pixels of it.
+//
+// kitty draws only when something changes. an effect that moves on its own
+// says so: [Animated] gets frames while it is on screen, [Trigger(ms)] shows
+// for ms after each trigger from Go, with c.since counting from it.
 
 import kitty_custom_shader_types;
 import strip;
@@ -31,6 +35,19 @@ public struct RangeAttribute { float lo; float hi; };
 // how far outside its module the effect draws, in pixels
 [__AttributeUsage(_AttributeTargets.Struct)]
 public struct MarginAttribute { int px; };
+[__AttributeUsage(_AttributeTargets.Struct)]
+public struct AnimatedAttribute {};
+[__AttributeUsage(_AttributeTargets.Struct)]
+public struct TriggerAttribute { int ms; };
+// most bytes a Bulk takes, 256 when not given
+[__AttributeUsage(_AttributeTargets.Var)]
+public struct MaxAttribute { int n; };
+
+// bytes from Go, read with Ctx.byte_at; len is how many came this frame
+public struct Bulk {
+    public uint len;
+    uint off;
+};
 
 // Ctx.state bits
 public static const uint HOVER = 1u;
@@ -64,6 +81,14 @@ public struct Ctx {
         float2 q = s.origin + p;
         return t.backbuffer.Sample(float2(q.x / vp.x, 1.0 - q.y / vp.y));
     }
+
+    // byte i of b, 0 past its end
+    public uint byte_at(Bulk b, uint i) {
+        return i < b.len ? data_byte(s, t, d, b.off + i) : 0u;
+    }
+
+    // byte i of b as 0 to 1
+    public float unorm_at(Bulk b, uint i) { return float(byte_at(b, i)) / 255.0; }
 };
 
 // what follows is for the code pawbar generates, effects have no use for it
@@ -113,6 +138,13 @@ public float pv1_float(Ctx c, uint off) {
 public int pv1_int(Ctx c, uint off) { return int(pv1_u32(c, off)); }
 public uint pv1_uint(Ctx c, uint off) { return pv1_u32(c, off); }
 public bool pv1_bool(Ctx c, uint off) { return pv1_u32(c, off) != 0u; }
+// a Bulk is its data offset and length, u16 each
+public Bulk pv1_bulk(Ctx c, uint off) {
+    Bulk b;
+    b.off = data_u16(c.s, c.t, c.d, off);
+    b.len = data_u16(c.s, c.t, c.d, off + 2u);
+    return b;
+}
 
 public Pv1Frame
 pv1_open(KittyTextures t, KittyCustomShaderData d) {

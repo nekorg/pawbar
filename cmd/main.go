@@ -15,6 +15,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nekorg/katnip"
@@ -23,6 +24,7 @@ import (
 	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/glow"
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/internal/lookup/colors"
 	_ "github.com/nekorg/pawbar/internal/modules/builtin"
 	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/internal/textrun"
@@ -272,6 +274,23 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		}
 	}
 	glowOn := fx != nil && fx.Has("glow")
+	// effects resolve @names against the theme on every render, so a reload
+	// that swaps it reaches them
+	var themeVars atomic.Pointer[map[string]string]
+	themeVars.Store(&bar.Vars)
+	if fx != nil {
+		fx.Theme = func(name string) (r, g, b float64, ok bool) {
+			v, ok := (*themeVars.Load())[name]
+			if !ok {
+				return 0, 0, 0, false
+			}
+			c, err := colors.ParseColor(v)
+			if rgb := c.Params(); err == nil && len(rgb) == 3 {
+				return float64(rgb[0]) / 255, float64(rgb[1]) / 255, float64(rgb[2]) / 255, true
+			}
+			return 0, 0, 0, false
+		}
+	}
 
 	defer func() {
 		p := recover()
@@ -304,6 +323,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	}
 
 	engine := core.New(bar, log)
+	engine.SetEffects(fx)
 
 	w, h := win.Size()
 	log.Debug().Msgf("panel size (cells): %d, %d", w, h)
@@ -341,46 +361,72 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	haveLastHit := false
 
 	// glow follows hoverHit, the slot under the pointer, when that slot is
-	// clickable. glowTick runs only while it fades or slides.
+	// clickable. frameTick runs only while something moves: the glow fading
+	// or sliding, an Animated effect on screen, a Trigger effect's run.
 	var (
-		anim       glow.Anim
-		painter    = effects.NewPainter(vx)
-		glowFx, _  = fx.New("glow")
-		hoverHit   tui.Hit
-		hovering   bool
-		glowTicker *time.Ticker
-		glowTick   <-chan time.Time
+		anim        glow.Anim
+		painter     = effects.NewPainter(vx)
+		glowFx, _   = fx.New("glow")
+		hoverHit    tui.Hit
+		hovering    bool
+		moving      bool
+		frameTicker *time.Ticker
+		frameTick   <-chan time.Time
 	)
-	// placeGlow aims the underline at the hovered slot as it was just laid
-	// out, and draws the strip. Called on every frame, so a module that
-	// changes width under the pointer takes the underline with it.
-	placeGlow := func() {
-		if !glowOn {
+	// placeEffects writes the strip for the cells just laid out: module
+	// effects in bar order, the glow on top. Called on every frame, so an
+	// effect follows its module when it changes width.
+	placeEffects := func() {
+		if fx == nil {
 			return
 		}
 		now := time.Now()
-		c0, c1, ok := lay.Span(hoverHit)
 		sz := vx.Size()
-		if hovering && ok && sz.Cols > 0 && engine.Interactive(core.Side(hoverHit.Side), hoverHit.Index) {
-			cw := sz.XPixel / sz.Cols
-			anim.Show(c0*cw, c1*cw, now)
-		} else {
-			anim.Hide(now)
+		cw := 0
+		if sz.Cols > 0 {
+			cw = sz.XPixel / sz.Cols
 		}
-		if anim.Moving(now) && glowTicker == nil {
-			glowTicker = time.NewTicker(16 * time.Millisecond)
-			glowTick = glowTicker.C
+		var entries []effects.Entry
+		moving = false
+		for _, r := range lay.EffectRuns() {
+			p, start := r.Effect.Params(), r.Effect.Start()
+			d := p.Decl()
+			since := now.Sub(start)
+			if d.Trigger > 0 {
+				if start.IsZero() || since >= time.Duration(d.Trigger)*time.Millisecond {
+					continue
+				}
+				moving = true
+			}
+			moving = moving || d.Animated
+			var state uint8
+			if hovering && r.Hit.Side == hoverHit.Side && r.Hit.Index == hoverHit.Index {
+				state |= effects.Hover
+			}
+			entries = append(entries, effects.Entry{X0: r.C0 * cw, X1: r.C1 * cw, State: state, Since: since, Params: p})
 		}
-		var fxs []effects.Entry
-		if x0, x1, a := anim.At(now); a > 0 {
-			glowFx.Set("amount", a)
-			fxs = append(fxs, effects.Entry{X0: int(x0 + 0.5), X1: int(x1 + 0.5), State: effects.Hover, Params: glowFx})
+		if glowOn {
+			c0, c1, ok := lay.Span(hoverHit)
+			if hovering && ok && cw > 0 && engine.Interactive(core.Side(hoverHit.Side), hoverHit.Index) {
+				anim.Show(c0*cw, c1*cw, now)
+			} else {
+				anim.Hide(now)
+			}
+			moving = moving || anim.Moving(now)
+			if x0, x1, a := anim.At(now); a > 0 {
+				glowFx.Set("amount", a)
+				entries = append(entries, effects.Entry{X0: int(x0 + 0.5), X1: int(x1 + 0.5), State: effects.Hover, Params: glowFx, Pointer: true})
+			}
 		}
-		painter.Draw(fxs)
+		if moving && frameTicker == nil {
+			frameTicker = time.NewTicker(16 * time.Millisecond)
+			frameTick = frameTicker.C
+		}
+		painter.Draw(entries)
 	}
 	render := func() {
 		lay.Render(win)
-		placeGlow()
+		placeEffects()
 		vx.Render()
 	}
 	// fullResize repaints every cell instead of diffing. It is also the way
@@ -391,7 +437,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		w, h = win.Size()
 		lay.Resize(w)
 		lay.Render(win)
-		placeGlow()
+		placeEffects()
 		vx.Refresh()
 	}
 
@@ -433,7 +479,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			menus.PointerPresent(false)
 			engine.PointerLeft()
 			hovering = false
-			if glowOn && mouseShape == vaxis.MouseShapeDefault {
+			if fx != nil && mouseShape == vaxis.MouseShapeDefault {
 				render()
 			}
 			updateMouseShape(vx, render, vaxis.MouseShapeDefault, &mouseShape)
@@ -443,7 +489,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				menus.PointerPresent(false)
 				engine.PointerLeft()
 				hovering = false
-				if glowOn && mouseShape == vaxis.MouseShapeDefault {
+				if fx != nil && mouseShape == vaxis.MouseShapeDefault {
 					render()
 				}
 				updateMouseShape(vx, render, vaxis.MouseShapeDefault, &mouseShape)
@@ -480,7 +526,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			if ok && hit.Shape != "" {
 				shape = hit.Shape
 			}
-			moved := glowOn && (ok != hovering || hit.Side != hoverHit.Side || hit.Index != hoverHit.Index)
+			moved := fx != nil && (ok != hovering || hit.Side != hoverHit.Side || hit.Index != hoverHit.Index)
 			hoverHit, hovering = hit, ok
 			if moved && shape == mouseShape {
 				render()
@@ -550,6 +596,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			}
 			log.Info().Msg("config: reloading")
 			bar = newBar
+			themeVars.Store(&bar.Vars)
 			shaper.Configure(textrun.Options{
 				KittyCmd:      bar.Settings.Kitty.Command,
 				KittyConfig:   bar.Settings.Kitty.ConfigFile(),
@@ -574,11 +621,11 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		case s := <-engine.Restarts():
 			engine.RestartSlot(s)
 
-		case <-glowTick:
+		case <-frameTick:
 			render()
-			if !anim.Moving(time.Now()) {
-				glowTicker.Stop()
-				glowTicker, glowTick = nil, nil
+			if !moving {
+				frameTicker.Stop()
+				frameTicker, frameTick = nil, nil
 			}
 		}
 	}
