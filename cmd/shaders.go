@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,9 +15,9 @@ import (
 
 // seams for tests
 var (
-	shadersAvailable = shader.Available
-	installEffects   = effects.Install
-	notify           = func(summary, body string) {
+	probeKitty     = shader.Probe
+	installEffects = effects.Install
+	notify         = func(summary, body string) {
 		cmd := exec.Command("notify-send", "-a", "pawbar", summary, body)
 		if cmd.Start() == nil {
 			go cmd.Wait()
@@ -24,19 +25,39 @@ var (
 	}
 )
 
-// shaderProblem says why shader effects cannot run, in words for the user.
-// nil when they can.
-func shaderProblem(k config.KittySettings) error {
-	err := shadersAvailable(k.Command)
+// PersistEnv forces kitty's persist texture on (1) or off (0), for kittys
+// built from master or patched by a distro, which still report the version
+// before the fix.
+const PersistEnv = "PAWBAR_KITTY_PERSIST"
+
+// shaderProblem says why shader effects cannot run, in words for the user,
+// nil when they can, and whether kitty sizes persist to each OS window.
+func shaderProblem(k config.KittySettings) (persist bool, err error) {
+	info, err := probeKitty(k.Command)
 	switch {
 	case err == nil:
-		return nil
+		return info.PersistPerWindow(), nil
 	case errors.Is(err, shader.ErrNoSlangc):
-		return errors.New("slangc not found, install shader-slang (or set SLANGC)")
+		return false, errors.New("slangc not found, install shader-slang (or set SLANGC)")
 	case errors.Is(err, shader.ErrOldKitty):
-		return err
+		return false, err
 	default:
-		return errors.New("cannot check kitty: " + err.Error())
+		return false, errors.New("cannot check kitty: " + err.Error())
+	}
+}
+
+// persistOverride is what PersistEnv says, ok false when it says nothing
+// pawbar understands
+func persistOverride() (on, ok bool, err error) {
+	switch v := os.Getenv(PersistEnv); v {
+	case "":
+		return false, false, nil
+	case "1":
+		return true, true, nil
+	case "0":
+		return false, true, nil
+	default:
+		return false, false, fmt.Errorf("%s=%q, want 1 or 0", PersistEnv, v)
 	}
 }
 
@@ -49,10 +70,15 @@ func (s *supervisor) shaderOverrides() []string {
 	if !s.shadersAsked {
 		return nil
 	}
-	err := shaderProblem(s.kitty)
+	persist, err := shaderProblem(s.kitty)
 	if err == nil {
+		if on, ok, perr := persistOverride(); perr != nil {
+			s.log.Warn().Msgf("shaders: %v, going by kitty's version", perr)
+		} else if ok {
+			persist = on
+		}
 		var res effects.Result
-		res, err = installEffects(effects.Options{Dir: shaderDir(), Cache: effectsCache(), Kitty: s.kitty.Command}, effects.Builtins())
+		res, err = installEffects(effects.Options{Dir: shaderDir(), Cache: effectsCache(), Kitty: s.kitty.Command, Persist: persist}, effects.Builtins())
 		if err == nil {
 			var names []string
 			for _, p := range res.Problems {
@@ -62,13 +88,21 @@ func (s *supervisor) shaderOverrides() []string {
 			if len(names) > 0 {
 				notify("pawbar: effects left out", strings.Join(names, ", ")+": see the log")
 			}
-			s.log.Info().Msg("shaders: on")
+			s.log.Info().Msgf("shaders: on, persist %s", onOff(persist))
+			s.persist = persist
 			return []string{res.Override}
 		}
 	}
 	s.log.Warn().Msgf("shaders: %v. shader effects are off", err)
 	notify("pawbar: shader effects are off", err.Error())
 	return nil
+}
+
+func onOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
 }
 
 func cacheHome() string {

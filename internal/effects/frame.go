@@ -23,6 +23,7 @@ type Set struct {
 	ids     map[string]uint8
 	// left out of the pipeline: they exist, they just failed their check
 	missing map[string]bool
+	persist bool
 	// Theme resolves "@name" colours, srgb 0 to 1. Unresolved ones are
 	// black. Called again on every Snapshot, so it can follow reloads.
 	Theme func(name string) (r, g, b float64, ok bool)
@@ -43,6 +44,7 @@ type manifest struct {
 	Version int             `json:"version"`
 	Effects []manifestEntry `json:"effects"`
 	LeftOut []string        `json:"left_out,omitempty"`
+	Persist bool            `json:"persist,omitempty"`
 }
 
 type manifestEntry struct {
@@ -51,7 +53,7 @@ type manifestEntry struct {
 }
 
 func (s *Set) save(path string) error {
-	m := manifest{Version: manifestVer}
+	m := manifest{Version: manifestVer, Persist: s.persist}
 	for name := range s.missing {
 		m.LeftOut = append(m.LeftOut, name)
 	}
@@ -88,8 +90,14 @@ func Load(dir string) (*Set, error) {
 	for i, e := range m.Effects {
 		effects[i] = loaded{Effect{Name: e.Name}, e.Decl}
 	}
-	return newSet(effects, m.LeftOut), nil
+	s := newSet(effects, m.LeftOut)
+	s.persist = m.Persist
+	return s, nil
 }
+
+// Persist reports whether the pipeline may use kitty's persist texture. A
+// nil set may not.
+func (s *Set) Persist() bool { return s != nil && s.persist }
 
 // Has reports whether the set loaded the effect. A nil set has none.
 func (s *Set) Has(name string) bool {

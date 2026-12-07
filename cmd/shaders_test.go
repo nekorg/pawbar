@@ -16,9 +16,9 @@ import (
 func shaderSupervisor(t *testing.T, on bool, avail error) (*supervisor, *[]string) {
 	t.Helper()
 	var notes []string
-	oldA, oldI, oldN := shadersAvailable, installEffects, notify
-	t.Cleanup(func() { shadersAvailable, installEffects, notify = oldA, oldI, oldN })
-	shadersAvailable = func(string) error { return avail }
+	oldA, oldI, oldN := probeKitty, installEffects, notify
+	t.Cleanup(func() { probeKitty, installEffects, notify = oldA, oldI, oldN })
+	probeKitty = func(string) (shader.Kitty, error) { return shader.Kitty{Version: [3]int{0, 51, 1}}, avail }
 	installEffects = func(o effects.Options, _ []effects.Effect) (effects.Result, error) {
 		return effects.Result{Override: "custom_shaders=" + o.Dir + "/katnip.pipeline"}, nil
 	}
@@ -83,5 +83,33 @@ func TestBrokenEffectsAreReportedAndTheRestLoad(t *testing.T) {
 	}
 	if len(*notes) != 1 || !strings.Contains((*notes)[0], "ember") || strings.Contains((*notes)[0], "shader effects are off") {
 		t.Fatalf("notes = %v", *notes)
+	}
+}
+
+func TestPersistFollowsKittyUnlessTheEnvSaysOtherwise(t *testing.T) {
+	for _, c := range []struct {
+		version [3]int
+		env     string
+		want    bool
+	}{
+		{[3]int{0, 51, 1}, "", false},
+		{[3]int{0, 51, 2}, "", true},
+		{[3]int{0, 51, 1}, "1", true},
+		{[3]int{0, 52, 0}, "0", false},
+		{[3]int{0, 52, 0}, "yes", true},
+		{[3]int{0, 51, 1}, "yes", false},
+	} {
+		s, _ := shaderSupervisor(t, true, nil)
+		probeKitty = func(string) (shader.Kitty, error) { return shader.Kitty{Version: c.version}, nil }
+		t.Setenv(PersistEnv, c.env)
+		var got bool
+		installEffects = func(o effects.Options, _ []effects.Effect) (effects.Result, error) {
+			got = o.Persist
+			return effects.Result{Override: "custom_shaders=x"}, nil
+		}
+		s.shaderOverrides()
+		if got != c.want {
+			t.Errorf("kitty %v %s=%q: persist %v, want %v", c.version, PersistEnv, c.env, got, c.want)
+		}
 	}
 }

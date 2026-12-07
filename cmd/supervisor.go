@@ -118,6 +118,9 @@ type supervisor struct {
 	// shaders is the kitty option loading pawbar's shader effects, nil
 	// when they are off. Decided once per run.
 	shaders []string
+	// persist is whether the shader pipeline may use kitty's persist
+	// texture, decided with shaders
+	persist bool
 	// shadersAsked is the last bar.shaders seen, so a reload
 	// that changes it is reported once.
 	shadersAsked bool

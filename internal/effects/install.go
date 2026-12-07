@@ -65,6 +65,9 @@ type Options struct {
 	Cache string
 	// Kitty is the kitty command, "" for kitty
 	Kitty string
+	// Persist is whether the pipeline may use kitty's persist texture: kitty
+	// has to size it to each OS window, see shader.PersistKitty
+	Persist bool
 }
 
 // Problem is an effect left out of the pipeline.
@@ -161,6 +164,7 @@ func Install(o Options, list []Effect) (Result, error) {
 		}
 	}
 	res.Set = newSet(effects, missing)
+	res.Set.persist = o.Persist
 	if err := res.Set.save(filepath.Join(o.Dir, manifestFile)); err != nil {
 		return res, err
 	}

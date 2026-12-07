@@ -442,3 +442,21 @@ func TestEncodeDropOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestManifestKeepsPersist(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		dir := t.TempDir()
+		s := newSet(nil, nil)
+		s.persist = on
+		if err := s.save(filepath.Join(dir, manifestFile)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(dir)
+		if err != nil || got.Persist() != on {
+			t.Fatalf("persist %v: loaded %v, %v", on, got.Persist(), err)
+		}
+	}
+	if (*Set)(nil).Persist() {
+		t.Fatal("a nil set uses persist")
+	}
+}
