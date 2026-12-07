@@ -241,7 +241,7 @@ func (s *supervisor) startHost(cfg katnip.Config) (*katnip.Panel, error) {
 	}()
 
 	// The pool had nowhere to put a spare until now.
-	s.panels.rehost(s.host)
+	s.panels.rehost(s.host, s.persist)
 	return first, nil
 }
 
@@ -264,7 +264,7 @@ func (s *supervisor) closeHost() {
 	}
 	s.host.Close()
 	s.host = nil
-	s.panels.rehost(nil)
+	s.panels.rehost(nil, false)
 }
 
 // reloadSelection re-reads bar.outputs after a config change. Panels that

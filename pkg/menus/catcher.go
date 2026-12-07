@@ -75,6 +75,10 @@ func spawnCatcherPanel(mon outputs.Monitor) (*katnip.Panel, error) {
 	return p, nil
 }
 
+// RecycleAfter is how long menus stay closed before catchers are recycled,
+// see SetRecycle.
+const RecycleAfter = 5 * time.Second
+
 // Catchers keeps one catcher per output with a bar and shows them all while
 // any bar has a menu up.
 type Catchers struct {
@@ -84,6 +88,14 @@ type Catchers struct {
 	outputs []string
 	shown   bool
 	closed  bool
+
+	// recycling: catchers being replaced, still shown with the rest until
+	// their replacement is up
+	retiring map[*catcher]bool
+	recycle  time.Duration
+	// the catchers covered their outputs since the last recycle
+	grown bool
+	timer *time.Timer
 
 	onClick  func()
 	monitors func() ([]outputs.Monitor, error)
@@ -95,6 +107,7 @@ func NewCatchers(onClick func()) *Catchers {
 	return &Catchers{
 		spawn:    spawnCatcherPanel,
 		live:     make(map[string]*catcher),
+		retiring: make(map[*catcher]bool),
 		onClick:  onClick,
 		monitors: outputs.GetMonitors,
 	}
@@ -114,6 +127,12 @@ func (cs *Catchers) SetOutputs(names []string) {
 		if !slices.Contains(names, name) {
 			stale = append(stale, c)
 			delete(cs.live, name)
+		}
+	}
+	for c := range cs.retiring {
+		if !slices.Contains(names, c.mon.Name) {
+			stale = append(stale, c)
+			delete(cs.retiring, c)
 		}
 	}
 	var missing []string
@@ -151,11 +170,18 @@ func (cs *Catchers) SetOutputs(names []string) {
 		if !ok {
 			continue
 		}
-		c := newCatcher()
-		cs.live[name] = c
-		c.want(cs.shown)
-		go c.run(cs.spawn, mon, cs.onClick, func() { cs.forget(name, c) })
+		cs.start(name, mon)
 	}
+}
+
+// start runs a new catcher for the output. cs.mu is held.
+func (cs *Catchers) start(name string, mon outputs.Monitor) *catcher {
+	c := newCatcher()
+	c.mon = mon
+	cs.live[name] = c
+	c.want(cs.shown)
+	go c.run(cs.spawn, mon, cs.onClick, func() { cs.forget(name, c) })
+	return c
 }
 
 // Show puts every catcher on screen or parks them all.
@@ -169,6 +195,71 @@ func (cs *Catchers) Show(on bool) {
 	for _, c := range cs.live {
 		c.want(on)
 	}
+	for c := range cs.retiring {
+		c.want(on)
+	}
+	if on {
+		cs.grown = true
+		if cs.timer != nil {
+			cs.timer.Stop()
+		}
+	} else if cs.grown && cs.recycle > 0 {
+		if cs.timer == nil {
+			cs.timer = time.AfterFunc(cs.recycle, cs.recycleNow)
+		} else {
+			cs.timer.Reset(cs.recycle)
+		}
+	}
+}
+
+// SetRecycle replaces the catchers with fresh parked ones once no menu has
+// been up for d, 0 for never. kitty never shrinks a window's persist
+// texture, so a catcher that covered its output keeps one that size; a new
+// window gets one its own size.
+func (cs *Catchers) SetRecycle(d time.Duration) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	cs.recycle = d
+	if d == 0 && cs.timer != nil {
+		cs.timer.Stop()
+	}
+}
+
+// recycleNow starts a replacement for every catcher; each old one stops
+// once its replacement is up, or stays when the replacement fails.
+func (cs *Catchers) recycleNow() {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if cs.closed || cs.shown || !cs.grown || cs.spawn == nil {
+		return
+	}
+	cs.grown = false
+	for name, old := range cs.live {
+		cs.retiring[old] = true
+		go cs.handover(name, old, cs.start(name, old.mon))
+	}
+}
+
+func (cs *Catchers) handover(name string, old, c *catcher) {
+	select {
+	case <-c.ready:
+		old.stop()
+	case <-c.done:
+		// the replacement never came up, the old one carries on
+		cs.mu.Lock()
+		if cs.retiring[old] && cs.live[name] == nil && !cs.closed {
+			delete(cs.retiring, old)
+			cs.live[name] = old
+			cs.mu.Unlock()
+			return
+		}
+		cs.mu.Unlock()
+		old.stop()
+	case <-old.done:
+	}
+	cs.mu.Lock()
+	delete(cs.retiring, old)
+	cs.mu.Unlock()
 }
 
 // Rehost moves the catchers to a new source of panels, or suspends them with
@@ -178,10 +269,15 @@ func (cs *Catchers) Rehost(spawn func(outputs.Monitor) (*katnip.Panel, error)) {
 	cs.spawn = spawn
 	stale := cs.live
 	cs.live = make(map[string]*catcher)
+	retiring := cs.retiring
+	cs.retiring = make(map[*catcher]bool)
 	names := cs.outputs
 	cs.mu.Unlock()
 
 	for _, c := range stale {
+		c.stop()
+	}
+	for c := range retiring {
 		c.stop()
 	}
 	cs.SetOutputs(names)
@@ -191,8 +287,18 @@ func (cs *Catchers) Rehost(spawn func(outputs.Monitor) (*katnip.Panel, error)) {
 func (cs *Catchers) Close() {
 	cs.mu.Lock()
 	cs.closed = true
-	all := cs.live
+	if cs.timer != nil {
+		cs.timer.Stop()
+	}
+	var all []*catcher
+	for _, c := range cs.live {
+		all = append(all, c)
+	}
+	for c := range cs.retiring {
+		all = append(all, c)
+	}
 	cs.live = make(map[string]*catcher)
+	cs.retiring = make(map[*catcher]bool)
 	cs.mu.Unlock()
 
 	for _, c := range all {
@@ -223,17 +329,21 @@ func findMonitor(mons []outputs.Monitor, name string) (outputs.Monitor, bool) {
 }
 
 type catcher struct {
+	mon outputs.Monitor
 	// state holds the latest visibility asked for; older asks are dropped
 	state    chan bool
 	quit     chan struct{}
 	quitOnce sync.Once
-	done     chan struct{}
+	// ready closes once the panel is up
+	ready chan struct{}
+	done  chan struct{}
 }
 
 func newCatcher() *catcher {
 	return &catcher{
 		state: make(chan bool, 1),
 		quit:  make(chan struct{}),
+		ready: make(chan struct{}),
 		done:  make(chan struct{}),
 	}
 }
@@ -260,6 +370,7 @@ func (c *catcher) run(spawn func(outputs.Monitor) (*katnip.Panel, error), mon ou
 		logging.Log.Warn().Msgf("menus: starting the catcher on %s: %v", mon.Name, err)
 		return
 	}
+	close(c.ready)
 
 	exited := make(chan struct{})
 	go func() {

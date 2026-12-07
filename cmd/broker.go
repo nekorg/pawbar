@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/fxamacker/cbor/v2"
 	"github.com/nekorg/katnip"
@@ -76,15 +77,23 @@ func startBroker(log zerolog.Logger, shared bool, pool menus.PoolSettings) *pane
 
 // rehost points the pool and the catchers at a new shared instance, or at
 // none: nil suspends them until there is an instance to put a panel in again.
-func (b *panelBroker) rehost(host *katnip.Host) {
+// persist says the instance's pipeline uses kitty's persist texture, which
+// catchers that covered their output keep at that size until recycled.
+func (b *panelBroker) rehost(host *katnip.Host, persist bool) {
 	if b == nil {
 		return
 	}
 	if host == nil {
+		b.catchers.SetRecycle(0)
 		b.broker.Rehost(nil)
 		b.catchers.Rehost(nil)
 		return
 	}
+	var recycle time.Duration
+	if persist {
+		recycle = menus.RecycleAfter
+	}
+	b.catchers.SetRecycle(recycle)
 	b.broker.Rehost(menus.Spawner(host))
 	b.catchers.Rehost(menus.CatcherSpawner(host))
 }
