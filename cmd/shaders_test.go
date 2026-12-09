@@ -142,3 +142,63 @@ func TestUserShadersOverrideBuiltinsAndLoadFromEffectsDir(t *testing.T) {
 		t.Fatalf("merged effects = %v", byName)
 	}
 }
+
+func TestShaderStartupFastPathSkipsProbeAndInstall(t *testing.T) {
+	cache := t.TempDir()
+	userDir := t.TempDir()
+	s, _ := shaderSupervisor(t, true, nil)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	s.effectsDir = userDir
+
+	oldB := binStamp
+	t.Cleanup(func() { binStamp = oldB })
+	binStamp = func(cmd string) (string, error) { return cmd + "\x001\x001", nil }
+
+	probes, installs := 0, 0
+	probeKitty = func(string) (shader.Kitty, error) {
+		probes++
+		return shader.Kitty{Version: [3]int{0, 52, 0}}, nil
+	}
+	installEffects = func(o effects.Options, _ []effects.Effect) (effects.Result, error) {
+		installs++
+		if err := os.MkdirAll(o.Dir, 0o755); err != nil {
+			return effects.Result{}, err
+		}
+		pl := filepath.Join(o.Dir, "katnip.pipeline")
+		if err := os.WriteFile(pl, []byte("startgroup\nendgroup\n"), 0o644); err != nil {
+			return effects.Result{}, err
+		}
+		if err := os.WriteFile(filepath.Join(o.Dir, "effects.json"), []byte(`{"version":3,"persist":true,"effects":[]}`), 0o644); err != nil {
+			return effects.Result{}, err
+		}
+		return effects.Result{Override: "custom_shaders=" + pl}, nil
+	}
+
+	ov1 := s.shaderOverrides()
+	if len(ov1) != 1 || probes != 1 || installs != 1 || !s.persist {
+		t.Fatalf("first run: ov=%v probes=%d installs=%d persist=%v", ov1, probes, installs, s.persist)
+	}
+
+	// second run with unchanged inputs skips Probe and Install
+	s.persist = false
+	ov2 := s.shaderOverrides()
+	if len(ov2) != 1 || ov2[0] != ov1[0] || probes != 1 || installs != 1 || !s.persist {
+		t.Fatalf("second run: ov=%v probes=%d installs=%d persist=%v", ov2, probes, installs, s.persist)
+	}
+
+	// adding a user .slang invalidates the fast path
+	if err := os.WriteFile(filepath.Join(userDir, "ember.slang"), []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.shaderOverrides()
+	if probes != 2 || installs != 2 {
+		t.Fatalf("after user shader added: probes=%d installs=%d, want 2, 2", probes, installs)
+	}
+
+	// changing PAWBAR_KITTY_PERSIST invalidates the fast path
+	t.Setenv(PersistEnv, "0")
+	s.shaderOverrides()
+	if probes != 3 || installs != 3 || s.persist {
+		t.Fatalf("after persist env change: probes=%d installs=%d persist=%v", probes, installs, s.persist)
+	}
+}

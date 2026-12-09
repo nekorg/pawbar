@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -20,6 +21,7 @@ import (
 var (
 	probeKitty     = shader.Probe
 	installEffects = effects.Install
+	binStamp       = shader.BinStamp
 	notify         = func(summary, body string) {
 		cmd := exec.Command("notify-send", "-a", "pawbar", summary, body)
 		if cmd.Start() == nil {
@@ -64,6 +66,69 @@ func persistOverride() (on, ok bool, err error) {
 	}
 }
 
+const startupStampFile = "startup.json"
+
+type shaderStamp struct {
+	KittyStamp  string   `json:"kitty_stamp"`
+	SlangcStamp string   `json:"slangc_stamp"`
+	PersistEnv  string   `json:"persist_env"`
+	Dir         string   `json:"dir"`
+	Inputs      string   `json:"inputs"`
+	Persist     bool     `json:"persist"`
+	Override    string   `json:"override"`
+	Warnings    []string `json:"warnings,omitempty"`
+	BadNames    []string `json:"bad_names,omitempty"`
+}
+
+func shaderBinStamps(kittyCmd string) (kStamp, sStamp string) {
+	if kittyCmd == "" {
+		kittyCmd = "kitty"
+	}
+	kStamp, _ = binStamp(kittyCmd)
+	slangc := shader.Slangc()
+	if sBin, err := binStamp(slangc[0]); err == nil && sBin != "" {
+		sStamp = sBin + "\x00" + strings.Join(slangc, "\x00")
+	}
+	return kStamp, sStamp
+}
+
+func loadShaderStamp(cacheDir string) (shaderStamp, bool) {
+	b, err := os.ReadFile(filepath.Join(cacheDir, startupStampFile))
+	if err != nil {
+		return shaderStamp{}, false
+	}
+	var st shaderStamp
+	if json.Unmarshal(b, &st) != nil {
+		return shaderStamp{}, false
+	}
+	return st, true
+}
+
+func saveShaderStamp(cacheDir string, st shaderStamp) {
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		return
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(cacheDir, ".startup-*")
+	if err != nil {
+		return
+	}
+	name := tmp.Name()
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(name)
+		return
+	}
+	_ = os.Rename(name, filepath.Join(cacheDir, startupStampFile))
+}
+
 // shaderOverrides decides whether this run uses shader effects. It returns
 // the kitty option that loads them, nil when they are off, and says why
 // they are off once, in the log and as a notification, when the config
@@ -73,26 +138,75 @@ func (s *supervisor) shaderOverrides() []string {
 	if !s.shadersAsked {
 		return nil
 	}
+	user, dprobs := effects.Discover(s.effectsDir)
+	list := effects.Merge(effects.Builtins(), user)
+	pOn, pSet, pErr := persistOverride()
+	if pErr != nil {
+		s.log.Warn().Msgf("shaders: %v, going by kitty's version", pErr)
+	}
+
+	sDir, cDir := shaderDir(), effectsCache()
+	kStamp, sStamp := shaderBinStamps(s.kitty.Command)
+	inputs := effects.InputHash(list)
+	pEnv := ""
+	if pSet {
+		if pOn {
+			pEnv = "1"
+		} else {
+			pEnv = "0"
+		}
+	}
+
+	// fast path: binaries, env, and shader sources match the last run
+	if len(dprobs) == 0 && kStamp != "" && sStamp != "" {
+		if st, ok := loadShaderStamp(cDir); ok &&
+			st.KittyStamp == kStamp && st.SlangcStamp == sStamp &&
+			st.PersistEnv == pEnv && st.Dir == sDir && st.Inputs == inputs {
+			if ov, ready := effects.PipelineReady(sDir); ready && ov == st.Override {
+				for _, w := range st.Warnings {
+					s.log.Warn().Msg(w)
+				}
+				if len(st.BadNames) > 0 {
+					notify("pawbar: effects left out", strings.Join(st.BadNames, ", ")+": see the log")
+				}
+				s.log.Info().Msgf("shaders: on, persist %s", onOff(st.Persist))
+				s.persist = st.Persist
+				return []string{st.Override}
+			}
+		}
+	}
+
 	persist, err := shaderProblem(s.kitty)
 	if err == nil {
-		if on, ok, perr := persistOverride(); perr != nil {
-			s.log.Warn().Msgf("shaders: %v, going by kitty's version", perr)
-		} else if ok {
-			persist = on
+		if pSet {
+			persist = pOn
 		}
-		user, dprobs := effects.Discover(s.effectsDir)
-		list := effects.Merge(effects.Builtins(), user)
 		var res effects.Result
-		res, err = installEffects(effects.Options{Dir: shaderDir(), Cache: effectsCache(), Kitty: s.kitty.Command, Persist: persist}, list)
+		res, err = installEffects(effects.Options{Dir: sDir, Cache: cDir, Kitty: s.kitty.Command, Persist: persist}, list)
 		if err == nil {
 			allProbs := append(dprobs, res.Problems...)
-			var names []string
+			var names, warns []string
 			for _, p := range allProbs {
-				s.log.Warn().Msgf("shaders: %v", p)
+				msg := fmt.Sprintf("shaders: %v", p)
+				s.log.Warn().Msg(msg)
+				warns = append(warns, msg)
 				names = append(names, p.Effect)
 			}
 			if len(names) > 0 {
 				notify("pawbar: effects left out", strings.Join(names, ", ")+": see the log")
+			}
+			if len(dprobs) == 0 && kStamp != "" && sStamp != "" {
+				saveShaderStamp(cDir, shaderStamp{
+					KittyStamp:  kStamp,
+					SlangcStamp: sStamp,
+					PersistEnv:  pEnv,
+					Dir:         sDir,
+					Inputs:      inputs,
+					Persist:     persist,
+					Override:    res.Override,
+					Warnings:    warns,
+					BadNames:    names,
+				})
 			}
 			s.log.Info().Msgf("shaders: on, persist %s", onOff(persist))
 			s.persist = persist

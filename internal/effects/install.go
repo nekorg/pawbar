@@ -57,6 +57,37 @@ func Builtins() []Effect {
 	return out
 }
 
+// InputHash fingerprints everything Install depends on besides the external
+// kitty and slangc binaries.
+func InputHash(list []Effect) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%d\x00%d\x00%s\x00", genVersion, manifestVer, shader.LibKey())
+	fmt.Fprintf(h, "%d\x00", len(librarySource))
+	h.Write(librarySource)
+	for _, e := range list {
+		fmt.Fprintf(h, "%s\x00%s\x00%d\x00", e.Name, e.File, len(e.Source))
+		h.Write(e.Source)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// PipelineReady reports whether dir already holds a valid installed pipeline
+// and manifest, returning the kitty custom_shaders override when it does.
+func PipelineReady(dir string) (string, bool) {
+	pl := filepath.Join(dir, "katnip.pipeline")
+	if _, err := os.Stat(pl); err != nil {
+		return "", false
+	}
+	if _, err := Load(dir); err != nil {
+		return "", false
+	}
+	abs, err := filepath.Abs(pl)
+	if err != nil {
+		return "", false
+	}
+	return "custom_shaders=" + abs, true
+}
+
 // Options say where things go.
 type Options struct {
 	// Dir receives the pipeline
