@@ -24,6 +24,10 @@ const PanelFontSize = 12
 
 var PanelOverrides = []string{
 	"font_size=12",
+	// kitty otherwise creates panels at 400px before resizing to 1 line,
+	// making compositors briefly reserve a 400px exclusive zone on startup
+	"remember_window_size=no",
+	"initial_window_height=1c",
 	"cursor_trail=0",
 	"cursor_shape=beam",
 	"cursor=#000000",
