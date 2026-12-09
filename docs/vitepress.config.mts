@@ -8,6 +8,11 @@ export default defineConfig({
   description: "Kat vibes for your desktop",
   srcExclude: ['**/README.md'],
   cleanUrls: true,
+  vite: {
+    server: {
+      host: true,
+    },
+  },
   head: [
     [
       'link',

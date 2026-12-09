@@ -22,17 +22,18 @@ Due to the existence of modern terminal standards (especially in kitty), a tiny 
 >   cd pawbar
 >   git submodule update --remote --init
 >   ```
-A basic install script is there (you need to compile pawbar before running the script): 
+Compile, create a starter config (skips if one already exists), and install:
 ```sh
 make
-./install.sh
+make init-config
+sudo make install
 ```
-Though fair caution it installs to `/usr/local/bin`
+`make install` defaults to `/usr/local/bin` (use `make PREFIX=~/.local install` for a user install, and `sudo make uninstall` to remove the binary).
 
 > [!NOTE]
 > I will add other installation methods when I am satisfied with this project.
 ## Usage
-Run bar by calling the bar script after using the `install.sh` script:
+Run `pawbar` after installing:
 ```sh
 pawbar
 ```

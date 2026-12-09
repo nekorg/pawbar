@@ -17,7 +17,7 @@ kernel module and access to `/dev/i2c-*`; see the
 [`backlight` module](/docs/modules#permissions) for the setup.
 
 
-Clone and compile `pawbar`
+Clone and compile `pawbar`:
 ```sh
 git clone --recurse-submodules https://github.com/nekorg/pawbar
 cd pawbar
@@ -33,9 +33,15 @@ A bare `go build` fails with undefined `pawbar_svg_*` references: the svg
 renderer is a rust static library that `make` builds first and hands to the
 linker through `CGO_LDFLAGS`.
 
-Install using the installation script:
+Create a starter config (skips if one already exists) and install `pawbar` (defaults to `/usr/local/bin`; use `make PREFIX=~/.local install` for a user install):
 ```sh
-./install.sh
+make init-config
+sudo make install
+```
+
+To uninstall later (leaves `~/.config/pawbar/` untouched):
+```sh
+sudo make uninstall
 ```
 
 # Configuration
@@ -54,30 +60,8 @@ right:
 It sets a right anchored `clock` module with default configuration
 
 A useful default configuration can be:
-```yaml
-bar:
-  gap: " "
-  truncate_priority:
-    - middle
-    - right
-    - left
-left:
-  - ws
-  - title
-middle:
-  - clock:
-      format: "{time:%a %H:%M}"
-      states:
-        hover: { format: "{time:%a %H:%M:%S}", fg: indianred }
-right:
-  - volume:
-      on:
-        right: { run: "pavucontrol" }
-  - gap: " │ "
-  - backlight
-  - gap: " │ "
-  - battery
-```
+
+<<< @/examples/pawbar.yaml
 
 The config is hot-reloaded on save, and `pawbar --check` validates it
 without starting the bar. See [Configuration](/docs/configuration) for
