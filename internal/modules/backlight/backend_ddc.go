@@ -33,8 +33,9 @@ type ddcBackend struct {
 	// onFail lets `auto` retreat to sysfs when the display turns out not
 	// to speak DDC/CI after all, and onReady lets it come back once the
 	// display starts answering.
-	onFail  func(error)
-	onReady func()
+	onFail   func(error)
+	onReady  func()
+	onChange func()
 }
 
 func newDDCBackend(d ddc.Display, poll time.Duration) *ddcBackend {
@@ -64,6 +65,9 @@ func (b *ddcBackend) Start(ctx *module.Ctx) error {
 		b.cur, b.max, b.pct = int(ev.Cur), int(ev.Max), ev.Pct
 		if b.onReady != nil {
 			b.onReady()
+		}
+		if b.onChange != nil {
+			b.onChange()
 		}
 	})
 	return nil

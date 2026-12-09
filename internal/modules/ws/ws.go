@@ -60,17 +60,30 @@ type wsModule struct {
 	monitorOpt string
 	self       string
 	warnOnce   sync.Once
+	spring     *module.Effect
+	activeKey  string
 }
 
 func (m *wsModule) Init(ctx *module.Ctx) error {
+	m.spring = ctx.Effect("spring")
 	if err := m.selectBackend(); err != nil {
 		return err
 	}
 	m.self = monitor.Self()
 	m.list = m.b.List()
 	m.refreshOpts(ctx)
+	m.activeKey = m.activeWorkspace(m.list)
 
-	module.On(ctx, m.source(), func(list []Workspace) { m.list = list })
+	module.On(ctx, m.source(), func(list []Workspace) {
+		m.list = list
+		if k := m.activeWorkspace(list); k != m.activeKey {
+			m.activeKey = k
+			if k != "" {
+				m.spring.SetState("pos", 0)
+				m.spring.SetState("vel", 0)
+			}
+		}
+	})
 
 	ctx.HandleVerb("goto", func(a module.VerbArgs) error {
 		if a.Region == "" {
@@ -186,6 +199,15 @@ func view(list []Workspace, mode, self string) []Workspace {
 	return out
 }
 
+func (m *wsModule) activeWorkspace(list []Workspace) string {
+	for _, ws := range view(list, m.monitorOpt, m.self) {
+		if ws.Active {
+			return m.b.Region(ws)
+		}
+	}
+	return ""
+}
+
 func (m *wsModule) Render(w *module.Writer) {
 	for _, ws := range view(m.list, m.monitorOpt, m.self) {
 		// current_only keeps what is on screen: the focused workspace,
@@ -210,7 +232,10 @@ func (m *wsModule) Render(w *module.Writer) {
 		if ws.Special {
 			states = append(states, "special")
 		}
-		w.Text(module.P{"ws": name},
-			module.States(states...), module.Region(m.b.Region(ws)))
+		opts := []module.SegOpt{module.States(states...), module.Region(m.b.Region(ws))}
+		if ws.Active {
+			opts = append(opts, module.Use(m.spring))
+		}
+		w.Text(module.P{"ws": name}, opts...)
 	}
 }

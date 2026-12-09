@@ -34,7 +34,8 @@ type sysfsBackend struct {
 
 	// writer is the write path that worked last time. The first write
 	// discovers it; every one after that is a single call.
-	writer func(raw int) error
+	writer   func(raw int) error
+	onChange func()
 }
 
 func newSysfsBackend(d sysfsDevice) *sysfsBackend { return &sysfsBackend{dev: d} }
@@ -107,6 +108,9 @@ func (b *sysfsBackend) read(ctx *module.Ctx) {
 		return
 	}
 	b.now = now
+	if b.onChange != nil {
+		b.onChange()
+	}
 }
 
 // setViaLogind asks logind to write the file for us. It permits any active

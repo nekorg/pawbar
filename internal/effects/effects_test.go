@@ -188,27 +188,79 @@ func TestInstallBuiltinsAndAUserEffect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{module("glow"), module("ember"), "pawbar_fx"} {
-		src, err := os.ReadFile(filepath.Join(o.Dir, f+".slang"))
+	for _, l := range res.Set.effects {
+		m := module(l.Name) + ".slang"
+		src, err := os.ReadFile(filepath.Join(o.Dir, m))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f == "pawbar_fx" {
-			// the fx modules have to sit next to it
-			for _, m := range []string{module("glow"), module("ember")} {
-				b, _ := os.ReadFile(filepath.Join(o.Dir, m+".slang"))
-				if err := c.Module(m+".slang", b); err != nil {
-					t.Fatal(err)
-				}
-			}
+		if err := c.Module(m, src); err != nil {
+			t.Fatalf("%s: %v", m, err)
 		}
-		if err := c.Module(f+".slang", src); err != nil {
-			t.Fatalf("%s: %v", f, err)
-		}
+	}
+	src, err := os.ReadFile(filepath.Join(o.Dir, "pawbar_fx.slang"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Module("pawbar_fx.slang", src); err != nil {
+		t.Fatalf("pawbar_fx.slang: %v", err)
 	}
 	loaded, err := Load(o.Dir)
 	if err != nil || loaded.ids["ember"] != res.Set.ids["ember"] || !loaded.Has("glow") {
 		t.Fatalf("manifest: %v %v", err, loaded)
+	}
+}
+
+func TestBuiltinsInstallWithAndWithoutPersist(t *testing.T) {
+	needTools(t)
+
+	// without persist: glow, meter, fade load; spring is left out quietly
+	noPersist := Options{Dir: t.TempDir(), Cache: t.TempDir(), Persist: false}
+	res, err := Install(noPersist, Builtins())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Problems) != 0 {
+		t.Fatalf("without persist problems: %v", res.Problems)
+	}
+	for _, name := range []string{"glow", "meter", "fade"} {
+		if !res.Set.Has(name) {
+			t.Errorf("without persist: missing %s", name)
+		}
+	}
+	if res.Set.Has("spring") || !res.Set.Missing("spring") {
+		t.Errorf("without persist: want spring quietly left out, got has=%v missing=%v", res.Set.Has("spring"), res.Set.Missing("spring"))
+	}
+
+	// with persist: all four builtins load with store, slots and history enabled
+	withPersist := Options{Dir: t.TempDir(), Cache: noPersist.Cache, Persist: true}
+	res, err = Install(withPersist, Builtins())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Problems) != 0 {
+		t.Fatalf("with persist problems: %v", res.Problems)
+	}
+	for _, name := range []string{"glow", "meter", "fade", "spring"} {
+		if !res.Set.Has(name) {
+			t.Errorf("with persist: missing %s", name)
+		}
+	}
+	if !res.Set.store || !res.Set.slots || res.Set.history != 60 {
+		t.Errorf("pipeline flags: store=%v slots=%v history=%d", res.Set.store, res.Set.slots, res.Set.history)
+	}
+	meter, _ := res.Set.New("meter")
+	if f, ok := meter.Decl().Field("level"); !ok || f.Mode != Target || f.Half != 60 {
+		t.Errorf("meter level field = %+v (ok=%v)", f, ok)
+	}
+	fade, _ := res.Set.New("fade")
+	if fade.Decl().History != 60 {
+		t.Errorf("fade history = %d, want 60", fade.Decl().History)
+	}
+	spring, _ := res.Set.New("spring")
+	sd := spring.Decl()
+	if !sd.Update || sd.Settle != 450 || sd.Margin != 6 || sd.Slots() != 3 {
+		t.Errorf("spring decl = %+v", sd)
 	}
 }
 

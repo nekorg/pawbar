@@ -22,12 +22,16 @@ type volumeModule struct {
 	svc     *pulse.PulseService
 	release func()
 
-	opts *Options
-	st   pulse.State
+	opts      *Options
+	st        pulse.State
+	meter     *module.Effect
+	lastLevel float64
 }
 
 func (m *volumeModule) Init(ctx *module.Ctx) error {
 	m.opts = ctx.Options().(*Options)
+	m.meter = ctx.Effect("meter")
+	m.lastLevel = -1
 	svc, release, err := pulse.Acquire()
 	if err != nil {
 		return err
@@ -63,6 +67,14 @@ func (m *volumeModule) apply(ctx *module.Ctx, st pulse.State) {
 	s, _ := st.DefaultSink()
 	ctx.SetState("muted", s.Muted)
 	ctx.SetState("disconnected", !st.Connected)
+	level := 0.0
+	if st.Connected && !s.Muted {
+		level = min(max(s.Volume/100, 0), 1)
+	}
+	if level != m.lastLevel {
+		m.lastLevel = level
+		m.meter.SetState("level", level)
+	}
 }
 
 // OnState refreshes the cached options: state flips may re-resolve them.
@@ -130,7 +142,7 @@ func (m *volumeModule) Stop(ctx *module.Ctx) {
 func (m *volumeModule) Render(w *module.Writer) {
 	s, _ := m.st.DefaultSink()
 	vol := int(math.Round(s.Volume))
-	w.Text(module.P{"icon": m.icon(vol), "vol": vol, "sink": s.Label})
+	w.Text(module.P{"icon": m.icon(vol), "vol": vol, "sink": s.Label}, module.Use(m.meter))
 }
 
 func (m *volumeModule) icon(vol int) string {

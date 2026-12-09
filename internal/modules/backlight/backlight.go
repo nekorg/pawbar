@@ -56,10 +56,15 @@ type backlightModule struct {
 
 	// sys is the sysfs stand-in, built on the first demotion and kept.
 	sys *sysfsBackend
+
+	meter   *module.Effect
+	lastPct int
 }
 
 func (m *backlightModule) Init(ctx *module.Ctx) error {
 	m.opts = ctx.Options().(*Options)
+	m.meter = ctx.Effect("meter")
+	m.lastPct = -1
 
 	b, err := m.pick(ctx)
 	if err != nil {
@@ -69,6 +74,7 @@ func (m *backlightModule) Init(ctx *module.Ctx) error {
 	if err := b.Start(ctx); err != nil {
 		return err
 	}
+	m.syncMeter()
 
 	ctx.HandleVerb("brightness-up", func(module.VerbArgs) error {
 		return m.step(+1)
@@ -84,7 +90,11 @@ func (m *backlightModule) Init(ctx *module.Ctx) error {
 		if err != nil {
 			return fmt.Errorf("set-brightness: %q is not a percentage", a.Args[0])
 		}
-		return m.b.Set(utils.Clamp(pct, 0, 100))
+		if err := m.b.Set(utils.Clamp(pct, 0, 100)); err != nil {
+			return err
+		}
+		m.syncMeter()
+		return nil
 	})
 	return nil
 }
@@ -122,6 +132,7 @@ func (m *backlightModule) pick(ctx *module.Ctx) (backend, error) {
 
 	if p.Mode == ModeDDC {
 		b := newDDCBackend(p.Display, m.opts.Poll.Go())
+		b.onChange = m.syncMeter
 		m.ddc = b
 		// Under `auto` a display that is not answering is not fatal: fall
 		// back to whatever sysfs device exists rather than showing an
@@ -135,6 +146,7 @@ func (m *backlightModule) pick(ctx *module.Ctx) (backend, error) {
 		return b, nil
 	}
 	m.sys = newSysfsBackend(p.Device)
+	m.sys.onChange = m.syncMeter
 	return m.sys, nil
 }
 
@@ -149,6 +161,7 @@ func (m *backlightModule) demote(ctx *module.Ctx, devs []sysfsDevice, cause erro
 			return
 		}
 		b := newSysfsBackend(d)
+		b.onChange = m.syncMeter
 		if err := b.Start(ctx); err != nil {
 			ctx.Log("sysfs fallback: %v", err)
 			return
@@ -163,6 +176,7 @@ func (m *backlightModule) demote(ctx *module.Ctx, devs []sysfsDevice, cause erro
 	// monitor that was merely slow to wake at login stay on the wrong
 	// device until pawbar was restarted.
 	m.b = m.sys
+	m.syncMeter()
 }
 
 // promote hands control back to the DDC display once it starts answering.
@@ -176,6 +190,7 @@ func (m *backlightModule) promote() {
 	// m.sys keeps running: its udev subscription costs nothing, and a
 	// display that drops out again then needs no restart.
 	m.b = m.ddc
+	m.syncMeter()
 }
 
 func describe(p plan) string {
@@ -192,7 +207,24 @@ func describe(p plan) string {
 
 func (m *backlightModule) step(dir int) error {
 	step := m.opts.Step.Go()
-	return m.b.Set(utils.Clamp(m.b.Pct()+dir*step, 0, 100))
+	if err := m.b.Set(utils.Clamp(m.b.Pct()+dir*step, 0, 100)); err != nil {
+		return err
+	}
+	m.syncMeter()
+	return nil
+}
+
+func (m *backlightModule) syncMeter() {
+	if m.b == nil {
+		return
+	}
+	if _, max := m.b.Raw(); max == 0 {
+		return
+	}
+	if pct := m.b.Pct(); pct != m.lastPct {
+		m.lastPct = pct
+		m.meter.SetState("level", float64(pct)/100)
+	}
 }
 
 // OnState refreshes the cached options: state flips may re-resolve them.
@@ -227,5 +259,5 @@ func (m *backlightModule) Render(w *module.Writer) {
 	w.Text(module.P{
 		"icon": icon, "light": pct, "now": now, "max": max,
 		"backend": m.b.Name(),
-	})
+	}, module.Use(m.meter))
 }
