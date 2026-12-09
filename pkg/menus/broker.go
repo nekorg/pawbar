@@ -35,11 +35,12 @@ const readyTimeout = 5 * time.Second
 // parked itself. The bar that leases it attaches to its wire directly; the
 // broker only spawns, hands over, takes back and reaps.
 type Spare struct {
-	panel *katnip.Panel
-	mon   outputs.Monitor
-	id    uint64
-	done  chan struct{} // closed once the process has been reaped
-	once  sync.Once     // guards the unmap
+	panel  *katnip.Panel
+	mon    outputs.Monitor
+	id     uint64
+	done   chan struct{}  // closed once the process has been reaped
+	tellWg sync.WaitGroup // guards in-flight tell writes before unmap
+	once   sync.Once      // guards the unmap
 }
 
 // Broker owns every menu panel on the desktop: it keeps the warm spares,
@@ -523,15 +524,19 @@ func (sp *Spare) shutdown() {
 	}
 }
 
-// tell writes one message to the panel without waiting for it. The wire
-// blocks a writer whose reader has stopped, and this is called on exactly
-// the panels that may have, so it never runs on the caller's goroutine.
+// tell writes one message to the panel without waiting for it. free waits for
+// pending writes before unmapping; EndStream wakes any write blocked on a dead
+// reader with io.ErrClosedPipe.
 func (sp *Spare) tell(m wire.Msg) {
 	w := sp.panel.Writer()
 	if w == nil {
 		return
 	}
-	go cbor.NewEncoder(w).Encode(m)
+	sp.tellWg.Add(1)
+	go func() {
+		defer sp.tellWg.Done()
+		_ = cbor.NewEncoder(w).Encode(m)
+	}()
 }
 
 // alive reports whether the panel process is still there.
@@ -550,8 +555,8 @@ func (sp *Spare) kill() {
 	sp.free()
 }
 
-// free unmaps the spare's wire, once the process is reaped and nothing here
-// is still reading it — the memory goes away under a concurrent read.
+// free unmaps the spare's wire once the process is reaped and pending writes
+// have finished, so memory is never unmapped under a concurrent read or write.
 func (sp *Spare) free() {
 	select {
 	case <-sp.done:
@@ -559,6 +564,7 @@ func (sp *Spare) free() {
 		logging.Log.Error().Msg("menus: leaving a panel's wire mapped, its process will not die")
 		return
 	}
+	sp.tellWg.Wait()
 	sp.once.Do(sp.panel.Close)
 }
 

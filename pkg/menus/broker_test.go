@@ -316,3 +316,22 @@ func TestSetOutputsReclaimsAnOutputsSpares(t *testing.T) {
 	waitFor(t, "DP-1 to give its spares up", func() bool { return b.idleCount("DP-1") == 0 })
 	settled(t, b, 0, 2)
 }
+
+func TestKillWaitsForTellBeforeUnmap(t *testing.T) {
+	// rapid kill on already-exiting processes used to unmap the shmstream
+	// before the detached tell goroutine wrote MsgClose
+	for range 30 {
+		p := katnip.NewPanel("pawpanel-test", katnip.Config{})
+		p.Cmd = exec.Command("true")
+		if err := p.Start(); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		sp := &Spare{panel: p, done: make(chan struct{})}
+		go func() {
+			p.Wait()
+			p.EndStream()
+			close(sp.done)
+		}()
+		sp.kill()
+	}
+}
