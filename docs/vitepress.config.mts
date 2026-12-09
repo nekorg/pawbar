@@ -54,6 +54,10 @@ export default defineConfig({
           { text: 'Wi-Fi', link: '#wifi' }, 
           { text: 'Workspace', link: '#ws' }, 
         ]
+      },
+      {
+        text: 'Effects',
+        link: '/docs/effects',
       }
     ],
 

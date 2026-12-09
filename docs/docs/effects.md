@@ -1,0 +1,303 @@
+---
+prev:
+  text: 'Modules'
+  link: '/docs/modules'
+next: false
+---
+# Shader effects
+
+pawbar can run [Slang](https://shader-slang.org/) post-processing shaders over
+the bar through kitty's custom shader pipeline. Effects are scoped to
+individual modules or interactive regions, configured in `pawbar.yaml`, and can
+be extended with your own `.slang` files.
+
+# Enabling
+
+Turn shaders on under `bar:`:
+
+```yaml
+bar:
+  shaders: true
+  # effects_dir: ""   # defaults to effects/ next to pawbar.yaml
+```
+
+Requirements:
+
+- `slangc` on `PATH` (from the `shader-slang` package, or point `$SLANGC` at the
+  binary).
+- kitty 0.49 or newer.
+
+When either is missing, pawbar reports why in its log, in a desktop
+notification, and in `pawbar --check`, then runs normally without effects.
+
+The first start after enabling shaders takes a couple of seconds longer while
+`slangc` checks each effect and kitty compiles the pipeline. Later starts reuse
+the caches under `$XDG_CACHE_HOME/pawbar/effects` and
+`$XDG_CACHE_HOME/pawbar/shaders`.
+
+Changing `bar.shaders`, `bar.effects_dir`, or any `.slang` file requires a
+restart of pawbar because kitty loads `custom_shaders` only at startup. While
+running, pawbar watches `effects_dir` and notifies you when a `.slang` file
+changes.
+
+With `bar.shaders: false`, any `custom_shaders` in your `kitty.conf` also run
+on the bar and menus. Use `bar.kitty.config: none` if they get in the way.
+
+## Persist support
+
+Effects that keep frame-to-frame GPU state (`update()`, `[History]`, or
+`[Pixels]`) use kitty's persist texture. Older kitty versions sized that texture
+to the largest window ever created, so pawbar enables persist only on kitty
+newer than 0.51.1.
+
+If you run kitty built from master or a patched distro build that still reports
+0.51.1, set `PAWBAR_KITTY_PERSIST=1` in pawbar's environment to enable persist
+(or `PAWBAR_KITTY_PERSIST=0` to force it off).
+
+Without persist:
+
+- `[Target]` state fields still ease smoothly on the CPU (for example `meter`).
+- `c.history()` and `c.pixels()` return transparent.
+- Effects using `update()` or `[Pixels]` (such as `ripple` and `spring`) are
+  skipped quietly while all other effects continue to load.
+
+# Configuring effects
+
+Every [block](/docs/configuration#blocks-style--format) accepts an `effects:`
+key, so effects work in `theme.defaults`, per module entry, and inside `states:`.
+
+```yaml
+theme:
+  defaults:
+    effects:
+      glow: { amount: 0.8 }
+
+middle:
+  - mpris:
+      effects: ripple
+
+right:
+  - volume:
+      effects:
+        ripple:
+          strength: 0.35
+          duration: 0.4
+          tint: "@accent"
+        meter:
+          strength: 0.2
+  - clock:
+      effects:
+        glow: false          # disable hover underline on clock
+```
+
+## Syntax
+
+`effects:` accepts four forms:
+
+- **Single name:** `effects: ripple` enables that effect with its default
+  parameters.
+- **Mapping:** `effects: { name: { param: value }, other: true, off: false }`
+  enables, tunes, or disables effects by name. Setting an effect to `false` or
+  `~` (null) turns it off.
+- **Clear:** `effects: none`, `effects: false`, or `effects: ~` clears all
+  inherited and module-attached effects (including `glow`).
+
+Parameter values can be:
+
+- numbers (`0.35`, `12`) and booleans (`true`, `false`),
+- 1 to 4 element numeric vectors (`[1.0, 0.5, 0.2]`),
+- color strings for `float3`/`float4` parameters: `#rrggbb`, `#rrggbbaa`, or a
+  theme variable (`"@accent"`, `"@urgent"`).
+
+Unknown effect names or parameters are warned once at runtime and ignored
+rather than taking down the bar.
+
+## Cascade and states
+
+`effects:` follows the same [merge priority](/docs/configuration#merge-priority)
+as other block keys: shipped defaults, `theme.defaults`, the entry, then active
+`states:`. Merging is per effect and per parameter, so a state can adjust one
+parameter without rewriting the rest:
+
+```yaml
+- volume:
+    effects:
+      meter: { strength: 0.18, tint: "@accent" }
+    states:
+      muted:
+        effects:
+          meter: { tint: "@warn" }
+```
+
+Using `effects: none` (or `false`/`~`) at a higher layer drops everything below
+it, including effects attached by the module itself.
+
+## Interactive units and module-driven effects
+
+Hover, press, and the default `glow` underline follow each module's interactive
+regions:
+
+- Multi-item modules (`ws`, `tray`) highlight one workspace or tray icon at a
+  time, skipping gaps between them.
+- Single-unit modules highlight the whole module.
+
+Some modules attach and drive built-in effects directly from Go:
+
+- `ws` attaches `spring` to the active workspace.
+- `volume` and `backlight` attach `meter` and feed their current level into it.
+
+You can override their parameters in YAML or suppress them with `spring: false`
+or `meter: false`.
+
+# Built-in effects
+
+| Name | Default | Persist | Description | Parameters (default, range) |
+|---|---|---|---|---|
+| `glow` | on interactive hover | no | Soft underline along the bottom edge, sharper and brighter on press | `amount` (`1`, `0..1`) |
+| `ripple` | opt-in | yes | Material filled disc expanding from the click point across the unit | `strength` (`0.28`, `0..1`), `duration` (`0.38`, `0.1..2.0`), `tint` (foreground) |
+| `fade` | opt-in | yes | Crossfade when a module's text changes, sharp at rest | `strength` (`1`, `0..1`) |
+| `meter` | `volume`, `backlight` | no | Eased left-to-right fill shown while hovering | `strength` (`0.15`, `0..1`), `tint` (foreground) |
+| `spring` | `ws` (active) | yes | Spring pop from centre when switching workspaces | `amount` (`1`, `0..1`), `tint` (edge sample) |
+
+# Writing custom effects
+
+Drop flat `*.slang` files into the `effects/` directory next to `pawbar.yaml`
+(or wherever `bar.effects_dir` points). The filename stem becomes the effect
+name (`pulse.slang` is referenced as `pulse`). Giving a file the same name as a
+built-in effect (such as `glow.slang`) overrides that built-in.
+
+Valid effect names match `[a-z][a-z0-9_]*`.
+
+## Minimal example
+
+```hlsl
+#language slang 2026
+import pawbar_v1;
+
+struct Params {
+    [Default(0.25)] [Range(0, 1)] float strength;
+    [Color("@accent")] float4 tint;
+};
+
+float4 draw(float4 color, Ctx c, Params p) {
+    if ((c.state & HOVER) == 0u || p.strength <= 0.0)
+        return color;
+    float k = p.strength;
+    return float4(lerp(color.rgb, p.tint.rgb * color.a, k), color.a);
+}
+```
+
+`color` is the pixel as kitty drew it, in premultiplied alpha. Return the
+modified premultiplied pixel. `draw()` runs only for pixels inside the module's
+`c.rect` (expanded by `[Margin(px)]` if declared).
+
+## `Params` types and attributes
+
+Field types allowed in `struct Params` (up to 1024 bytes total):
+
+- `float`, `int`, `uint`, `bool`, and 2 to 4 component vectors of them.
+- `Bulk`: a byte slice pushed from Go, read with `c.byte_at(p.buf, i)` or
+  `c.unorm_at(p.buf, i)`. Use `[Max(n)]` (default 256, max 16384 bytes).
+
+Field attributes:
+
+- `[Default(v)]`: numeric default (applied to every component of a vector).
+- `[Range(lo, hi)]`: clamps values before they reach the shader. When
+  `[Default]` is omitted, defaults to `lo`.
+- `[Color("@name")]` or `[Color("#rrggbb")]`: default color for `float3` or
+  `float4` fields (`#rrggbbaa` is also accepted).
+
+Struct attributes on `Params`:
+
+- `[Margin(px)]`: draw up to `px` pixels (`0..255`) outside `c.rect`.
+- `[Animated]`: keep rendering frames continuously while the effect is visible.
+- `[Trigger(ms)]`: render for `ms` (`1..60000`) after a trigger, with `c.since`
+  counting from it. Mutually exclusive with `[Animated]`.
+- `[History(ms)]`: keep a fading copy of the bar with half-life `ms`
+  (`1..60000`), sampled via `c.history(p)`. Needs persist.
+- `[Pixels]`: keep per-pixel state inside `c.rect` plus margin, updated each
+  frame by `pixels()`. Mutually exclusive with `[History]`. Needs persist.
+
+## `Ctx` reference
+
+| Member | Type | Meaning |
+|---|---|---|
+| `c.px` | `float2` | Current pixel in content pixels from top-left (pixel centers at `.5`) |
+| `c.rect` | `float4` | Module bounds `(x0, y0, x1, y1)` in content pixels (`x1`, `y1` exclusive) |
+| `c.size` | `float2` | Panel content area in pixels |
+| `c.state` | `uint` | Bitmask: `HOVER` (`1u`) while hovered, `PRESS` (`2u`) while a non-scroll button is held |
+| `c.since` | `float` | Seconds since trigger or last state change, saturating at `65.535` |
+| `c.mouse` | `float2` | Pointer position in content pixels (outside `c.size` when elsewhere) |
+| `c.fg`, `c.bg` | `float4` | Kitty foreground and background colors in linear RGB |
+| `c.time` | `float` | Elapsed seconds (wraps every hour) |
+| `c.dt` | `float` | Seconds since kitty's previous frame |
+| `c.sample(p)` | `float4` | Sample kitty's rendered bar at content pixel `p` (premultiplied) |
+| `c.byte_at(b, i)` | `uint` | Byte `i` of `Bulk` parameter `b` (`0` past `b.len`) |
+| `c.unorm_at(b, i)` | `float` | Byte `i` of `Bulk` parameter `b` scaled to `0..1` |
+| `c.history(p)` | `float4` | Fading bar history at `p` (premultiplied; transparent without `[History]` + persist) |
+| `c.pixels(p)` | `float4` | Per-pixel state at `p` (premultiplied; transparent without `[Pixels]` + persist) |
+
+## Persistent `State` and `update()`
+
+An effect can keep per-instance scalar/vector state across frames by declaring
+`struct State` and taking it as the fourth argument of `draw()`:
+
+```hlsl
+[Settle(500)]
+struct State {
+    [Target(120)] float shown;        // eases toward Go's value (half-life 120 ms)
+    [Set] [Range(0, 10)] float peak;  // takes Go's value once per set
+    [Age("peak")] float peak_age;     // read-only seconds since peak was set
+    float phase;                      // shader-owned, driven by update()
+};
+
+State update(State s, Ctx c, Params p) {
+    s.phase = frac(s.phase + c.dt);
+    return s;
+}
+
+float4 draw(float4 color, Ctx c, Params p, State s) { ... }
+```
+
+Rules for `State`:
+
+- Stored fields are `float` or `float2`..`float4`, quantized to 16 bits within
+  `[Range(lo, hi)]` (`0..1` by default). Each component uses 1 slot (up to 64
+  slots per effect, 1024 per panel).
+- `[Set]` applies a Go write once on the next frame; `update()` can mutate the
+  field afterward.
+- `[Target(ms)]` eases toward Go's value with half-life `ms` (`1..60000`).
+- `[Age("field")]` must be a scalar `float` pointing at a `[Set]` or `[Target]`
+  field. It reports saturating seconds (`0..65.535`) since Go last wrote that
+  field and uses no extra slots.
+- Plain fields (no `[Set]`/`[Target]`/`[Age]`) are owned by `update()`.
+- An effect that defines `update()` must declare `[Settle(ms)]` on `State` or
+  `[Animated]` on `Params` so pawbar knows how long to keep ticking frames.
+
+## Per-pixel state (`[Pixels]`)
+
+Effects that need a 2D per-pixel buffer inside their own rectangle declare
+`[Pixels]` on `Params` along with `[Animated]`, `[Trigger(ms)]`, or
+`[Settle(ms)]`, and define `pixels()`:
+
+```hlsl
+[Pixels] [Settle(500)]
+struct Params {
+    [Default(1)] [Range(0, 1)] float strength;
+};
+
+float4 pixels(float4 prev, Ctx c, Params p) { ... }
+float4 draw(float4 color, Ctx c, Params p) { ... }
+```
+
+If the effect also declares `State`, `pixels()` receives it as a fourth
+argument (`pixels(float4 prev, Ctx c, Params p, State s)`). Read the updated
+buffer inside `draw()` with `c.pixels(c.px)`.
+
+## Validation and failure isolation
+
+At startup, pawbar checks every `.slang` file individually with `slangc`
+against every shader target your installed kitty can link (for example both
+GLSL and SPIR-V on kitty 1.0). If one effect fails to compile or breaks a
+contract rule, pawbar logs the compiler error, sends a notification, leaves
+only that effect out, and loads the rest.

@@ -2,15 +2,19 @@
 prev:
   text: 'Configuration'
   link: '/docs/configuration'
-next: false
+next:
+  text: 'Effects'
+  link: '/docs/effects'
 ---
 
 # Module reference
 
 Every module accepts the common [block keys](/docs/configuration#blocks-style--format)
-(`fg`, `bg`, `format`, ...), a `states:` mapping and an `on:` mapping.
+(`fg`, `bg`, `effects`, `format`, ...), a `states:` mapping and an `on:` mapping.
 This page lists what each module adds on top: its options, placeholders,
-condition states and verbs.
+condition states and verbs. A few modules also drive built-in
+[shader effects](/docs/effects) (`ws` drives `spring`; `volume` and `backlight`
+drive `meter`).
 
 Each section starts with the module's **shipped defaults**: the yaml file
 embedded in pawbar that forms the bottom layer of the cascade for that

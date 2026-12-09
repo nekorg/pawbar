@@ -40,6 +40,7 @@ bar:
   outputs: all
   exit_without_monitors: false
   shaders: false
+  effects_dir: ""
   font: ""
   text: {}
   kitty: {}
@@ -65,17 +66,20 @@ bar:
 - `outputs`: which monitors get a bar. See [Monitors](#monitors).
 - `exit_without_monitors`: leave instead of waiting when the compositor
   reports no monitors at all. See [Monitors](#monitors).
-- `shaders`: turns on kitty custom shader effects. For now that is
-  one: a soft underline that slides under the clickable module the pointer
-  is on. Shaders are compiled by `slangc`, from the `shader-slang` package
-  (or whatever `$SLANGC` names), and need kitty 0.49 or newer. When either
-  is missing pawbar says so in its log, in a notification and in
-  `pawbar --check`, and runs without the effects. Changing this needs a
-  restart of pawbar. The first start after enabling takes a couple of
-  seconds longer while kitty compiles the shaders; later starts use its
-  cache. With this off, `custom_shaders` from your `kitty.conf` also run
-  on the bar and menus: kitty has no value that clears the option, so use
-  `kitty.config: none` if they get in the way.
+- `shaders`: turns on kitty custom shader effects (built-in and user `.slang`
+  shaders). Shaders are compiled by `slangc`, from the `shader-slang` package
+  (or whatever `$SLANGC` names), and need kitty 0.49 or newer (kitty newer than
+  0.51.1, or `PAWBAR_KITTY_PERSIST=1`, for stateful/history effects). When a
+  requirement is missing pawbar says so in its log, in a notification and in
+  `pawbar --check`, and runs without effects. Changing this needs a restart of
+  pawbar. With this off, `custom_shaders` from your `kitty.conf` also run on
+  the bar and menus: kitty has no value that clears the option, so use
+  `kitty.config: none` if they get in the way. See
+  [Shader effects](/docs/effects).
+- `effects_dir`: directory containing user `*.slang` shader files. Empty (the
+  default) uses an `effects/` folder next to `pawbar.yaml`. Changing this or
+  editing `.slang` files needs a restart of pawbar. See
+  [Writing custom effects](/docs/effects#writing-custom-effects).
 - `font`: the font family every panel draws with. Unset (the default) takes
   whatever your `kitty.conf` says. See [Complex scripts](#complex-scripts).
 - `text`: how text a terminal cell grid cannot hold is drawn. See
@@ -272,6 +276,12 @@ menu opens warm. `max: 0` turns pooling off entirely; menus still open,
 they just pay the spawn each time. A leased panel counts against the
 budget, so `max` is a cap on the panels that exist, not just the idle ones.
 
+> [!NOTE]
+> On wlroots-based compositors (sway, river, and other non-Hyprland setups)
+> with Intel Arrow Lake GPUs and Mesa 26.3, some menu window sizes can crash
+> the shared kitty process when the compositor rejects CCS-compressed buffers.
+> Starting pawbar with `INTEL_DEBUG=noccs` works around it.
+
 # Modules
 
 Each side is a list. An entry is a bare name, a `name: {options}` mapping,
@@ -356,6 +366,7 @@ optional; unset keys inherit from the layer below.
 | `fg`, `bg` | colors: CSS names, `#hex`, `rgb(r,g,b)`, `@var` |
 | `bold`, `dim`, `italic`, `underline`, `blink`, `reverse`, `strikethrough` | booleans |
 | `cursor` | pointer shape while hovering ([CSS cursor names](https://developer.mozilla.org/en-US/docs/Web/CSS/cursor)) |
+| `effects` | shader effects attached to the block (see [Shader effects](/docs/effects#configuring-effects)) |
 | `format` | placeholder format string (see below), or a list of them from widest to most [compact](#compact-formats) |
 | `template` | opt-in Go `text/template` alternative to `format` |
 
