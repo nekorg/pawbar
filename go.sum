@@ -8,6 +8,8 @@ github.com/codelif/pulseaudio v1.2.0 h1:RQFB33mSOm4w83BbGfEwN4w42xGi7ipDJe3+5EUU
 github.com/codelif/pulseaudio v1.2.0/go.mod h1:XLFQbmGVWnfNJ4lcxftFdm+CwlZRgEAjCgyW96XIeZw=
 github.com/codelif/shmstream v0.1.0 h1:Z9YVe3QFRUKQPVeSe95Se2YLPa0x5248KY1rmyZfP5M=
 github.com/codelif/shmstream v0.1.0/go.mod h1:egLjfn0XvTi8zbz4O2E3EPFMfpQoxh0KK6vbcL5BBgw=
+github.com/codelif/shmstream v0.2.0 h1:4c4mEOcjIa8gyabF80jMsTt6xISAxR4StcS2F85V9PM=
+github.com/codelif/shmstream v0.2.0/go.mod h1:egLjfn0XvTi8zbz4O2E3EPFMfpQoxh0KK6vbcL5BBgw=
 github.com/codelif/xdgicons v0.4.0 h1:xb0PkdmGLCaS6Z7ch7Msy9LuJMfNbYzqjcluA/fkAD8=
 github.com/codelif/xdgicons v0.4.0/go.mod h1:jCO1b/IxJF2cMbf9tRmesPqYZqx6IJOAFnXxXAJC6hg=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
@@ -44,6 +46,8 @@ github.com/nekorg/katnip v0.8.0 h1:f78AOUStrauPcrCS+X/eSqMvvGVhckO5fuuwFrtPEB0=
 github.com/nekorg/katnip v0.8.0/go.mod h1:mywgd8Jl8cqVzG9BU5l7O4zg/ENVkvj3mMwk2d+rPaQ=
 github.com/nekorg/katnip v0.9.0 h1:eM/pYnP5m0oVUiOW8VL/kCWvP9gGA6muX+VdwCr0Rrs=
 github.com/nekorg/katnip v0.9.0/go.mod h1:mywgd8Jl8cqVzG9BU5l7O4zg/ENVkvj3mMwk2d+rPaQ=
+github.com/nekorg/katnip v0.10.0 h1:dm5+TIAZ4afwI4smStpIBdjWwTGsLqm+OVnJMdlCS0U=
+github.com/nekorg/katnip v0.10.0/go.mod h1:9VdjyLHCqw0KJj2UQXbONGDumqprBDoFF0KwXW7wb6o=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c h1:ncq/mPwQF4JjgDlrVEn3C11VoGHZN7m8qihwgMEtzYw=
