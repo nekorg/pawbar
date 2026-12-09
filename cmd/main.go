@@ -364,13 +364,14 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	// clickable. frameTick runs only while something moves: the glow fading
 	// or sliding, an Animated effect on screen, a Trigger effect's run.
 	var (
-		anim        glow.Anim
-		painter     = effects.NewPainter(vx, fx)
-		glowFx, _   = fx.New("glow")
-		ptr         pointerState
-		moving      bool
-		frameTicker *time.Ticker
-		frameTick   <-chan time.Time
+		anim         glow.Anim
+		painter      = effects.NewPainter(vx, fx)
+		glowFx, _    = fx.New("glow")
+		lastGlowSpec *module.EffectSpec
+		ptr          pointerState
+		moving       bool
+		frameTicker  *time.Ticker
+		frameTick    <-chan time.Time
 	)
 	// placeEffects writes the strip for the cells just laid out: module
 	// effects in bar order, the glow on top. Called on every frame, so an
@@ -390,7 +391,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		for _, r := range lay.EffectRuns() {
 			p, start := r.Effect.Params(), r.Effect.Start()
 			d := p.Decl()
-			state, since := ptr.stateFor(r.Hit.Side, r.Hit.Index, start, d.Trigger > 0, now)
+			state, since := ptr.stateFor(r.Hit.Side, r.Hit.Index, r.Hit.Region, start, d.Trigger > 0, now)
 			if d.Trigger > 0 {
 				if start.IsZero() || since >= time.Duration(d.Trigger)*time.Millisecond {
 					continue
@@ -402,16 +403,29 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		}
 		if glowOn {
 			c0, c1, ok := lay.Span(ptr.hoverHit)
-			if ptr.hovering && ok && cw > 0 && engine.Interactive(core.Side(ptr.hoverHit.Side), ptr.hoverHit.Index) {
+			spec := lay.HoverGlow(ptr.hoverHit)
+			if ptr.hovering && ok && cw > 0 && engine.Interactive(core.Side(ptr.hoverHit.Side), ptr.hoverHit.Index) && (spec == nil || !spec.Off) {
 				anim.Show(c0*cw, c1*cw, now)
+				lastGlowSpec = spec
 			} else {
 				anim.Hide(now)
 			}
 			moving = moving || anim.Moving(now)
 			if x0, x1, a := anim.At(now); a > 0 {
-				glowFx.Set("amount", a)
-				gState, gSince := ptr.stateFor(ptr.hoverHit.Side, ptr.hoverHit.Index, time.Time{}, false, now)
-				entries = append(entries, effects.Entry{X0: int(x0 + 0.5), X1: int(x1 + 0.5), State: gState | effects.Hover, Since: gSince, Params: glowFx, Pointer: true})
+				p := glowFx.Snapshot()
+				scale := 1.0
+				if lastGlowSpec != nil {
+					for k, v := range lastGlowSpec.Params {
+						if k == "amount" && len(v.Nums) == 1 {
+							scale = v.Nums[0]
+							continue
+						}
+						_ = v.Apply(p, k)
+					}
+				}
+				_ = p.Set("amount", a*scale)
+				gState, gSince := ptr.stateFor(ptr.hoverHit.Side, ptr.hoverHit.Index, ptr.hoverHit.Region, time.Time{}, false, now)
+				entries = append(entries, effects.Entry{X0: int(x0 + 0.5), X1: int(x1 + 0.5), State: gState | effects.Hover, Since: gSince, Params: p, Pointer: true})
 			}
 		}
 		if painter.Draw(entries) {

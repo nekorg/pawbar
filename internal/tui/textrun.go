@@ -37,23 +37,40 @@ func runCells(r *textrun.Run, style vaxis.Style, hit Hit, hasMod, spacer bool) [
 }
 
 // withEllipsisAfter appends the ellipsis, folding it into a complex run when
-// the cut landed in one. The run then draws its own ellipsis inside the
-// image, flush against the ink; a terminal ellipsis would sit in the next
-// whole cell, up to a cell away from the text it belongs to.
+// the cut landed in one. Plain text keeps the terminal ellipsis, inheriting
+// style, hit metadata, and effects from the cut cell so effects stay intact.
 func (lay *Layout) withEllipsisAfter(cells []cell) []cell {
 	out := clone(cells)
-	if n := len(out); n > 0 && out[n-1].txt != nil {
-		return append(out, lay.ellipsisFor(out[n-1])...)
+	if n := len(out); n > 0 {
+		if out[n-1].txt != nil {
+			return append(out, lay.ellipsisFor(out[n-1])...)
+		}
+		return append(out, lay.plainEllipsisFor(out[n-1])...)
 	}
 	return append(out, lay.ellipsisCells...)
 }
 
 // withEllipsisBefore is withEllipsisAfter at the other end.
 func (lay *Layout) withEllipsisBefore(cells []cell) []cell {
-	if len(cells) > 0 && cells[0].txt != nil {
-		return append(lay.ellipsisFor(cells[0]), cells...)
+	if len(cells) > 0 {
+		if cells[0].txt != nil {
+			return append(lay.ellipsisFor(cells[0]), cells...)
+		}
+		return append(lay.plainEllipsisFor(cells[0]), cells...)
 	}
 	return append(clone(lay.ellipsisCells), cells...)
+}
+
+func (lay *Layout) plainEllipsisFor(from cell) []cell {
+	out := make([]cell, 0, len(lay.ellipsisCells))
+	for _, e := range lay.ellipsisCells {
+		c := from
+		c.c.Character = e.c.Character
+		c.img = nil
+		c.txt = nil
+		out = append(out, c)
+	}
+	return out
 }
 
 // ellipsisFor is the ellipsis handed to from's run as bare columns: the

@@ -91,10 +91,10 @@ func (lay *Layout) slotRuns(side, idx int, spacer bool) []run {
 			if c.Img == nil || c.Cells <= 0 {
 				continue
 			}
-			out = append(out, run{cells: withEffects(imageCells(c, seg.Style, hit, spacer), seg.Effects)})
+			out = append(out, run{cells: withEffects(imageCells(c, seg.Style, hit, spacer), seg.Effects, seg.HoverGlow)})
 		case module.Text:
 			out = append(out, run{
-				cells:  withEffects(lay.textToCells(c.S, seg.Style, hit, true, spacer), seg.Effects),
+				cells:  withEffects(lay.textToCells(c.S, seg.Style, hit, true, spacer), seg.Effects, seg.HoverGlow),
 				shrink: c.Shrink,
 			})
 		}
@@ -105,10 +105,11 @@ func (lay *Layout) slotRuns(side, idx int, spacer bool) []run {
 	return out
 }
 
-func withEffects(cells []cell, fx []module.Applied) []cell {
-	if len(fx) > 0 {
+func withEffects(cells []cell, fx []module.Applied, glow *module.EffectSpec) []cell {
+	if len(fx) > 0 || glow != nil {
 		for i := range cells {
 			cells[i].fx = fx
+			cells[i].glow = glow
 		}
 	}
 	return cells
@@ -313,7 +314,7 @@ func (lay *Layout) placeCell(x int, c cell) int {
 
 	for w := 1; w < c.c.Width; w++ {
 		empty := vaxis.Cell{Style: c.c.Style}
-		lay.state[x+w] = cell{c: empty, hit: c.hit, hasMod: c.hasMod, isSpacer: c.isSpacer, fx: c.fx}
+		lay.state[x+w] = cell{c: empty, hit: c.hit, hasMod: c.hasMod, isSpacer: c.isSpacer, fx: c.fx, glow: c.glow}
 	}
 	return x + c.c.Width
 }

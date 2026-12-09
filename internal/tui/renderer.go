@@ -50,6 +50,8 @@ type cell struct {
 	txt *textCell
 	// fx are the segment's effects, on every column it covers
 	fx []module.Applied
+	// glow overrides the bar's hover glow on this cell, nil for default
+	glow *module.EffectSpec
 }
 
 // iconInset leaves a pixel of breathing room around a drawn tray icon.
@@ -292,12 +294,21 @@ func (lay *Layout) HitAt(col int, leftHalf bool) (Hit, bool) {
 	return c.hit, c.hasMod
 }
 
-// Span is the columns [c0, c1) the module behind hit was drawn in, as of the
-// last Render. Spacer padding is not part of it.
+// Span is the columns [c0, c1) of the interactive unit behind hit, as of the
+// last Render. If the module assigns named Regions to its items (like tray or
+// ws), each distinct Region is one unit and un-regioned gaps return ok=false;
+// otherwise the whole module is one unit. Spacer padding is never part of it.
 func (lay *Layout) Span(hit Hit) (c0, c1 int, ok bool) {
+	hasRegions := lay.slotHasRegions(hit.Side, hit.Index)
+	if hasRegions && hit.Region == "" {
+		return 0, 0, false
+	}
 	c0 = -1
 	for i, c := range lay.state {
 		if !c.hasMod || c.isSpacer || c.hit.Side != hit.Side || c.hit.Index != hit.Index {
+			continue
+		}
+		if hasRegions && c.hit.Region != hit.Region {
 			continue
 		}
 		if c0 < 0 {
@@ -306,6 +317,34 @@ func (lay *Layout) Span(hit Hit) (c0, c1 int, ok bool) {
 		c1 = i + 1
 	}
 	return c0, c1, c0 >= 0
+}
+
+// HoverGlow returns the resolved hover-glow override for the unit behind hit,
+// or nil for the default hover glow.
+func (lay *Layout) HoverGlow(hit Hit) *module.EffectSpec {
+	hasRegions := lay.slotHasRegions(hit.Side, hit.Index)
+	if hasRegions && hit.Region == "" {
+		return nil
+	}
+	for _, c := range lay.state {
+		if !c.hasMod || c.isSpacer || c.hit.Side != hit.Side || c.hit.Index != hit.Index {
+			continue
+		}
+		if hasRegions && c.hit.Region != hit.Region {
+			continue
+		}
+		return c.glow
+	}
+	return nil
+}
+
+func (lay *Layout) slotHasRegions(side, idx int) bool {
+	for _, c := range lay.state {
+		if c.hasMod && !c.isSpacer && c.hit.Side == side && c.hit.Index == idx && c.hit.Region != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // EffectRun is a stretch of columns one effect covers: neighbouring
@@ -341,7 +380,7 @@ func (lay *Layout) EffectRuns() []EffectRun {
 		var next []EffectRun
 		for _, a := range c.fx {
 			i := slices.IndexFunc(open, func(r EffectRun) bool {
-				return r.Hit.Side == c.hit.Side && r.Hit.Index == c.hit.Index && r.Effect.Same(a)
+				return r.Hit.Side == c.hit.Side && r.Hit.Index == c.hit.Index && r.Hit.Region == c.hit.Region && r.Effect.Same(a)
 			})
 			if i >= 0 {
 				r := open[i]

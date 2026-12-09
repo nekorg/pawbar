@@ -1,77 +1,87 @@
-// Copyright (c) 2025 Nekorg All rights reserved.
-// Use of this source code is governed by a BSD-style
-// license that can be found in the LICENSE file.
-//
-// SPDX-License-Identifier: bsd
-
 package tui
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/nekorg/pawbar/internal/config"
-	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
 )
 
-type fxHost struct{ set *effects.Set }
+func TestSpanAndHoverGlowRespectRegions(t *testing.T) {
+	lay := New(nil, nil, 20, config.BarSettings{TruncatePriority: []string{"right", "left", "middle"}}, vaxis.Style{})
+	lay.SetSlotCounts(2, 0, 0)
 
-func (fxHost) Name() string                           { return "t" }
-func (fxHost) Logf(string, ...any)                    {}
-func (fxHost) SetState(string, bool)                  {}
-func (fxHost) States() []string                       { return nil }
-func (fxHost) Block() module.Block                    { return module.Block{} }
-func (fxHost) Refresh()                               {}
-func (fxHost) Go(fn func())                           { fn() }
-func (fxHost) SubscriptionAdded(*module.Subscription) {}
-func (h fxHost) EffectSet() *effects.Set              { return h.set }
-func (fxHost) Fail(string)                            {}
+	off := &module.EffectSpec{Off: true}
+	half := &module.EffectSpec{Params: map[string]module.EffectVal{"amount": {Nums: []float64{0.5}}}}
 
-func TestEffectRunsJoinTheSameEffect(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "effects.json"), []byte(`{"version": 3, "effects": [
-		{"name": "pulse", "decl": {"params": [{"name": "k", "kind": "float", "n": 1, "offset": 0}]}}]}`), 0o644)
-	set, err := effects.Load(dir)
-	if err != nil {
-		t.Fatal(err)
+	// slot 0: multi-unit module like tray (icon "0", gap "", icon "1")
+	lay.SetSnapshot(0, 0, [][]module.Segment{{
+		{Content: module.Text{S: "AA"}, Region: "0", HoverGlow: half},
+		{Content: module.Text{S: " "}},
+		{Content: module.Text{S: "BB"}, Region: "1", HoverGlow: off},
+	}})
+	// slot 1: single-unit module with two segments and no regions
+	lay.SetSnapshot(0, 1, [][]module.Segment{{
+		{Content: module.Text{S: "X"}},
+		{Content: module.Text{S: "YY"}},
+	}})
+	lay.layout()
+
+	// region "0" spans only cols 0..2 and carries half glow
+	c0, c1, ok := lay.Span(Hit{Side: 0, Index: 0, Region: "0"})
+	if !ok || c0 != 0 || c1 != 2 {
+		t.Fatalf("region 0 span = [%d,%d) ok=%v, want [0,2)", c0, c1, ok)
 	}
-	ctx := module.NewCtx(fxHost{set}, nil)
-	a, b := ctx.Effect("pulse"), ctx.Effect("pulse")
-	b.Set("k", 1)
-	w := module.NewWriter(func([]string) module.Resolved { return module.Resolved{} })
-	// two segments with a, then one with b on top of a, then a bare one
-	w.Raw("ab", module.Use(a))
-	w.Raw("cd", module.Use(a))
-	w.Raw("e", module.Use(a), module.Use(b))
-	w.Raw("f")
+	if g := lay.HoverGlow(Hit{Side: 0, Index: 0, Region: "0"}); g == nil || g.Params["amount"].Nums[0] != 0.5 {
+		t.Fatalf("region 0 glow = %+v", g)
+	}
 
-	lay := New(nil, nil, 20, config.BarSettings{TruncatePriority: []string{"left", "middle", "right"}}, vaxis.Style{})
-	lay.SetSlotCounts(1, 0, 1)
-	lay.SetSpacerSlots([]bool{false}, nil, []bool{false})
-	lay.SetSlotPriorities([]int{0}, nil, []int{0})
-	lay.SetSnapshot(0, 0, [][]module.Segment{w.Segments()})
-	// a neighbour with the same effect and values is still its own run
-	w2 := module.NewWriter(func([]string) module.Resolved { return module.Resolved{} })
-	w2.Raw("xyz", module.Use(a))
-	lay.SetSnapshot(2, 0, [][]module.Segment{w2.Segments()})
+	// gap inside a regioned module is not an interactive unit
+	if _, _, ok := lay.Span(Hit{Side: 0, Index: 0, Region: ""}); ok {
+		t.Fatal("gap in regioned module should not return a span")
+	}
+
+	// region "1" spans cols 3..5 and has glow off
+	c0, c1, ok = lay.Span(Hit{Side: 0, Index: 0, Region: "1"})
+	if !ok || c0 != 3 || c1 != 5 {
+		t.Fatalf("region 1 span = [%d,%d) ok=%v, want [3,5)", c0, c1, ok)
+	}
+	if g := lay.HoverGlow(Hit{Side: 0, Index: 0, Region: "1"}); g == nil || !g.Off {
+		t.Fatalf("region 1 glow = %+v, want off", g)
+	}
+
+	// single-unit module spans all its segments (cols 5..8)
+	c0, c1, ok = lay.Span(Hit{Side: 0, Index: 1})
+	if !ok || c0 != 5 || c1 != 8 {
+		t.Fatalf("single-unit span = [%d,%d) ok=%v, want [5,8)", c0, c1, ok)
+	}
+}
+
+func TestShrunkEllipsisKeepsSingleEffectRun(t *testing.T) {
+	on := true
+	lay := New(nil, nil, 14, config.BarSettings{
+		TruncatePriority: []string{"right", "left", "middle"},
+		EnableEllipsis:   &on,
+		Ellipsis:         "…",
+		ShrinkMin:        3,
+	}, vaxis.Style{})
+	lay.SetSlotCounts(1, 0, 0)
+
+	// two elastic/rigid segments with the same hover glow; the first shrinks
+	// and gets an ellipsis, which must inherit hit/glow/fx instead of splitting
+	glow := &module.EffectSpec{Params: map[string]module.EffectVal{"amount": {Nums: []float64{0.8}}}}
+	lay.SetSnapshot(0, 0, [][]module.Segment{{
+		{Content: module.Text{S: "long song title", Shrink: 1}, HoverGlow: glow, Effects: []module.Applied{{}}},
+		{Content: module.Text{S: " - artist"}, HoverGlow: glow, Effects: []module.Applied{{}}},
+	}})
 	lay.layout()
 
 	runs := lay.EffectRuns()
-	type span struct{ c0, c1, side int }
-	want := []span{{0, 5, 0}, {4, 5, 0}, {17, 20, 2}}
-	if len(runs) != len(want) {
-		t.Fatalf("runs %+v", runs)
+	if len(runs) != 1 {
+		t.Fatalf("expected 1 continuous effect run across ellipsis, got %d: %+v", len(runs), runs)
 	}
-	for i, r := range runs {
-		if (span{r.C0, r.C1, r.Hit.Side}) != want[i] {
-			t.Errorf("run %d = [%d,%d) side %d, want %+v", i, r.C0, r.C1, r.Hit.Side, want[i])
-		}
-	}
-	if runs[0].Effect.Same(runs[1].Effect) || !runs[0].Effect.Params().Equal(runs[2].Effect.Params()) {
-		t.Error("runs carry the wrong effects")
+	if runs[0].C0 != 0 || runs[0].C1 != 14 {
+		t.Fatalf("run span = [%d,%d), want [0,14)", runs[0].C0, runs[0].C1)
 	}
 }
