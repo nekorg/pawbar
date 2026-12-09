@@ -37,9 +37,12 @@
 // after Go sets something, [Settle(ms)], or is [Animated].
 //
 // [History(ms)] on Params keeps a fading copy of the bar, halving every ms,
-// read with c.history. state and history need kitty's persist texture, so
-// kitty newer than 0.51.1: on older ones Go eases Target fields itself,
-// effects with update are left out and c.history is transparent.
+// read with c.history. [Pixels] on Params instead gives the effect its own
+// per-pixel state inside its rect (and margin), updated each frame by
+// pixels(prev, c, p[, s]) and read with c.pixels. state, history and pixels
+// need kitty's persist texture, so kitty newer than 0.51.1: on older ones Go
+// eases Target fields itself, effects with update or Pixels are left out and
+// c.history is transparent.
 
 import kitty_custom_shader_types;
 import strip;
@@ -76,14 +79,19 @@ public struct SettleAttribute { int ms; };
 // keep a copy of the bar that halves every ms, for c.history
 [__AttributeUsage(_AttributeTargets.Struct)]
 public struct HistoryAttribute { int ms; };
+// keep per-pixel state inside the module's rect and margin, updated by pixels()
+[__AttributeUsage(_AttributeTargets.Struct)]
+public struct PixelsAttribute {};
 
 // bytes from Go, read with Ctx.byte_at; len is how many came this frame
 public struct Bulk {
     public uint len;
     uint off;
+    bool paged;
 };
 
-// Ctx.state bits
+// Ctx.state bits: HOVER while the pointer is on the module, PRESS while a
+// non-scroll mouse button is held on it
 public static const uint HOVER = 1u;
 public static const uint PRESS = 2u;
 
@@ -95,7 +103,8 @@ public struct Ctx {
     // the content area in pixels
     public float2 size;
     public uint state;
-    // seconds since state last changed
+    // seconds since Trigger (for Trigger effects) or since state last changed
+    // or Trigger (whichever is newer), saturating at 65.535
     public float since;
     // the pointer in content pixels, outside size when it is elsewhere
     public float2 mouse;
@@ -123,7 +132,9 @@ public struct Ctx {
 
     // byte i of b, 0 past its end
     public uint byte_at(Bulk b, uint i) {
-        return i < b.len ? data_byte(s, t, d, b.off + i) : 0u;
+        if (i >= b.len)
+            return 0u;
+        return b.paged ? store_u8(st, t, d, b.off + i) : data_byte(s, t, d, b.off + i);
     }
 
     // byte i of b as 0 to 1
@@ -132,6 +143,12 @@ public struct Ctx {
     // the bar as it was, fading, at content pixel p, premultiplied.
     // transparent unless the effect declares History and kitty keeps state
     public float4 history(float2 p) {
+        return st.valid ? store_image(st, t, d, p) : float4(0.0);
+    }
+
+    // per-pixel state at content pixel p, premultiplied.
+    // transparent unless the effect declares Pixels and kitty keeps state
+    public float4 pixels(float2 p) {
         return st.valid ? store_image(st, t, d, p) : float4(0.0);
     }
 };
@@ -187,11 +204,17 @@ public float pv1_float(Ctx c, uint off) {
 public int pv1_int(Ctx c, uint off) { return int(pv1_u32(c, off)); }
 public uint pv1_uint(Ctx c, uint off) { return pv1_u32(c, off); }
 public bool pv1_bool(Ctx c, uint off) { return pv1_u32(c, off) != 0u; }
-// a Bulk is its data offset and length, u16 each
+static const uint BULK_PAGED = 0x8000u;
+
+// a Bulk is its data offset and length, u16 each; bit 15 of len marks paged store
 public Bulk pv1_bulk(Ctx c, uint off) {
     Bulk b;
     b.off = data_u16(c.s, c.t, c.d, off);
-    b.len = data_u16(c.s, c.t, c.d, off + 2u);
+    uint raw = data_u16(c.s, c.t, c.d, off + 2u);
+    b.paged = (raw & BULK_PAGED) != 0u;
+    b.len = raw & 0x7fffu;
+    if (b.paged && (!c.st.valid || !store_ready(c.st, c.t, c.d, b.off, b.len)))
+        b.len = 0u;
     return b;
 }
 
@@ -212,7 +235,8 @@ pv1_open(KittyTextures t, KittyCustomShaderData d) {
 // u16 ms, params u16, first slot u16
 public Pv1Entry
 pv1_entry(Pv1Frame f, uint i) {
-    uint o = i * ENTRY;
+    uint base = (f.st.ok && f.st.pages > 0u) ? f.st.page_texels * 3u : 0u;
+    uint o = base + i * ENTRY;
     float2 vp = float2(f.d.viewport_size_pixels);
     Pv1Entry e;
     e.effect = data_byte(f.s, f.t, f.d, o + 4u);
@@ -241,6 +265,21 @@ public bool
 pv1_inside(Pv1Entry e, float margin) {
     float4 r = e.c.rect + float4(-margin, -margin, margin, margin);
     return all(e.c.px >= r.xy) && all(e.c.px < r.zw);
+}
+
+public bool
+pv1_inside_x(Pv1Entry e, float margin) {
+    return e.c.px.x >= e.c.rect.x - margin && e.c.px.x < e.c.rect.z + margin;
+}
+
+public float4
+pv1_pixels_prev(Store st, KittyTextures t) {
+    return st.valid ? t.persist.Sample(t.pos) : float4(0.0);
+}
+
+public float4
+pv1_keep(float4 v) {
+    return store_keep(v);
 }
 
 // a context for compiling an effect alone

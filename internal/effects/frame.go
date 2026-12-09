@@ -24,9 +24,8 @@ type Set struct {
 	// left out of the pipeline: they exist, they just failed their check
 	missing map[string]bool
 	persist bool
-	// the pipeline has the update pass, and gives out slots: there is an
-	// effect with State
-	store, slots bool
+	// the pipeline has the update pass, and gives out slots or bulk pages
+	store, slots, pages bool
 	// half life of the history image in ms, 0 for none
 	history int
 	// Theme resolves "@name" colours, srgb 0 to 1. Unresolved ones are
@@ -52,6 +51,7 @@ type manifest struct {
 	Persist bool            `json:"persist,omitempty"`
 	Store   bool            `json:"store,omitempty"`
 	Slots   bool            `json:"slots,omitempty"`
+	Pages   bool            `json:"pages,omitempty"`
 	History int             `json:"history,omitempty"`
 }
 
@@ -61,7 +61,7 @@ type manifestEntry struct {
 }
 
 func (s *Set) save(path string) error {
-	m := manifest{Version: manifestVer, Persist: s.persist, Store: s.store, Slots: s.slots, History: s.history}
+	m := manifest{Version: manifestVer, Persist: s.persist, Store: s.store, Slots: s.slots, Pages: s.pages, History: s.history}
 	for name := range s.missing {
 		m.LeftOut = append(m.LeftOut, name)
 	}
@@ -99,7 +99,7 @@ func Load(dir string) (*Set, error) {
 		effects[i] = loaded{Effect{Name: e.Name}, e.Decl}
 	}
 	s := newSet(effects, m.LeftOut)
-	s.persist, s.store, s.slots, s.history = m.Persist, m.Store, m.Slots, m.History
+	s.persist, s.store, s.slots, s.pages, s.history = m.Persist, m.Store, m.Slots, m.Pages, m.History
 	return s, nil
 }
 
@@ -147,8 +147,11 @@ func (s *Set) New(effect string) (Params, bool) {
 	}
 	d := &s.effects[id-1].Decl
 	p := Params{id: id, set: s, decl: d, b: make([]byte, d.Size()), bulk: map[int][]byte{}, names: map[int]string{}}
+	if len(d.State) > 0 || d.HasBulk() {
+		p.owner = &owner{}
+	}
 	if len(d.State) > 0 {
-		p.owner, p.state = &owner{}, newStateVals(d)
+		p.state = newStateVals(d)
 	}
 	for _, q := range d.Params {
 		switch {
@@ -341,43 +344,70 @@ const (
 	entryBytes = 12
 	maxEntries = 255
 	noSlots    = 0xffff
+	// bit 15 of a Bulk's length marks an offset into the paged store
+	bulkPagedFlag = 0x8000
 	// most slots a panel gives out
 	maxPanelSlots = 1024
+	// target bulk page size and total paged bulk capacity per panel
+	minPageTexels    = 16
+	targetPageTexels = 256
+	targetBulkBytes  = 24576
 	// the store's 8 bit height field
 	maxStoreHeight = 255
 	// history fades to nothing in about this many half lives
 	historyHalves = 8
 )
 
+type bulkRef struct {
+	entry    int
+	paramOff int
+}
+
+type bulkLoc struct {
+	paged bool
+	off   int
+	n     int
+}
+
 // encode writes entries into the strip in order and returns how many fit.
 // Entries without an effect are skipped. When everything does not fit, bulk
 // data goes first, then entries from the end, pointer entries last.
 func encode(enc *shader.Encoder, entries []Entry) int {
+	n := encodeWith(enc, entries, 0, nil, nil)
+	enc.Seal()
+	return n
+}
+
+func encodeWith(
+	enc *shader.Encoder,
+	entries []Entry,
+	dataOff int,
+	spill func(*owner, int, []byte) (int, bool),
+	unspill func(*owner, int),
+) int {
 	data := enc.Data()
+	f := enc.Fields()
+	room := min(len(data), 0xffff) - dataOff
+	if room <= 0 {
+		f[0], f[1] = format, 0
+		return 0
+	}
 	var use []Entry
 	for _, e := range entries {
 		if e.Params.id != 0 && len(use) < maxEntries {
 			use = append(use, e)
 		}
 	}
-	room := min(len(data), 0xffff)
-	need := func(bulk bool) int {
+	baseNeed := func() int {
 		n := len(use) * entryBytes
 		for _, e := range use {
 			n += e.block()
-			if bulk {
-				for _, b := range e.Params.bulk {
-					n += len(b)
-				}
-			}
 		}
 		return n
 	}
-	bulk := true
-	if need(true) > room {
-		bulk = false
-	}
-	for len(use) > 0 && need(false) > room {
+	dropped := false
+	for len(use) > 0 && baseNeed() > room {
+		dropped = true
 		// the last entry that does not answer the pointer, else the last
 		drop := len(use) - 1
 		for i := len(use) - 1; i >= 0; i-- {
@@ -388,44 +418,92 @@ func encode(enc *shader.Encoder, entries []Entry) int {
 		}
 		use = slices.Delete(use, drop, drop+1)
 	}
+	// spill largest bulks into the paged store (or drop them) until inline fits
+	rem := room - baseNeed()
+	if dropped {
+		rem = 0
+	}
+	type pendingBulk struct {
+		ref  bulkRef
+		data []byte
+	}
+	var bulks []pendingBulk
+	totalBulk := 0
+	for i, e := range use {
+		for _, q := range e.Params.decl.Params {
+			if q.Kind != Bulk {
+				continue
+			}
+			if b := e.Params.bulk[q.Offset]; len(b) > 0 {
+				bulks = append(bulks, pendingBulk{bulkRef{i, q.Offset}, b})
+				totalBulk += len(b)
+			}
+		}
+	}
+	placed := make(map[bulkRef]bulkLoc, len(bulks))
+	if totalBulk > rem {
+		slices.SortFunc(bulks, func(a, b pendingBulk) int { return len(b.data) - len(a.data) })
+		for _, pb := range bulks {
+			if totalBulk <= rem {
+				break
+			}
+			totalBulk -= len(pb.data)
+			if spill != nil {
+				if off, ok := spill(use[pb.ref.entry].Params.owner, pb.ref.paramOff, pb.data); ok {
+					placed[pb.ref] = bulkLoc{paged: true, off: off, n: len(pb.data)}
+					continue
+				}
+			}
+			placed[pb.ref] = bulkLoc{n: 0}
+		}
+	}
 	off := len(use) * entryBytes
 	for i, e := range use {
-		t := data[i*entryBytes:]
+		t := data[dataOff+i*entryBytes:]
 		shader.PutU16(t[0:], clampU16(e.X0))
 		shader.PutU16(t[2:], clampU16(e.X1))
 		t[4] = e.Params.id
 		t[5] = e.State
 		shader.PutU16(t[6:], clampU16(int(e.Since/time.Millisecond)))
-		shader.PutU16(t[8:], uint16(off))
+		shader.PutU16(t[8:], uint16(dataOff+off))
 		slots := noSlots
 		if e.state != nil && e.slots >= 0 {
 			slots = e.slots
 		}
 		shader.PutU16(t[10:], uint16(slots))
-		off += copy(data[off:], e.Params.b)
-		off += copy(data[off:], e.state)
+		off += copy(data[dataOff+off:], e.Params.b)
+		off += copy(data[dataOff+off:], e.state)
 	}
 	// bulk bytes after every block, each block pointing at its own
 	pblock := len(use) * entryBytes
-	for _, e := range use {
+	for i, e := range use {
 		for _, q := range e.Params.decl.Params {
 			if q.Kind != Bulk {
 				continue
 			}
-			at := data[pblock+q.Offset:]
-			var b []byte
-			if bulk {
-				b = e.Params.bulk[q.Offset]
+			at := data[dataOff+pblock+q.Offset:]
+			ref := bulkRef{i, q.Offset}
+			if loc, ok := placed[ref]; ok {
+				if loc.paged {
+					shader.PutU16(at[0:], uint16(loc.off))
+					shader.PutU16(at[2:], uint16(loc.n)|bulkPagedFlag)
+				} else {
+					shader.PutU16(at[0:], uint16(dataOff+off))
+					shader.PutU16(at[2:], 0)
+				}
+				continue
 			}
-			shader.PutU16(at[0:], uint16(off))
+			if unspill != nil {
+				unspill(e.Params.owner, q.Offset)
+			}
+			b := e.Params.bulk[q.Offset]
+			shader.PutU16(at[0:], uint16(dataOff+off))
 			shader.PutU16(at[2:], uint16(len(b)))
-			off += copy(data[off:], b)
+			off += copy(data[dataOff+off:], b)
 		}
 		pblock += e.block()
 	}
-	f := enc.Fields()
 	f[0], f[1] = format, byte(len(use))
-	enc.Seal()
 	return len(use)
 }
 
@@ -443,15 +521,18 @@ type Painter struct {
 	store, kept *shader.Store
 	h           int
 	slots       slots
+	pages       bulkPages
 	// frames are needed until then
 	until time.Time
-	// what history effects covered last frame
-	content uint64
+	// what history and Pixels+Settle effects covered last frame
+	content   uint64
+	pixelsSig uint64
 }
 
 func NewPainter(vx *vaxis.Vaxis, set *Set) *Painter {
 	p := &Painter{vx: vx, set: set}
 	p.slots.reset(0)
+	p.pages.reset(0, 0)
 	return p
 }
 
@@ -468,7 +549,29 @@ func (p *Painter) layout(w, h int) bool {
 	fields := fieldBytes
 	p.store = nil
 	if p.set.store && h >= 2 && h <= maxStoreHeight {
-		l := shader.StoreLayout{Width: w, Height: h, SlotTexels: min(maxPanelSlots, (h/2)*w-1)}
+		slotTexels := 0
+		if p.set.slots {
+			slotTexels = min(maxPanelSlots, (h/2)*w-1)
+		}
+		pageTexels, maxPages := 0, 0
+		if p.set.pages {
+			maxFieldPx := (shader.MaxFieldBytes + 2) / 3
+			avail := (w - shader.HeaderPixels - maxFieldPx) / 4
+			if avail >= minPageTexels {
+				pageTexels = min(targetPageTexels, avail)
+				pb := pageTexels * 3
+				want := (targetBulkBytes + pb - 1) / pb
+				maxPages = min(shader.MaxStorePages-fieldBytes, min(want, 0xffff/pb))
+			}
+		}
+		l := shader.StoreLayout{
+			Width:      w,
+			Height:     h,
+			PageTexels: pageTexels,
+			SlotTexels: slotTexels,
+			FieldBase:  fieldBytes,
+			MaxPages:   maxPages,
+		}
 		var err error
 		if p.kept == nil {
 			p.kept, err = shader.NewStore(l)
@@ -484,6 +587,11 @@ func (p *Painter) layout(w, h int) bool {
 		capacity = p.store.Layout().SlotTexels
 	}
 	p.slots.reset(capacity)
+	if p.store != nil && p.store.Pages() > 0 {
+		p.pages.reset(p.store.Pages(), p.store.PageBytes())
+	} else {
+		p.pages.reset(0, 0)
+	}
 	s, err := p.vx.NewDataStrip(w)
 	if err != nil {
 		return false
@@ -507,7 +615,8 @@ func (p *Painter) Draw(entries []Entry) bool {
 	}
 	now := time.Now()
 	live := p.store != nil
-	var content uint64
+	var content, pixelsSig uint64
+	pixelsSettle := 0
 	for i := range entries {
 		e := &entries[i]
 		d := e.Params.decl
@@ -517,7 +626,17 @@ func (p *Painter) Draw(entries []Entry) bool {
 		if d.History > 0 && live {
 			content = content*31 + e.Content + uint64(e.X0)<<32 + uint64(e.X1)
 		}
-		if e.Params.owner == nil {
+		if d.Pixels && d.Settle > 0 && live {
+			pixelsSig = pixelsSig*31 + e.Content + uint64(e.X0)<<32 + uint64(e.X1)<<16 + uint64(e.State)
+			for _, b := range e.Params.b {
+				pixelsSig = pixelsSig*31 + uint64(b)
+			}
+			for _, n := range e.Params.state.n {
+				pixelsSig = pixelsSig*31 + uint64(n)
+			}
+			pixelsSettle = max(pixelsSettle, d.Settle)
+		}
+		if e.Params.owner == nil || len(d.State) == 0 {
 			continue
 		}
 		e.state = make([]byte, stateBytes*d.Slots())
@@ -533,11 +652,40 @@ func (p *Painter) Draw(entries []Entry) bool {
 			p.until = t
 		}
 	}
-	p.slots.sweep()
-	if p.store != nil {
-		p.store.Encode(now, p.enc.Fields()[fieldBytes:], nil)
+	if pixelsSig != p.pixelsSig {
+		p.pixelsSig = pixelsSig
+		if pixelsSettle > 0 {
+			if t := now.Add(time.Duration(pixelsSettle) * time.Millisecond); t.After(p.until) {
+				p.until = t
+			}
+		}
 	}
-	encode(p.enc, entries)
+	p.slots.sweep()
+	dataOff := 0
+	var spill func(*owner, int, []byte) (int, bool)
+	if p.store != nil && p.store.Pages() > 0 {
+		dataOff = p.store.PageBytes()
+		spill = func(o *owner, paramOff int, data []byte) (int, bool) {
+			return p.pages.put(p.store, o, paramOff, data)
+		}
+	}
+	encodeWith(p.enc, entries, dataOff, spill, p.pages.drop)
+	p.pages.sweep()
+	if p.store != nil {
+		_, active := p.store.Next(now)
+		p.store.Encode(now, p.enc.Fields()[fieldBytes:], p.enc.Data())
+		if active {
+			if t := now.Add(2 * frame); t.After(p.until) {
+				p.until = t
+			}
+		}
+		if next, ok := p.store.Next(now); ok {
+			if t := next.Add(2 * frame); t.After(p.until) {
+				p.until = t
+			}
+		}
+	}
+	p.enc.Seal()
 	p.strip.Draw(0, 0)
 	// a frame past the moment, the shader eases on its own clock
 	return p.until.Add(2 * frame).After(now)

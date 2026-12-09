@@ -367,8 +367,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		anim        glow.Anim
 		painter     = effects.NewPainter(vx, fx)
 		glowFx, _   = fx.New("glow")
-		hoverHit    tui.Hit
-		hovering    bool
+		ptr         pointerState
 		moving      bool
 		frameTicker *time.Ticker
 		frameTick   <-chan time.Time
@@ -391,7 +390,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		for _, r := range lay.EffectRuns() {
 			p, start := r.Effect.Params(), r.Effect.Start()
 			d := p.Decl()
-			since := now.Sub(start)
+			state, since := ptr.stateFor(r.Hit.Side, r.Hit.Index, start, d.Trigger > 0, now)
 			if d.Trigger > 0 {
 				if start.IsZero() || since >= time.Duration(d.Trigger)*time.Millisecond {
 					continue
@@ -399,15 +398,11 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				moving = true
 			}
 			moving = moving || d.Animated
-			var state uint8
-			if hovering && r.Hit.Side == hoverHit.Side && r.Hit.Index == hoverHit.Index {
-				state |= effects.Hover
-			}
 			entries = append(entries, effects.Entry{X0: r.C0 * cw, X1: r.C1 * cw, State: state, Since: since, Params: p, Content: r.Content})
 		}
 		if glowOn {
-			c0, c1, ok := lay.Span(hoverHit)
-			if hovering && ok && cw > 0 && engine.Interactive(core.Side(hoverHit.Side), hoverHit.Index) {
+			c0, c1, ok := lay.Span(ptr.hoverHit)
+			if ptr.hovering && ok && cw > 0 && engine.Interactive(core.Side(ptr.hoverHit.Side), ptr.hoverHit.Index) {
 				anim.Show(c0*cw, c1*cw, now)
 			} else {
 				anim.Hide(now)
@@ -415,7 +410,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			moving = moving || anim.Moving(now)
 			if x0, x1, a := anim.At(now); a > 0 {
 				glowFx.Set("amount", a)
-				entries = append(entries, effects.Entry{X0: int(x0 + 0.5), X1: int(x1 + 0.5), State: effects.Hover, Params: glowFx, Pointer: true})
+				gState, gSince := ptr.stateFor(ptr.hoverHit.Side, ptr.hoverHit.Index, time.Time{}, false, now)
+				entries = append(entries, effects.Entry{X0: int(x0 + 0.5), X1: int(x1 + 0.5), State: gState | effects.Hover, Since: gSince, Params: glowFx, Pointer: true})
 			}
 		}
 		if painter.Draw(entries) {
@@ -480,8 +476,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		case vaxis.FocusOut:
 			menus.PointerPresent(false)
 			engine.PointerLeft()
-			hovering = false
-			if fx != nil && mouseShape == vaxis.MouseShapeDefault {
+			changed := ptr.onLeave(time.Now())
+			if fx != nil && changed && mouseShape == vaxis.MouseShapeDefault {
 				render()
 			}
 			updateMouseShape(vx, render, vaxis.MouseShapeDefault, &mouseShape)
@@ -490,8 +486,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			if ev.EventType == vaxis.EventLeave {
 				menus.PointerPresent(false)
 				engine.PointerLeft()
-				hovering = false
-				if fx != nil && mouseShape == vaxis.MouseShapeDefault {
+				changed := ptr.onLeave(time.Now())
+				if fx != nil && changed && mouseShape == vaxis.MouseShapeDefault {
 					render()
 				}
 				updateMouseShape(vx, render, vaxis.MouseShapeDefault, &mouseShape)
@@ -528,9 +524,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			if ok && hit.Shape != "" {
 				shape = hit.Shape
 			}
-			moved := fx != nil && (ok != hovering || hit.Side != hoverHit.Side || hit.Index != hoverHit.Index)
-			hoverHit, hovering = hit, ok
-			if moved && shape == mouseShape {
+			changed := ptr.onMouse(ev, hit, ok, time.Now())
+			if fx != nil && changed && shape == mouseShape {
 				render()
 			}
 			updateMouseShape(vx, render, shape, &mouseShape)

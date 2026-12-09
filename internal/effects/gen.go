@@ -44,12 +44,13 @@ const (
 var (
 	stateRe  = regexp.MustCompile(`\bstruct\s+State\b`)
 	updateRe = regexp.MustCompile(`\bState\s+update\s*\(`)
+	pixelsRe = regexp.MustCompile(`\bfloat4\s+pixels\s*\(`)
 )
 
-// shape is what an effect file defines besides draw: a State struct, and an
-// update function for it
-func shape(src []byte) (state, update bool) {
-	return stateRe.Match(src), updateRe.Match(src)
+// shape is what an effect file defines besides draw: a State struct, an
+// update function for it, and a pixels function for per-pixel state
+func shape(src []byte) (state, update, pixels bool) {
+	return stateRe.Match(src), updateRe.Match(src), pixelsRe.Match(src)
 }
 
 // imports every generated file starts with, effects may name them too
@@ -109,8 +110,9 @@ uniform KittyTextures pv1_t;
 uniform KittyCustomShaderData pv1_d;
 uniform %[1]s.Params %[2]s;
 `, m, paramsVar)
-	state, update := shape(e.Source)
+	state, update, pixels := shape(e.Source)
 	call := fmt.Sprintf("%s.draw(float4(0.0), c, %s)", m, paramsVar)
+	pxCall := ""
 	if state {
 		fmt.Fprintf(&b, "uniform %s.State %s;\n", m, stateVar)
 		s := stateVar
@@ -118,14 +120,19 @@ uniform %[1]s.Params %[2]s;
 			s = fmt.Sprintf("%s.update(%s, c, %s)", m, stateVar, paramsVar)
 		}
 		call = fmt.Sprintf("%s.draw(float4(0.0), c, %s, %s)", m, paramsVar, s)
+		if pixels {
+			pxCall = fmt.Sprintf(" + %s.pixels(float4(0.0), c, %s, %s)", m, paramsVar, stateVar)
+		}
+	} else if pixels {
+		pxCall = fmt.Sprintf(" + %s.pixels(float4(0.0), c, %s)", m, paramsVar)
 	}
 	fmt.Fprintf(&b, `
 [shader("fragment")]
 float4 %s(float4 pos: SV_Position) : SV_Target {
     Ctx c = pv1_stub(pv1_t, pv1_d);
-    return %s;
+    return %s%s;
 }
-`, checkEntry, call)
+`, checkEntry, call, pxCall)
 	return b.String()
 }
 
@@ -169,6 +176,9 @@ func moduleSource(e Effect, d Decl) string {
 	}
 	b.WriteString("    return p;\n}\n")
 	if len(d.State) == 0 {
+		if d.Pixels {
+			b.WriteString("\npublic float4\npawbar_pixels(float4 prev, Ctx c, uint off) {\n    return pv1_keep(pixels(prev, c, pawbar_params(c, off)));\n}\n")
+		}
 		b.WriteString("\npublic float4\npawbar_draw(float4 color, Ctx c, uint off) {\n    return draw(color, c, pawbar_params(c, off));\n}\n}\n")
 		return b.String()
 	}
@@ -225,6 +235,9 @@ func moduleSource(e Effect, d Decl) string {
 		}
 	}
 	b.WriteString("    default:\n        return float4(0.0, 0.0, 0.0, 1.0);\n    }\n}\n")
+	if d.Pixels {
+		b.WriteString("\npublic float4\npawbar_pixels(float4 prev, Ctx c, uint off) {\n    return pv1_keep(pixels(prev, c, pawbar_params(c, off), pawbar_state(c, off)));\n}\n")
+	}
 	b.WriteString("\npublic float4\npawbar_draw(float4 color, Ctx c, uint off) {\n    return draw(color, c, pawbar_params(c, off), pawbar_state(c, off));\n}\n}\n")
 	return b.String()
 }
@@ -236,10 +249,15 @@ func moduleSource(e Effect, d Decl) string {
 func updateSource(effects []loaded, history int) string {
 	var b strings.Builder
 	var mods []string
+	hasSlots, hasPixels := false, false
 	for _, l := range effects {
-		if len(l.Decl.State) > 0 {
+		st := len(l.Decl.State) > 0
+		px := l.Decl.Pixels
+		if st || px {
 			mods = append(mods, module(l.Name))
 		}
+		hasSlots = hasSlots || st
+		hasPixels = hasPixels || px
 	}
 	header(&b, "", append(mods, "store"))
 	b.WriteString(`
@@ -248,10 +266,31 @@ fragment_main(float4 color, KittyTextures t, KittyCustomShaderData d) {
     Pv1Frame f = pv1_open(t, d);
     StoreTexel x = store_texel(f.st, t, d);
 `)
-	if history > 0 {
+	if hasPixels {
+		b.WriteString(`    if (x.kind == STORE_IMAGE) {
+        float4 prev = pv1_pixels_prev(f.st, t);
+        for (uint k = f.count; k > 0u; k--) {
+            uint i = k - 1u;
+            Pv1Entry e = pv1_entry(f, i);
+            e.c.px = float2(float(x.c.x) + 0.5, float(x.c.y) * 2.0 + 1.0);
+            switch (e.effect) {
+`)
+		for i, l := range effects {
+			if l.Decl.Pixels {
+				fmt.Fprintf(&b, "            case %du:\n                if (pv1_inside_x(e, %d.0))\n                    return %s.pawbar_pixels(prev, e.c, e.params);\n                break;\n", i+1, l.Decl.Margin, module(l.Name))
+			}
+		}
+		b.WriteString("            default:\n                break;\n            }\n        }\n")
+		if history > 0 {
+			fmt.Fprintf(&b, "        return store_history(f.st, x, t, d, exp2(-d.time_since_last_render * 1000.0 / %s));\n", num(float64(history)))
+		} else {
+			b.WriteString("        return store_update(f.st, x, t, d);\n")
+		}
+		b.WriteString("    }\n")
+	} else if history > 0 {
 		fmt.Fprintf(&b, "    if (x.kind == STORE_IMAGE)\n        return store_history(f.st, x, t, d, exp2(-d.time_since_last_render * 1000.0 / %s));\n", num(float64(history)))
 	}
-	if len(mods) > 0 {
+	if hasSlots {
 		b.WriteString(`    if (x.kind == STORE_SLOT) {
         for (uint i = 0u; i < f.count; i++) {
             Pv1Entry e = pv1_entry(f, i);

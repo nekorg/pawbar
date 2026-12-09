@@ -91,6 +91,8 @@ type Decl struct {
 	// History is the half life in ms of the fading copy of the bar the
 	// effect reads, 0 when it reads none
 	History int `json:"history,omitempty"`
+	// Pixels is whether the effect keeps per-pixel state via pixels()
+	Pixels bool `json:"pixels,omitempty"`
 }
 
 // Slots is how many slots the state takes.
@@ -131,6 +133,16 @@ func (d *Decl) Param(name string) (Param, bool) {
 	return Param{}, false
 }
 
+// HasBulk reports whether the effect declares any Bulk parameter.
+func (d *Decl) HasBulk() bool {
+	for _, p := range d.Params {
+		if p.Kind == Bulk {
+			return true
+		}
+	}
+	return false
+}
+
 // a parameter block has to fit a u16 offset with room for the table
 const maxParamBytes = 1024
 
@@ -139,8 +151,8 @@ const maxSlots = 64
 
 const (
 	defaultBulk = 256
-	// the whole strip is a few kB, one array cannot have all of it
-	maxBulk = 4096
+	// fits in 15 bits (bit 15 flags paged store) and a bar's paged bulk area
+	maxBulk = 16384
 	// u16 ms in the table
 	maxTrigger = 60000
 )
@@ -170,8 +182,9 @@ type reflAttr struct {
 
 // parseDecl reads the declaration out of slangc's reflection of the check
 // stub, where the effect's Params is the uniform param and its State, when
-// it has one, the uniform state. update is whether it defines update.
-func parseDecl(reflection []byte, param, state string, update bool) (Decl, error) {
+// it has one, the uniform state. update and pixelsFn report whether the
+// effect defines update and pixels.
+func parseDecl(reflection []byte, param, state string, update, pixelsFn bool) (Decl, error) {
 	var r struct {
 		Parameters []reflVar `json:"parameters"`
 	}
@@ -191,6 +204,7 @@ func parseDecl(reflection []byte, param, state string, update bool) (Decl, error
 		return Decl{}, errors.New("no Params struct")
 	}
 	var d Decl
+	paramsSettle := 0
 	for _, a := range append(params.Type.UserAttribs, params.UserAttribs...) {
 		switch a.Name {
 		case "History":
@@ -199,8 +213,14 @@ func parseDecl(reflection []byte, param, state string, update bool) (Decl, error
 				return Decl{}, fmt.Errorf("History takes a half life in ms from 1 to %d", maxTrigger)
 			}
 			d.History = ms
+		case "Pixels":
+			d.Pixels = true
 		case "Settle":
-			return Decl{}, errors.New("Settle goes on State")
+			var ms int
+			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &ms) != nil || ms < 1 || ms > maxTrigger {
+				return Decl{}, fmt.Errorf("Settle takes ms from 1 to %d", maxTrigger)
+			}
+			paramsSettle = ms
 		case "Margin":
 			var m int
 			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &m) != nil || m < 0 || m > 255 {
@@ -217,8 +237,14 @@ func parseDecl(reflection []byte, param, state string, update bool) (Decl, error
 			d.Trigger = ms
 		}
 	}
+	if paramsSettle > 0 && !d.Pixels {
+		return Decl{}, errors.New("Settle goes on State")
+	}
 	if d.Animated && d.Trigger > 0 {
 		return Decl{}, errors.New("an effect is Animated or Trigger, not both")
+	}
+	if d.Pixels && d.History > 0 {
+		return Decl{}, errors.New("an effect is History or Pixels, not both")
 	}
 	off := 0
 	for _, f := range params.Type.Fields {
@@ -238,14 +264,22 @@ func parseDecl(reflection []byte, param, state string, update bool) (Decl, error
 			return Decl{}, err
 		}
 	}
+	stateSettle := d.Settle
+	d.Settle = max(stateSettle, paramsSettle)
 	d.Update = update
 	switch {
 	case update && st == nil:
 		return Decl{}, errors.New("update needs a State struct")
-	case update && !d.Animated && d.Settle == 0:
+	case update && !d.Animated && stateSettle == 0:
 		return Decl{}, errors.New("an effect with update needs [Settle(ms)] on State, or [Animated]")
-	case !update && d.Settle > 0:
+	case !update && stateSettle > 0:
 		return Decl{}, errors.New("Settle is for effects with update")
+	case d.Pixels && !pixelsFn:
+		return Decl{}, errors.New("Pixels needs a pixels function")
+	case !d.Pixels && pixelsFn:
+		return Decl{}, errors.New("pixels needs [Pixels] on Params")
+	case d.Pixels && !d.Animated && d.Trigger == 0 && d.Settle == 0:
+		return Decl{}, errors.New("Pixels needs [Animated], [Trigger(ms)], or [Settle(ms)]")
 	}
 	return d, nil
 }
@@ -262,7 +296,7 @@ func parseState(d *Decl, st *reflVar) error {
 				return fmt.Errorf("Settle takes ms from 1 to %d", maxTrigger)
 			}
 			d.Settle = ms
-		case "Margin", "Animated", "Trigger", "History":
+		case "Margin", "Animated", "Trigger", "History", "Pixels":
 			return fmt.Errorf("%s goes on Params", a.Name)
 		}
 	}

@@ -25,9 +25,8 @@ import (
 // does nothing. Asking for an effect nobody wrote, or for a parameter it
 // does not declare, puts the module in its error state.
 //
-// Out of process modules will make the same calls as data, one message per
-// call, so nothing here may take a value that has no plain form. The wire
-// schema, not built yet; id is the plugin's own name for the handle:
+// Out of process modules make the same calls as data (see EffectMsg and
+// EffectTable); id is the plugin's own positive integer name for the handle:
 //
 //	ctx.Effect("pulse")       {"effect": {"id": 1, "use": "pulse"}}
 //	fx.Set("speed", 2)        {"effect": {"id": 1, "set": {"speed": [2]}}}
@@ -35,9 +34,12 @@ import (
 //	fx.Bulk("levels", b)      {"effect": {"id": 1, "bulk": {"levels": "<base64>"}}}
 //	fx.Trigger()              {"effect": {"id": 1, "trigger": true}}
 //	fx.SetState("level", 1)   {"effect": {"id": 1, "state": {"level": [1]}}}
+//	drop handle               {"effect": {"id": 1, "drop": true}}
 //	module.Use(fx)            {"text": "...", "effects": [1]}
 //
-// A segment takes the handle's values as of the message that carries it.
+// Fields in one EffectMsg apply in order: drop, use, set, color, bulk, state,
+// trigger. A segment takes the handle's values as of the message that carries
+// it.
 type Effect struct {
 	ctx  *Ctx
 	name string
@@ -137,7 +139,8 @@ func (fx *Effect) SetState(field string, v ...float64) {
 }
 
 // Trigger starts the effect's run over: a Trigger effect shows for its
-// declared time from now, and every effect's c.since counts from now.
+// declared time from now, and every effect's c.since resets to now (non-trigger
+// effects also reset c.since whenever their slot's HOVER or PRESS bits change).
 func (fx *Effect) Trigger() {
 	if fx.p.Decl() != nil {
 		fx.start = time.Now()

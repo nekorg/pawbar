@@ -100,6 +100,40 @@ float4 draw(float4 color, Ctx c, Params p) {
     return float4(c.history(c.px).rgb, 1.0);
 }
 `
+	// oversized bulk (> 6 KB) spills into katnip's paged store
+	pagedBulkSrc = `#language slang 2026
+import pawbar_v1;
+
+struct Params {
+    [Max(8192)] Bulk data;
+};
+
+float4 draw(float4 color, Ctx c, Params p) {
+    uint i = 6000u + uint(max(0.0, c.px.x - c.rect.x) / 100.0) * 100u;
+    return c.byte_at(p.data, i) > 127u ? float4(0.0, 0.0, 1.0, 1.0) : color;
+}
+`
+	// per-pixel state seeded by PRESS and held in STORE_IMAGE across frames
+	pxTestSrc = `#language slang 2026
+import pawbar_v1;
+
+[Pixels]
+[Settle(2000)]
+struct Params {
+    float unused;
+};
+
+float4 pixels(float4 prev, Ctx c, Params p) {
+    if ((c.state & PRESS) != 0u)
+        return float4(0.0, 1.0, 0.0, 1.0);
+    return float4(prev.rgb * exp2(-c.dt * 0.5), prev.a);
+}
+
+float4 draw(float4 color, Ctx c, Params p) {
+    float4 st = c.pixels(c.px);
+    return float4(st.rgb, 1.0);
+}
+`
 )
 
 func TestMain(m *testing.M) {
@@ -138,9 +172,17 @@ func child(dir string) error {
 	level, _ := set.New("level")
 	counter, _ := set.New("counter")
 	trail, _ := set.New("trail")
+	bigbulk, _ := set.New("bigbulk")
+	pxtest, _ := set.New("pxtest")
 	if bars.decl != nil {
 		bars.SetColor("tint", 1, 0, 0, 1)
 		bars.SetBulk("levels", barsBytes)
+	}
+	if bigbulk.decl != nil {
+		big := make([]byte, 7000)
+		big[6000] = 255
+		big[6200] = 255
+		bigbulk.SetBulk("data", big)
 	}
 	last := ""
 	for {
@@ -175,10 +217,19 @@ func child(dir string) error {
 			fx = append(fx, Entry{X0: 0, X1: 800, Params: counter.Snapshot()})
 		case "trail":
 			fx = append(fx, Entry{X0: 800, X1: 1600, Params: trail})
+		case "bigbulk":
+			fx = append(fx, Entry{X0: 0, X1: 400, Params: bigbulk})
+		case "px":
+			var st uint8
+			if arg == "press" {
+				st = Hover | Press
+			}
+			fx = append(fx, Entry{X0: 0, X1: 600, State: st, Params: pxtest})
+			fx = append(fx, Entry{X0: 1000, X1: 1600, Params: trail})
 		}
 		painter.Draw(fx)
 		vx.Render()
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
@@ -447,6 +498,69 @@ func TestStateWithoutPersistInKitty(t *testing.T) {
 		if luma(trail, x, 20) != 0 {
 			t.Fatalf("history without persist at %d: %d", x, luma(trail, x, 20))
 		}
+	}
+	h.send("quit")
+}
+
+func TestPagesAndPixelsInKitty(t *testing.T) {
+	h := startPanel(t, []Effect{
+		{Name: "bigbulk", File: "bigbulk.slang", Source: []byte(pagedBulkSrc)},
+		{Name: "pxtest", File: "pxtest.slang", Source: []byte(pxTestSrc)},
+		{Name: "trail", File: "trail.slang", Source: []byte(trailSrc)},
+	}, true)
+
+	// paged bulk streams across multiple frames until ready
+	h.send("bigbulk")
+	var bulkImg image.Image
+	isBlue := func(img image.Image, x int) bool {
+		r, g, b := pixel(img, x, 20)
+		return b > 200 && r < 40 && g < 40
+	}
+	deadline := time.Now().Add(6 * time.Second)
+	for {
+		bulkImg = h.shot("bigbulk")
+		if isBlue(bulkImg, 50) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("paged bulk never arrived: px50=(%d,%d,%d)", func() int { r, _, _ := pixel(bulkImg, 50, 20); return r }(), func() int { _, g, _ := pixel(bulkImg, 50, 20); return g }(), func() int { _, _, b := pixel(bulkImg, 50, 20); return b }())
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	for i, want := range []bool{true, false, true, false} {
+		x := i*100 + 50
+		if got := isBlue(bulkImg, x); got != want {
+			t.Errorf("paged bulk at x=%d: blue=%v, want %v", x, got, want)
+		}
+	}
+
+	// [Pixels] + PRESS bit: press seeds green, release keeps and slowly decays it
+	green := func(img image.Image, x int) int { _, g, _ := pixel(img, x, 20); return g }
+	h.send("px:press")
+	pressed := h.shot("px-press")
+	gPress := green(pressed, 300)
+	if gPress < 200 {
+		t.Fatalf("px press green = %d, want > 200", gPress)
+	}
+	h.send("px:release")
+	released := h.shot("px-release")
+	gRel := green(released, 300)
+	t.Logf("pixels green: press=%d release=%d", gPress, gRel)
+	if gRel < 100 || gRel >= gPress {
+		t.Errorf("pixels did not persist and decay: press=%d release=%d", gPress, gRel)
+	}
+
+	// history outside [Pixels]'s rect still mirrors the bar text
+	sum := func(img image.Image) (n int) {
+		for x := 1000; x < 1600; x++ {
+			for y := 2; y < 40; y++ {
+				n += luma(img, x, y)
+			}
+		}
+		return n
+	}
+	if s := sum(released); s == 0 {
+		t.Errorf("history outside [Pixels] rect was blank")
 	}
 	h.send("quit")
 }

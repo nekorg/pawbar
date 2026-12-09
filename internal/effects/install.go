@@ -32,10 +32,10 @@ const (
 	Env = "PAWBAR_SHADERS"
 
 	// bump when moduleSource changes what it generates, it voids cached checks
-	genVersion = 3
+	genVersion = 4
 
 	manifestFile = "effects.json"
-	manifestVer  = 2
+	manifestVer  = 3
 	// ids are a byte in the strip, 0 is no effect
 	maxEffects = 255
 )
@@ -141,9 +141,9 @@ func Install(o Options, list []Effect) (Result, error) {
 			res.Problems = append(res.Problems, Problem{e.Name, e.File, r.err})
 			continue
 		}
-		// update runs in the update pass, which needs persist. not a
+		// update and Pixels run in the update pass, which needs persist. not a
 		// problem: the effect is fine, this kitty is not
-		if r.decl.Update && !o.Persist {
+		if (r.decl.Update || r.decl.Pixels) && !o.Persist {
 			quiet = append(quiet, e.Name)
 			continue
 		}
@@ -154,12 +154,14 @@ func Install(o Options, list []Effect) (Result, error) {
 	}
 	files[dispatcher] = &fstest.MapFile{Data: []byte(dispatcherSource(effects))}
 
-	slots, history := false, 0
+	slots, bulk, pixels, history := false, false, false, 0
 	for _, l := range effects {
 		slots = slots || len(l.Decl.State) > 0
+		bulk = bulk || l.Decl.HasBulk()
+		pixels = pixels || l.Decl.Pixels
 		history = max(history, l.Decl.History)
 	}
-	store := o.Persist && (slots || history > 0)
+	store := o.Persist && (slots || bulk || pixels || history > 0)
 	pl := shader.Pipeline{
 		Files:   files,
 		Modules: modules,
@@ -191,6 +193,7 @@ func Install(o Options, list []Effect) (Result, error) {
 	res.Set = newSet(effects, missing)
 	res.Set.persist, res.Set.store, res.Set.history = o.Persist, store, history
 	res.Set.slots = store && slots
+	res.Set.pages = store && bulk
 	if err := res.Set.save(filepath.Join(o.Dir, manifestFile)); err != nil {
 		return res, err
 	}
@@ -246,8 +249,8 @@ func checkFresh(c *shader.Checker, e Effect) checkResult {
 	if err != nil {
 		return checkResult{err: err}
 	}
-	_, update := shape(e.Source)
-	d, err := parseDecl(refl, paramsVar, stateVar, update)
+	_, update, pixels := shape(e.Source)
+	d, err := parseDecl(refl, paramsVar, stateVar, update, pixels)
 	if err != nil {
 		return checkResult{err: err}
 	}
@@ -258,7 +261,7 @@ func checkFresh(c *shader.Checker, e Effect) checkResult {
 	if err := c.Link("lnk_"+m+".slang", []byte(linkSource(loaded{e, d})), checkEntry); err != nil {
 		return checkResult{err: err}
 	}
-	if len(d.State) > 0 || d.History > 0 {
+	if len(d.State) > 0 || d.History > 0 || d.Pixels {
 		if err := c.Link("upd_"+m+".slang", []byte(linkUpdateSource(loaded{e, d})), checkEntry); err != nil {
 			return checkResult{err: err}
 		}
