@@ -124,6 +124,8 @@ type supervisor struct {
 	// shadersAsked is the last bar.shaders seen, so a reload
 	// that changes it is reported once.
 	shadersAsked bool
+	// effectsDir is where user .slang files are loaded from.
+	effectsDir string
 	menus        menus.PoolSettings
 	// host is the shared instance every panel lives in, nil when panels
 	// get a process each or when the instance has yet to come up.
@@ -147,6 +149,7 @@ func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.Out
 		sel:          sel,
 		kitty:        bar.Kitty,
 		shadersAsked: bar.Shaders,
+		effectsDir:   bar.ResolveEffectsDir(configPath()),
 		font:         bar.Font,
 		menus:        menus.PoolSettings{Target: bar.Menus.Target, Max: bar.Menus.PoolMax()},
 		running:      make(map[string]*barPanel),
@@ -179,6 +182,10 @@ func (s *supervisor) run() int {
 	// pool has nowhere to put a spare, which is what a nil spawner means.
 	s.panels = startBroker(s.log, s.kitty.Shared(), s.menus)
 	s.shaders = s.shaderOverrides()
+	var effectsCh <-chan struct{}
+	if s.shaders != nil {
+		effectsCh = watchEffects(ctx.Done(), s.effectsDir, s.log)
+	}
 
 	tick := time.NewTicker(pollInterval)
 	defer tick.Stop()
@@ -206,6 +213,10 @@ func (s *supervisor) run() int {
 			if s.reloadSelection() {
 				s.reconcile()
 			}
+
+		case <-effectsCh:
+			s.log.Info().Msgf("shaders: files in %s changed, restart pawbar to reload shaders", s.effectsDir)
+			notify("pawbar: shaders changed", "restart pawbar to reload effects")
 
 		case sig := <-sigs:
 			s.log.Info().Msgf("received %s, stopping %d panel(s)", canonicalSignalName(sig), len(s.running))
@@ -278,6 +289,10 @@ func (s *supervisor) reloadSelection() bool {
 	if on := f.Bar.Shaders; on != s.shadersAsked {
 		s.shadersAsked = on
 		s.log.Info().Msgf("config: bar.shaders is now %v, restart pawbar for it to apply", on)
+	}
+	if dir := f.Bar.ResolveEffectsDir(configPath()); dir != s.effectsDir {
+		s.effectsDir = dir
+		s.log.Info().Msgf("config: bar.effects_dir is now %s, restart pawbar for it to apply", dir)
 	}
 	if s.flagSel != nil {
 		return false // --output pins the selection for this run

@@ -87,6 +87,11 @@ func decodeBlock(n *yaml.Node, path string, issues *Issues) module.Block {
 	if err := n.Decode(&b); err != nil {
 		issues.add(path, n, "%s", yamlErr(err))
 	}
+	// yaml.v3 leaves *Effects nil on explicit `effects: ~` without calling
+	// UnmarshalYAML, so mark Clear here.
+	if ev := subNode(n, "effects"); ev != nil && isNull(ev) {
+		b.Effects = &module.Effects{Clear: true}
+	}
 	return b
 }
 

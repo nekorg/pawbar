@@ -165,6 +165,11 @@ type Applied struct {
 	start time.Time
 }
 
+// ApplyParams builds an Applied from resolved effect params. Runtime use.
+func ApplyParams(p effects.Params, start time.Time) Applied {
+	return Applied{p: p, start: start}
+}
+
 // Params are the effect's values.
 func (a Applied) Params() effects.Params { return a.p }
 

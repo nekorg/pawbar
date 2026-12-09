@@ -66,9 +66,17 @@ type runner struct {
 	statesDirty bool
 	brokenMsg   string
 	lastPanic   time.Time
+	cfgFx       map[string]*cfgEffect
+	fxWarned    map[string]bool
+	prevCfgFx   map[string]bool
 
 	segsMu   sync.Mutex
 	lastSegs [][]module.Segment
+}
+
+type cfgEffect struct {
+	p     effects.Params
+	start time.Time
 }
 
 func newRunner(eng *Engine, side Side, idx int, inst *config.Instance) *runner {
@@ -105,6 +113,7 @@ func (r *runner) applyPending() {
 		return
 	}
 	r.inst.Store(p.inst)
+	clear(r.fxWarned)
 	if r.broken.Load() {
 		return
 	}
@@ -249,19 +258,122 @@ func (r *runner) render() {
 		r.publish(r.chipSegments())
 		return
 	}
+	seenCfgFx := map[string]bool{}
 	w := module.NewWriter(func(extra []string) module.Resolved {
 		states := r.active
 		if len(extra) > 0 {
 			states = append(slices.Clone(r.active), extra...)
 		}
 		b := r.in().Table.ResolveBlock(states)
-		return module.Resolved{Style: b.Style(), Shape: b.Shape(), Formatter: b.Formatter()}
+		var applyFx func([]module.Applied) []module.Applied
+		if b.Effects != nil {
+			fx := b.Effects
+			applyFx = func(segFx []module.Applied) []module.Applied {
+				return r.applyBlockEffects(fx, segFx, seenCfgFx)
+			}
+		}
+		return module.Resolved{
+			Style:        b.Style(),
+			Shape:        b.Shape(),
+			Formatter:    b.Formatter(),
+			ApplyEffects: applyFx,
+			Glow:         b.Effects.GlowSpec(),
+		}
 	})
 	r.mod.Render(w)
+	r.prevCfgFx = seenCfgFx
 	if err := w.Err(); err != nil {
 		r.eng.log.Error().Str("module", r.in().Name).Msgf("render: %v", err)
 	}
 	r.publish(w.Levels())
+}
+
+func (r *runner) warnEffect(key, format string, args ...any) {
+	if r.fxWarned[key] {
+		return
+	}
+	if r.fxWarned == nil {
+		r.fxWarned = map[string]bool{}
+	}
+	r.fxWarned[key] = true
+	r.eng.log.Warn().Str("module", r.in().Name).Msgf(format, args...)
+}
+
+func (r *runner) cfgEffect(name string, seen map[string]bool) *cfgEffect {
+	set := r.eng.effects
+	if set == nil {
+		return nil
+	}
+	seen[name] = true
+	if ce, ok := r.cfgFx[name]; ok {
+		if ce.p.Decl().Trigger > 0 && !r.prevCfgFx[name] {
+			ce.start = time.Now()
+		}
+		return ce
+	}
+	p, ok := set.New(name)
+	if !ok {
+		if !set.Missing(name) {
+			r.warnEffect("unknown:"+name, "effects: unknown effect %q", name)
+		}
+		return nil
+	}
+	if r.cfgFx == nil {
+		r.cfgFx = map[string]*cfgEffect{}
+	}
+	ce := &cfgEffect{p: p, start: time.Now()}
+	r.cfgFx[name] = ce
+	return ce
+}
+
+func (r *runner) applyBlockEffects(fx *module.Effects, segFx []module.Applied, seen map[string]bool) []module.Applied {
+	if fx == nil || r.eng.effects == nil {
+		return segFx
+	}
+	out := make([]module.Applied, 0, len(segFx)+len(fx.Order))
+	handled := make(map[string]bool, len(segFx))
+	if !fx.Clear {
+		for _, a := range segFx {
+			name := a.Params().Name()
+			if spec, ok := fx.Items[name]; ok {
+				handled[name] = true
+				if spec.Off {
+					continue
+				}
+				if len(spec.Params) > 0 {
+					snap := a.Params().Snapshot()
+					for k, v := range spec.Params {
+						if err := v.Apply(snap, k); err != nil {
+							r.warnEffect(name+"."+k, "effects: %s.%s: %v", name, k, err)
+						}
+					}
+					a = module.ApplyParams(snap, a.Start())
+				}
+			}
+			out = append(out, a)
+		}
+	}
+	for _, name := range fx.Order {
+		if name == "glow" || handled[name] {
+			continue
+		}
+		spec := fx.Items[name]
+		if spec.Off {
+			continue
+		}
+		ce := r.cfgEffect(name, seen)
+		if ce == nil {
+			continue
+		}
+		snap := ce.p.Snapshot()
+		for k, v := range spec.Params {
+			if err := v.Apply(snap, k); err != nil {
+				r.warnEffect(name+"."+k, "effects: %s.%s: %v", name, k, err)
+			}
+		}
+		out = append(out, module.ApplyParams(snap, ce.start))
+	}
+	return out
 }
 
 func (r *runner) publish(segs [][]module.Segment) {

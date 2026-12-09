@@ -7,10 +7,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/nekorg/katnip/shader"
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/effects"
+	"github.com/rs/zerolog"
 )
 
 // seams for tests
@@ -77,11 +80,14 @@ func (s *supervisor) shaderOverrides() []string {
 		} else if ok {
 			persist = on
 		}
+		user, dprobs := effects.Discover(s.effectsDir)
+		list := effects.Merge(effects.Builtins(), user)
 		var res effects.Result
-		res, err = installEffects(effects.Options{Dir: shaderDir(), Cache: effectsCache(), Kitty: s.kitty.Command, Persist: persist}, effects.Builtins())
+		res, err = installEffects(effects.Options{Dir: shaderDir(), Cache: effectsCache(), Kitty: s.kitty.Command, Persist: persist}, list)
 		if err == nil {
+			allProbs := append(dprobs, res.Problems...)
 			var names []string
-			for _, p := range res.Problems {
+			for _, p := range allProbs {
 				s.log.Warn().Msgf("shaders: %v", p)
 				names = append(names, p.Effect)
 			}
@@ -118,3 +124,56 @@ func shaderDir() string { return filepath.Join(cacheHome(), "pawbar", "shaders")
 // effectsCache holds slangc's check results, kept apart so a reinstall of
 // the pipeline does not throw them away
 func effectsCache() string { return filepath.Join(cacheHome(), "pawbar", "effects") }
+
+// watchEffects notifies when a .slang file in dir changes. kitty loads
+// custom_shaders only at startup, so pawbar can only tell the user to restart.
+func watchEffects(done <-chan struct{}, dir string, log zerolog.Logger) <-chan struct{} {
+	if dir == "" {
+		return nil
+	}
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		return nil
+	}
+	if err := w.Add(dir); err != nil {
+		w.Close()
+		return nil
+	}
+	out := make(chan struct{}, 1)
+	go func() {
+		defer w.Close()
+		var timer *time.Timer
+		var timerC <-chan time.Time
+		for {
+			select {
+			case <-done:
+				return
+			case ev, ok := <-w.Events:
+				if !ok {
+					return
+				}
+				if !strings.HasSuffix(ev.Name, ".slang") {
+					continue
+				}
+				if timer == nil {
+					timer = time.NewTimer(250 * time.Millisecond)
+					timerC = timer.C
+				} else {
+					timer.Reset(250 * time.Millisecond)
+				}
+			case err, ok := <-w.Errors:
+				if !ok {
+					return
+				}
+				log.Warn().Msgf("shaders watch: %v", err)
+			case <-timerC:
+				timer, timerC = nil, nil
+				select {
+				case out <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+	return out
+}

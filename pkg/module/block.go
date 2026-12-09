@@ -26,6 +26,7 @@ type Block struct {
 	Cursor        *Cursor   `yaml:"cursor"`
 	Format        *Format   `yaml:"format"`
 	Template      *Template `yaml:"template"`
+	Effects       *Effects  `yaml:"effects"`
 }
 
 // Over returns b layered on top of base: every field b sets wins, every
@@ -70,6 +71,9 @@ func (b Block) Over(base Block) Block {
 	if b.Template != nil {
 		out.Template = b.Template
 		out.Format = nil
+	}
+	if b.Effects != nil {
+		out.Effects = b.Effects.Over(base.Effects)
 	}
 	return out
 }

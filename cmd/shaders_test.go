@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -111,5 +113,32 @@ func TestPersistFollowsKittyUnlessTheEnvSaysOtherwise(t *testing.T) {
 		if got != c.want {
 			t.Errorf("kitty %v %s=%q: persist %v, want %v", c.version, PersistEnv, c.env, got, c.want)
 		}
+	}
+}
+
+func TestUserShadersOverrideBuiltinsAndLoadFromEffectsDir(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "glow.slang"), []byte("user-glow"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ember.slang"), []byte("user-ember"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, notes := shaderSupervisor(t, true, nil)
+	s.effectsDir = dir
+	var got []effects.Effect
+	installEffects = func(o effects.Options, list []effects.Effect) (effects.Result, error) {
+		got = list
+		return effects.Result{Override: "custom_shaders=x"}, nil
+	}
+	if ov := s.shaderOverrides(); len(ov) != 1 || len(*notes) != 0 {
+		t.Fatalf("ov=%v notes=%v", ov, *notes)
+	}
+	byName := map[string]string{}
+	for _, e := range got {
+		byName[e.Name] = string(e.Source)
+	}
+	if byName["glow"] != "user-glow" || byName["ember"] != "user-ember" {
+		t.Fatalf("merged effects = %v", byName)
 	}
 }

@@ -1,0 +1,126 @@
+package config
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/nekorg/pawbar/pkg/module"
+)
+
+func TestEffectsYAMLAndCascade(t *testing.T) {
+	if _, ok := module.Lookup("fxtest"); !ok {
+		module.Register(module.Def{
+			Name: "fxtest",
+			New:  func() module.Module { return nil },
+		})
+	}
+	src := `
+bar:
+  shaders: true
+  effects_dir: myfx
+theme:
+  vars:
+    accent: "#112233"
+  defaults:
+    effects:
+      glow: { amount: 0.7 }
+      meter: { strength: 0.2, tint: "@accent" }
+left:
+  - fxtest:
+      format: "a"
+      effects:
+        meter: { strength: 0.4 }
+      states:
+        hover:
+          effects:
+            meter: { strength: 0.6 }
+            ripple: true
+  - fxtest:
+      format: "b"
+      effects: fade
+  - fxtest:
+      format: "c"
+      effects: ~
+  - fxtest:
+      format: "d"
+      effects:
+        glow: false
+`
+	f, issues := Load([]byte(src), "/tmp/cfg/pawbar.yaml")
+	if len(issues) != 0 {
+		t.Fatalf("load issues: %v", issues)
+	}
+	if got := f.Bar.ResolveEffectsDir("/tmp/cfg/pawbar.yaml"); got != filepath.Join("/tmp/cfg", "myfx") {
+		t.Fatalf("effects dir = %q", got)
+	}
+	bar, ci := Compile(f)
+	if len(ci) != 0 {
+		t.Fatalf("compile issues: %v", ci)
+	}
+
+	// slot 0: inherits glow + meter.tint, overrides meter.strength, hover adds ripple
+	b0 := bar.Left[0].Table.ResolveBlock(nil)
+	if b0.Effects == nil || b0.Effects.Items["glow"].Params["amount"].Nums[0] != 0.7 {
+		t.Fatalf("slot 0 glow = %+v", b0.Effects)
+	}
+	if m := b0.Effects.Items["meter"]; m.Params["strength"].Nums[0] != 0.4 || m.Params["tint"].Color != "#112233" {
+		t.Fatalf("slot 0 meter = %+v", m)
+	}
+	b0h := bar.Left[0].Table.ResolveBlock([]string{HoverState})
+	if m := b0h.Effects.Items["meter"]; m.Params["strength"].Nums[0] != 0.6 || m.Params["tint"].Color != "#112233" {
+		t.Fatalf("slot 0 hover meter = %+v", m)
+	}
+	if _, ok := b0h.Effects.Items["ripple"]; !ok {
+		t.Fatalf("slot 0 hover missing ripple: %+v", b0h.Effects)
+	}
+
+	// slot 1: string shorthand `effects: fade` layers over theme.defaults
+	b1 := bar.Left[1].Table.ResolveBlock(nil)
+	if _, ok := b1.Effects.Items["fade"]; !ok {
+		t.Fatalf("slot 1 missing fade: %+v", b1.Effects)
+	}
+	if _, ok := b1.Effects.Items["glow"]; !ok {
+		t.Fatalf("slot 1 lost inherited glow: %+v", b1.Effects)
+	}
+
+	// slot 2: `effects: ~` sets Clear and turns hover glow off
+	b2 := bar.Left[2].Table.ResolveBlock(nil)
+	if b2.Effects == nil || !b2.Effects.Clear || len(b2.Effects.Items) != 0 {
+		t.Fatalf("slot 2 clear = %+v", b2.Effects)
+	}
+	if g := b2.Effects.GlowSpec(); g == nil || !g.Off {
+		t.Fatalf("slot 2 glow = %+v, want off", g)
+	}
+
+	// slot 3: `glow: false` turns off glow while keeping meter
+	b3 := bar.Left[3].Table.ResolveBlock(nil)
+	if g := b3.Effects.GlowSpec(); g == nil || !g.Off {
+		t.Fatalf("slot 3 glow = %+v, want off", g)
+	}
+	if _, ok := b3.Effects.Items["meter"]; !ok {
+		t.Fatalf("slot 3 lost meter: %+v", b3.Effects)
+	}
+}
+
+func TestEffectsYAMLRejectsBadValues(t *testing.T) {
+	if _, ok := module.Lookup("fxtest"); !ok {
+		module.Register(module.Def{
+			Name: "fxtest",
+			New:  func() module.Module { return nil },
+		})
+	}
+	for name, body := range map[string]string{
+		"bad name":   "effects: BadName",
+		"bad param":  "effects: { fade: { strength: notacolor } }",
+		"long vec":   "effects: { fade: { v: [1, 2, 3, 4, 5] } }",
+		"empty vec":  "effects: { fade: { v: [] } }",
+		"bad spec":   "effects: { fade: 123 }",
+	} {
+		src := "left:\n  - fxtest:\n      format: a\n      " + body + "\n"
+		f, _ := Load([]byte(src), "test.yaml")
+		_, issues := Compile(f)
+		if len(issues) == 0 {
+			t.Errorf("%s: expected compile issue", name)
+		}
+	}
+}

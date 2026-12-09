@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -61,6 +62,9 @@ type BarSettings struct {
 	// Shaders turns on kitty custom shader effects. Off by default: they
 	// need slangc and kitty 0.49 or newer.
 	Shaders bool `yaml:"shaders"`
+	// EffectsDir overrides where user .slang files are loaded from. Empty
+	// defaults to an effects/ directory next to pawbar.yaml.
+	EffectsDir string `yaml:"effects_dir"`
 	// Font is the family the panels draw with. Unset (the default) takes
 	// whatever the inherited kitty.conf says.
 	Font string `yaml:"font"`
@@ -174,6 +178,27 @@ func (k KittySettings) ConfigFile() string {
 	default:
 		return k.Config
 	}
+}
+
+// ResolveEffectsDir returns where user .slang files live: bar.effects_dir
+// when set (expanding ~ and resolving relative paths against cfgPath), else
+// an effects/ directory beside cfgPath.
+func (b BarSettings) ResolveEffectsDir(cfgPath string) string {
+	base := filepath.Dir(cfgPath)
+	if b.EffectsDir == "" {
+		return filepath.Join(base, "effects")
+	}
+	p := b.EffectsDir
+	if p == "~" {
+		return os.Getenv("HOME")
+	}
+	if strings.HasPrefix(p, "~/") {
+		return filepath.Join(os.Getenv("HOME"), p[2:])
+	}
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(base, p)
 }
 
 func (b *BarSettings) fillDefaults() {

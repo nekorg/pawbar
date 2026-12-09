@@ -24,12 +24,15 @@ type Segment struct {
 	Content Content
 	// Effects drawn over the segment, in order, see Use
 	Effects []Applied
+	// HoverGlow overrides the bar's hover glow on this segment, nil for default
+	HoverGlow *EffectSpec
 }
 
 // Equal reports whether two segments would draw identically. The runtime
 // uses it to skip re-publishing unchanged output.
 func (s Segment) Equal(o Segment) bool {
-	if s.Style != o.Style || s.Region != o.Region || s.Shape != o.Shape || !sameEffects(s.Effects, o.Effects) {
+	if s.Style != o.Style || s.Region != o.Region || s.Shape != o.Shape ||
+		!sameEffects(s.Effects, o.Effects) || !sameEffectSpec(s.HoverGlow, o.HoverGlow) {
 		return false
 	}
 	if s.Content == nil || o.Content == nil {
@@ -102,9 +105,11 @@ func (s Segment) Str() string {
 // Resolved is the outcome of resolving the style cascade for a set of
 // active states: what a segment is drawn with.
 type Resolved struct {
-	Style     vaxis.Style
-	Shape     vaxis.MouseShape
-	Formatter Formatter
+	Style        vaxis.Style
+	Shape        vaxis.MouseShape
+	Formatter    Formatter
+	ApplyEffects func([]Applied) []Applied
+	Glow         *EffectSpec
 }
 
 // StyleResolver resolves the module's style cascade with extra per-segment
@@ -210,12 +215,17 @@ func (w *Writer) Icon(img image.Image, key string, cells int, opts ...SegOpt) {
 	if o.cursor != nil {
 		shape = o.cursor.Go()
 	}
+	fx := o.effects
+	if r.ApplyEffects != nil {
+		fx = r.ApplyEffects(fx)
+	}
 	w.fixed(Segment{
-		Style:   r.Style,
-		Region:  o.region,
-		Shape:   shape,
-		Content: Image{Img: img, Key: key, Cells: cells},
-		Effects: o.effects,
+		Style:     r.Style,
+		Region:    o.region,
+		Shape:     shape,
+		Content:   Image{Img: img, Key: key, Cells: cells},
+		Effects:   fx,
+		HoverGlow: r.Glow,
 	})
 }
 
@@ -259,12 +269,17 @@ func (w *Writer) segment(text string, shrink int, o segOpts, r Resolved) (Segmen
 	if o.cursor != nil {
 		shape = o.cursor.Go()
 	}
+	fx := o.effects
+	if r.ApplyEffects != nil {
+		fx = r.ApplyEffects(fx)
+	}
 	return Segment{
-		Style:   r.Style,
-		Region:  o.region,
-		Shape:   shape,
-		Content: Text{S: text, Shrink: shrink},
-		Effects: o.effects,
+		Style:     r.Style,
+		Region:    o.region,
+		Shape:     shape,
+		Content:   Text{S: text, Shrink: shrink},
+		Effects:   fx,
+		HoverGlow: r.Glow,
 	}, true
 }
 
