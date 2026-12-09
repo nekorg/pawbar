@@ -25,6 +25,9 @@ type stateVals struct {
 func newStateVals(d *Decl) stateVals {
 	s := stateVals{v: make([]float64, d.Slots()), n: make([]uint32, d.Slots())}
 	for _, f := range d.State {
+		if f.Mode == Age {
+			continue
+		}
 		for i := range f.N {
 			s.v[f.Slot+i] = f.Default
 		}
@@ -43,7 +46,7 @@ func (p Params) SetState(name string, v ...float64) error {
 	switch {
 	case !ok:
 		return fmt.Errorf("effects: no state %s", name)
-	case f.Mode == Own:
+	case f.Mode == Own || f.Mode == Age:
 		return fmt.Errorf("effects: state %s belongs to the effect", name)
 	case len(v) != f.N:
 		return fmt.Errorf("effects: %s takes %d values, got %d", name, f.N, len(v))
@@ -62,6 +65,8 @@ type mirror struct {
 	seen uint32
 	// strip sequence of the last write
 	seq uint16
+	// written is true once Go has ever called SetState on this slot
+	written bool
 	// v0 at t0 easing toward target
 	v0, target float64
 	t0         time.Time
@@ -171,31 +176,52 @@ func (s *slots) fill(p Params, b []byte, now time.Time, live bool) (base int, un
 		}
 		a.first = s.next()
 		for _, f := range d.State {
+			if f.Mode == Age {
+				continue
+			}
 			for i := range f.N {
 				k := f.Slot + i
-				a.m[k] = mirror{seen: p.state.n[k], seq: a.first, v0: p.state.v[k], target: p.state.v[k], t0: now}
+				seq := a.first
+				written := p.state.n[k] > 0
+				if written {
+					seq = s.next()
+				}
+				a.m[k] = mirror{seen: p.state.n[k], seq: seq, written: written, v0: p.state.v[k], target: p.state.v[k], t0: now}
 			}
 		}
 		s.owners[key] = a
 	}
 	set := false
 	for _, f := range d.State {
+		if f.Mode == Age {
+			continue
+		}
 		for i := range f.N {
 			k := f.Slot + i
 			m := &a.m[k]
 			if n := p.state.n[k]; n != m.seen {
 				m.v0, m.t0 = m.at(f, now), now
-				m.seen, m.seq, m.target = n, s.next(), p.state.v[k]
+				m.seen, m.seq, m.written, m.target = n, s.next(), true, p.state.v[k]
 				set = true
 			}
 			v := m.target
-			if !live || a.base < 0 {
+			useSlots := live && a.base >= 0
+			if !useSlots {
 				v = m.at(f, now)
 			}
 			o := b[8*k:]
 			binary.BigEndian.PutUint32(o, math.Float32bits(float32(v)))
-			shader.PutU16(o[4:], m.seq)
-			shader.PutU16(o[6:], a.first)
+			if useSlots {
+				shader.PutU16(o[4:], m.seq)
+				shader.PutU16(o[6:], a.first)
+			} else {
+				var ageMs uint16 = 0xffff
+				if m.written {
+					ageMs = uint16(min(max(now.Sub(m.t0).Milliseconds(), 0), 0xffff))
+				}
+				shader.PutU16(o[4:], ageMs)
+				shader.PutU16(o[6:], 0)
+			}
 			if t := m.settled(f); t.After(until) {
 				until = t
 			}

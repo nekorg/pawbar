@@ -32,7 +32,7 @@ const (
 	Env = "PAWBAR_SHADERS"
 
 	// bump when moduleSource changes what it generates, it voids cached checks
-	genVersion = 4
+	genVersion = 5
 
 	manifestFile = "effects.json"
 	manifestVer  = 3

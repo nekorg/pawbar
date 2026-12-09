@@ -119,7 +119,11 @@ func TestStateDeclRejects(t *testing.T) {
 	cases := map[string]string{
 		"update needs [Settle":  "struct State { float x; };\n" + upd + draw,
 		"Settle is for effects": "[Settle(100)] struct State { float x; };\n" + draw,
-		"not both":              "struct State { [Set] [Target(10)] float x; };\n" + draw,
+		"only have one":         "struct State { [Set] [Target(10)] float x; };\n" + draw,
+		"unknown field":         "struct State { [Set] float x; [Age(\"nope\")] float a; };\n" + draw,
+		"must be Set or Target": "struct State { float x; [Age(\"x\")] float a; };\n" + draw,
+		"scalar float":          "struct State { [Set] float x; [Age(\"x\")] float2 a; };\n" + draw,
+		"do not apply to Age":   "struct State { [Set] float x; [Age(\"x\")] [Default(1)] float a; };\n" + draw,
 		"float or float2":       "struct State { int x; };\n" + draw,
 		"Range takes":           "struct State { [Range(1, 0)] float x; };\n" + draw,
 		"outside Range":         "struct State { [Default(3)] float x; };\n" + draw,
@@ -241,5 +245,55 @@ func TestEncodeState(t *testing.T) {
 	}
 	if o0, o1 := binary.BigEndian.Uint16(d[8:]), binary.BigEndian.Uint16(d[20:]); o1-o0 != uint16(4+len(st)) {
 		t.Fatalf("blocks at %d and %d, want state after params", o0, o1)
+	}
+}
+
+func TestStateAge(t *testing.T) {
+	needTools(t)
+	src := `#language slang 2026
+import pawbar_v1;
+struct Params { float a; };
+struct State {
+    [Target(80)] float level;
+    [Age("level")] float age;
+};
+float4 draw(float4 color, Ctx c, Params p, State s) {
+    return color + float4(s.level, s.age * 0.01, 0.0, 0.0);
+}
+`
+	o := Options{Dir: filepath.Join(t.TempDir(), "fx"), Cache: filepath.Join(t.TempDir(), "cache"), Persist: true}
+	res, err := Install(o, []Effect{{Name: "aged", File: "aged.slang", Source: []byte(src)}})
+	if err != nil || len(res.Problems) != 0 {
+		t.Fatalf("install: %v %v", err, res.Problems)
+	}
+	d := res.Set.effects[res.Set.ids["aged"]-1].Decl
+	if d.Slots() != 1 || len(d.State) != 2 || d.State[1].Mode != Age || d.State[1].AgeOf != "level" || d.State[1].Slot != 0 {
+		t.Fatalf("decl: slots=%d state=%+v", d.Slots(), d.State)
+	}
+	p, _ := res.Set.New("aged")
+	if err := p.SetState("age", 1); err == nil {
+		t.Error("SetState on Age field should fail")
+	}
+	// without persist, Go packs saturating age in ms into bytes 4..5
+	var s slots
+	s.reset(0)
+	b := make([]byte, stateBytes)
+	now := time.Unix(100, 0)
+	s.fill(p.Snapshot(), b, now, false)
+	if got := binary.BigEndian.Uint16(b[4:]); got != 0xffff {
+		t.Fatalf("unwritten age = %d, want 65535", got)
+	}
+	_ = p.SetState("level", 1)
+	s.fill(p.Snapshot(), b, now.Add(10*time.Millisecond), false)
+	if got := binary.BigEndian.Uint16(b[4:]); got != 0 {
+		t.Fatalf("just-written age = %d, want 0", got)
+	}
+	s.fill(p.Snapshot(), b, now.Add(260*time.Millisecond), false)
+	if got := binary.BigEndian.Uint16(b[4:]); got != 250 {
+		t.Fatalf("age after 250ms = %d, want 250", got)
+	}
+	s.fill(p.Snapshot(), b, now.Add(100*time.Second), false)
+	if got := binary.BigEndian.Uint16(b[4:]); got != 0xffff {
+		t.Fatalf("saturated age = %d, want 65535", got)
 	}
 }

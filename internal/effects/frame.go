@@ -195,6 +195,14 @@ func (p Params) resolve() {
 // Decl is what the effect declares, nil for zero Params.
 func (p Params) Decl() *Decl { return p.decl }
 
+// Name is the effect's name, empty for zero Params.
+func (p Params) Name() string {
+	if p.decl == nil || p.set == nil || p.id == 0 || int(p.id) > len(p.set.effects) {
+		return ""
+	}
+	return p.set.effects[p.id-1].Name
+}
+
 // Snapshot is a copy that later changes to p do not reach, with theme
 // colours looked up again.
 func (p Params) Snapshot() Params {
@@ -266,6 +274,42 @@ func (p Params) SetColor(name string, r, g, b, a float64) error {
 	delete(p.names, q.Offset)
 	p.putColor(q, r, g, b, a)
 	return nil
+}
+
+// SetTheme binds a float3 or float4 parameter to a theme colour name ("@name"
+// or "name") and resolves it immediately.
+func (p Params) SetTheme(param, name string) error {
+	if p.decl == nil {
+		return fmt.Errorf("effects: no effect to set %s on", param)
+	}
+	q, ok := p.decl.Param(param)
+	if !ok || q.Kind != Float || q.N < 3 {
+		return fmt.Errorf("effects: %s is not a colour", param)
+	}
+	if len(name) > 0 && name[0] == '@' {
+		name = name[1:]
+	}
+	p.names[q.Offset] = name
+	p.resolve()
+	return nil
+}
+
+// SetColorHex sets a float3 or float4 parameter from "#rrggbb" or "#rrggbbaa".
+func (p Params) SetColorHex(param, hex string) error {
+	if len(hex) != 7 && len(hex) != 9 || hex[0] != '#' {
+		return fmt.Errorf("effects: invalid colour %q", hex)
+	}
+	var c [4]float64
+	c[3] = 1
+	n := (len(hex) - 1) / 2
+	for i := range n {
+		v, err := strconv.ParseUint(hex[1+2*i:3+2*i], 16, 8)
+		if err != nil {
+			return fmt.Errorf("effects: invalid colour %q", hex)
+		}
+		c[i] = float64(v) / 255
+	}
+	return p.SetColor(param, c[0], c[1], c[2], c[3])
 }
 
 func (p Params) putColor(q Param, r, g, b, a float64) {
@@ -353,7 +397,7 @@ const (
 	targetPageTexels = 256
 	targetBulkBytes  = 24576
 	// the store's 8 bit height field
-	maxStoreHeight = 255
+	maxStoreHeight = 0xffff
 	// history fades to nothing in about this many half lives
 	historyHalves = 8
 )
@@ -634,6 +678,9 @@ func (p *Painter) Draw(entries []Entry) bool {
 			for _, n := range e.Params.state.n {
 				pixelsSig = pixelsSig*31 + uint64(n)
 			}
+			pixelsSettle = max(pixelsSettle, d.Settle)
+		} else if d.Update && d.Settle > 0 && live {
+			pixelsSig = pixelsSig*31 + uint64(e.Params.id)<<8 + uint64(e.State)
 			pixelsSettle = max(pixelsSettle, d.Settle)
 		}
 		if e.Params.owner == nil || len(d.State) == 0 {

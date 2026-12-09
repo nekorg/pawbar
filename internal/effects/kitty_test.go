@@ -357,8 +357,25 @@ func startPanel(t *testing.T, list []Effect, persist bool) *kharness {
 	}
 	h.start(kitty, append(args, self, "-test.run=^$")...)
 	h.env = env
-	// kitty compiles the pipeline on start
-	time.Sleep(4 * time.Second)
+	// wait until kitty finishes compiling shaders and paints its first frame
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		img := h.shot("boot")
+		lit := false
+		for x := 0; x < 400 && !lit; x += 5 {
+			if luma(img, x, 20) > 20 {
+				lit = true
+			}
+		}
+		if lit {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("kitty panel did not paint in time\n%s", h.childLog())
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	time.Sleep(250 * time.Millisecond)
 	return h
 }
 

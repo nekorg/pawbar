@@ -186,14 +186,30 @@ func moduleSource(e Effect, d Decl) string {
 	// the state as Go has it, for when there are no slots
 	b.WriteString("\nState\npawbar_state_go(Ctx c, uint off) {\n    State s;\n")
 	for _, f := range d.State {
+		if f.Mode == Age {
+			fmt.Fprintf(&b, "    s.%s = float(pv1_u16(c, off + %du)) / 1000.0;\n", f.Name, sb+stateBytes*f.Slot+4)
+			continue
+		}
 		for i := range f.N {
 			fmt.Fprintf(&b, "    %s = pv1_float(c, off + %du);\n", comp(f, "s", i), sb+stateBytes*(f.Slot+i))
 		}
 	}
 	b.WriteString("    return s;\n}\n")
 	// the state as the update pass left it, slot by slot
-	b.WriteString("\nState\npawbar_state(Ctx c, uint off) {\n    State s = pawbar_state_go(c, off);\n    if (!pv1_has_slots(c) || !c.st.valid)\n        return s;\n    float3 o;\n")
+	b.WriteString("\nState\npawbar_state(Ctx c, uint off) {\n    State s = pawbar_state_go(c, off);\n    if (!pv1_has_slots(c))\n        return s;\n    if (!c.st.valid) {\n")
 	for _, f := range d.State {
+		if f.Mode == Age {
+			fmt.Fprintf(&b, "        s.%s = 65.535;\n", f.Name)
+		}
+	}
+	b.WriteString("        return s;\n    }\n    float3 o;\n")
+	for _, f := range d.State {
+		if f.Mode == Age {
+			at := sb + stateBytes*f.Slot
+			fmt.Fprintf(&b, "    o = pv1_slot(c, %du);\n    s.%s = pv1_stale(pv1_u16(c, off + %du), pv1_u16(c, off + %du), pv1_seq(o)) ? 65.535 : pv1_age(o);\n",
+				f.Slot, f.Name, at+4, at+6)
+			continue
+		}
 		for i := range f.N {
 			k := f.Slot + i
 			at := sb + stateBytes*k
@@ -205,23 +221,31 @@ func moduleSource(e Effect, d Decl) string {
 	// the update pass for slot j: take Go's writes, ease the targets, run
 	// update, and keep component j
 	n := d.Slots()
-	fmt.Fprintf(&b, "\npublic float4\npawbar_update(Ctx c, uint off, uint j) {\n    float now = pv1_now_ms(c);\n    State s;\n    uint seq[%d];\n    float at[%d];\n    float3 o;\n    uint held;\n    float v;\n", n, n)
+	fmt.Fprintf(&b, "\npublic float4\npawbar_update(Ctx c, uint off, uint j) {\n    State s;\n    uint seq[%d];\n    float age[%d];\n    float3 o;\n    uint held, want, alloc;\n    float v;\n", n, n)
 	for _, f := range d.State {
+		if f.Mode == Age {
+			continue
+		}
 		for i := range f.N {
 			k := f.Slot + i
 			off := sb + stateBytes*k
-			fmt.Fprintf(&b, "    o = pv1_slot(c, %[1]du);\n    held = pv1_seq(o);\n    v = %[2]s + o.x * %[3]s;\n    at[%[1]d] = o.z * 65535.0;\n", k, num(f.Lo), num(f.Hi-f.Lo))
-			fmt.Fprintf(&b, "    if (pv1_u16(c, off + %[1]du) != held) {\n", off+4)
+			fmt.Fprintf(&b, "    o = pv1_slot(c, %[1]du);\n    held = pv1_seq(o);\n    v = %[2]s + o.x * %[3]s;\n    age[%[1]d] = min(65535.0, o.z * 65535.0 + max(0.0, c.dt) * 1000.0);\n    want = pv1_u16(c, off + %[4]du);\n    alloc = pv1_u16(c, off + %[5]du);\n    if (want != held) {\n",
+				k, num(f.Lo), num(f.Hi-f.Lo), off+4, off+6)
 			if f.Mode == SetOnce {
-				fmt.Fprintf(&b, "        v = pv1_float(c, off + %du);\n", off)
+				fmt.Fprintf(&b, "        bool stale = pv1_stale(want, alloc, held);\n        v = pv1_float(c, off + %du);\n        age[%d] = (stale && want == alloc) ? 65535.0 : 0.0;\n", off, k)
 			} else {
-				fmt.Fprintf(&b, "        if (pv1_stale(pv1_u16(c, off + %du), pv1_u16(c, off + %du), held))\n            v = pv1_float(c, off + %du);\n", off+4, off+6, off)
+				fmt.Fprintf(&b, "        bool stale = pv1_stale(want, alloc, held);\n        if (stale)\n            v = pv1_float(c, off + %du);\n        age[%d] = (stale && want == alloc) ? 65535.0 : 0.0;\n", off, k)
 			}
-			fmt.Fprintf(&b, "        held = pv1_u16(c, off + %du);\n        at[%d] = now;\n    }\n", off+4, k)
+			fmt.Fprintf(&b, "        held = want;\n    }\n")
 			if f.Mode == Target {
 				fmt.Fprintf(&b, "    v = pv1_ease(v, pv1_float(c, off + %du), c.dt, %s, %s, %s);\n", off, num(float64(f.Half)), num(f.Lo), num(f.Hi))
 			}
 			fmt.Fprintf(&b, "    %s = v;\n    seq[%d] = held;\n", comp(f, "s", i), k)
+		}
+	}
+	for _, f := range d.State {
+		if f.Mode == Age {
+			fmt.Fprintf(&b, "    s.%s = age[%d] / 1000.0;\n", f.Name, f.Slot)
 		}
 	}
 	if d.Update {
@@ -229,9 +253,12 @@ func moduleSource(e Effect, d Decl) string {
 	}
 	b.WriteString("    switch (j) {\n")
 	for _, f := range d.State {
+		if f.Mode == Age {
+			continue
+		}
 		for i := range f.N {
 			k := f.Slot + i
-			fmt.Fprintf(&b, "    case %du:\n        return pv1_slot_texel(%s, %s, %s, seq[%d], at[%d]);\n", k, comp(f, "s", i), num(f.Lo), num(f.Hi), k, k)
+			fmt.Fprintf(&b, "    case %du:\n        return pv1_slot_texel(%s, %s, %s, seq[%d], age[%d]);\n", k, comp(f, "s", i), num(f.Lo), num(f.Hi), k, k)
 		}
 	}
 	b.WriteString("    default:\n        return float4(0.0, 0.0, 0.0, 1.0);\n    }\n}\n")

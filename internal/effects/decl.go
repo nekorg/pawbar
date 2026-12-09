@@ -52,21 +52,25 @@ const (
 	SetOnce Mode = "set"
 	// Target fields ease toward what Go sets
 	Target Mode = "target"
+	// Age fields read saturating seconds since Go last wrote AgeOf
+	Age Mode = "age"
 )
 
 // StateField is one field of an effect's State struct.
 type StateField struct {
 	Name string `json:"name"`
-	// components, 1 to 4, a slot each
+	// components, 1 to 4, a slot each (Age fields take no slots)
 	N    int  `json:"n"`
 	Mode Mode `json:"mode,omitempty"`
+	// AgeOf names the Set or Target field an Age field tracks
+	AgeOf string `json:"age_of,omitempty"`
 	// Half is a Target's half life in ms
 	Half    int     `json:"half,omitempty"`
 	Default float64 `json:"default,omitempty"`
 	// Lo and Hi are the range the 16 bits cover
 	Lo float64 `json:"lo"`
 	Hi float64 `json:"hi"`
-	// Slot of the first component, from the effect's first
+	// Slot of the first component, from the effect's first (or target's for Age)
 	Slot int `json:"slot"`
 }
 
@@ -99,6 +103,9 @@ type Decl struct {
 func (d *Decl) Slots() int {
 	n := 0
 	for _, f := range d.State {
+		if f.Mode == Age {
+			continue
+		}
 		n += f.N
 	}
 	return n
@@ -306,12 +313,28 @@ func parseState(d *Decl, st *reflVar) error {
 		if err != nil {
 			return fmt.Errorf("State.%s: %v", f.Name, err)
 		}
-		sf.Slot = slot
-		slot += sf.N
+		if sf.Mode != Age {
+			sf.Slot = slot
+			slot += sf.N
+		}
 		d.State = append(d.State, sf)
 	}
 	if len(d.State) == 0 {
 		return errors.New("State has no fields")
+	}
+	for i := range d.State {
+		f := &d.State[i]
+		if f.Mode != Age {
+			continue
+		}
+		target, ok := d.Field(f.AgeOf)
+		if !ok {
+			return fmt.Errorf("State.%s: Age references unknown field %q", f.Name, f.AgeOf)
+		}
+		if target.Mode != SetOnce && target.Mode != Target {
+			return fmt.Errorf("State.%s: Age target %q must be Set or Target", f.Name, f.AgeOf)
+		}
+		f.Slot = target.Slot
 	}
 	if slot > maxSlots {
 		return fmt.Errorf("State takes %d slots, at most %d", slot, maxSlots)
@@ -328,26 +351,40 @@ func parseStateField(f reflVar) (StateField, error) {
 	if t.Kind != "scalar" && t.Kind != "vector" || t.ScalarType != "float32" {
 		return sf, errors.New("state is float or float2 to float4")
 	}
-	given := false
+	given, ranged := false, false
 	for _, a := range f.UserAttribs {
 		switch a.Name {
 		case "Set":
 			if sf.Mode != Own {
-				return sf, errors.New("a field is Set or Target, not both")
+				return sf, errors.New("a field can only have one of Set, Target, Age")
 			}
 			sf.Mode = SetOnce
 		case "Target":
 			if sf.Mode != Own {
-				return sf, errors.New("a field is Set or Target, not both")
+				return sf, errors.New("a field can only have one of Set, Target, Age")
 			}
 			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &sf.Half) != nil || sf.Half < 1 || sf.Half > maxTrigger {
 				return sf, fmt.Errorf("Target takes a half life in ms from 1 to %d", maxTrigger)
 			}
 			sf.Mode = Target
+		case "Age":
+			if sf.Mode != Own {
+				return sf, errors.New("a field can only have one of Set, Target, Age")
+			}
+			if sf.N != 1 {
+				return sf, errors.New("Age field must be scalar float")
+			}
+			var target string
+			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &target) != nil || target == "" {
+				return sf, errors.New("Age takes a State field name")
+			}
+			sf.Mode = Age
+			sf.AgeOf = target
 		case "Range":
 			if len(a.Args) != 2 || json.Unmarshal(a.Args[0], &sf.Lo) != nil || json.Unmarshal(a.Args[1], &sf.Hi) != nil || sf.Lo >= sf.Hi {
 				return sf, errors.New("Range takes a low and a higher high")
 			}
+			ranged = true
 		case "Default":
 			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &sf.Default) != nil {
 				return sf, errors.New("Default takes one number")
@@ -356,6 +393,13 @@ func parseStateField(f reflVar) (StateField, error) {
 		case "Color", "Max":
 			return sf, fmt.Errorf("%s does not apply to state", a.Name)
 		}
+	}
+	if sf.Mode == Age {
+		if given || ranged {
+			return sf, errors.New("Default and Range do not apply to Age")
+		}
+		sf.Hi = 0
+		return sf, nil
 	}
 	if !given {
 		sf.Default = sf.Lo

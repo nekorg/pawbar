@@ -73,6 +73,9 @@ public struct SetAttribute {};
 // a State field easing toward what Go sets, the gap halving every ms
 [__AttributeUsage(_AttributeTargets.Var)]
 public struct TargetAttribute { int ms; };
+// read-only seconds since Go last wrote another State field, saturating at 65.535
+[__AttributeUsage(_AttributeTargets.Var)]
+public struct AgeAttribute { string field; };
 // how long an effect with update moves after Go sets its state
 [__AttributeUsage(_AttributeTargets.Struct)]
 public struct SettleAttribute { int ms; };
@@ -290,7 +293,8 @@ pv1_stub(KittyTextures t, KittyCustomShaderData d) {
 
 // state, for the generated code. a slot texel holds a value, unorm within its
 // range, the sequence number of the last write from Go it took, and the
-// time of that write in ms, mod 65536. sequence 0 is a texel nobody wrote
+// saturating age since that write in ms (0 to 65535). sequence 0 is a texel
+// nobody wrote
 
 public uint pv1_u16(Ctx c, uint off) { return data_u16(c.s, c.t, c.d, off); }
 
@@ -304,9 +308,8 @@ pv1_slot(Ctx c, uint i) {
 
 public uint pv1_seq(float3 slot) { return uint(round(slot.y * 65535.0)); }
 
-public float pv1_now_ms(Ctx c) {
-    return float(((c.d.timestamp_seconds % 65536u) * 1000u + uint(c.d.timestamp_fraction * 1000.0)) % 65536u);
-}
+// saturating seconds since Go last wrote this slot, 0 to 65.535
+public float pv1_age(float3 slot) { return slot.z * 65.535; }
 
 // the slot holds what an earlier owner left, or nothing: Go's writes since
 // alloc, the sequence the slot was given out at, are this owner's
@@ -330,6 +333,6 @@ pv1_ease(float v, float target, float dt, float half_ms, float lo, float hi) {
 
 // a value as a slot texel, see pv1_slot
 public float4
-pv1_slot_texel(float v, float lo, float hi, uint seq, float ms) {
-    return float4(saturate((v - lo) / (hi - lo)), float(seq) / 65535.0, ms / 65535.0, 1.0);
+pv1_slot_texel(float v, float lo, float hi, uint seq, float age_ms) {
+    return float4(saturate((v - lo) / (hi - lo)), float(seq) / 65535.0, saturate(age_ms / 65535.0), 1.0);
 }
