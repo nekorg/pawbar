@@ -43,8 +43,39 @@ func (r *Run) Image(cells int, dropStart, dropEnd bool, fg color.NRGBA) (*image.
 	if r == nil || cells < 1 {
 		return nil, ""
 	}
+	if r.icon {
+		if cells != r.cells {
+			return nil, ""
+		}
+		return r.iconImage(fg)
+	}
 	lo, hi := r.fit(cells, dropStart, dropEnd)
 	return r.image(lo, hi, cells, dropStart, dropEnd, fg)
+}
+
+func (r *Run) iconImage(fg color.NRGBA) (*image.NRGBA, string) {
+	s := r.s
+	key := "icon\x00" + r.text + ":" + strconv.Itoa(r.cells)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.images[key]
+	if !ok {
+		c = &cached{
+			mask: s.iconMask(r.iconFace, r.iconGID, r.cells),
+			imgs: map[color.NRGBA]*image.NRGBA{},
+		}
+		sweep(s.images, cacheCap, func(v *cached) *bool { return &v.used })
+		s.images[key] = c
+	}
+	c.used = true
+	img, ok := c.imgs[fg]
+	if !ok {
+		img = colourise(c.mask, fg)
+		c.imgs[fg] = img
+	}
+	return img, key + "\x00" + strconv.Itoa(int(fg.R)) + "," + strconv.Itoa(int(fg.G)) +
+		"," + strconv.Itoa(int(fg.B)) + "," + strconv.Itoa(int(fg.A))
 }
 
 // Ellipsis is the run reduced to nothing but its ellipsis, for when a trim

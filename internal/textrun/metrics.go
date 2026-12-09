@@ -28,6 +28,8 @@ type metrics struct {
 	// and punctuation inside a complex run come from it so the phrase does
 	// not change typeface halfway.
 	mediumPath string
+	// symbolsPath is kitty's bundled nerd font symbol face, if present.
+	symbolsPath string
 	// symbolMap is the user's kitty symbol_map, which is how they name a
 	// face for a script. Ours to honour, since we are picking the face.
 	symbolMap []symbolRange
@@ -51,7 +53,7 @@ type symbolRange struct {
 const probeSrc = `
 import json, os
 from kitty.config import load_config
-from kitty.constants import config_dir
+from kitty.constants import config_dir, fonts_dir
 import kitty.fonts.render as R
 
 conf = %s
@@ -88,8 +90,12 @@ sm = []
 for k in opts.symbol_map:
     sm.append([k[0], k[1], opts.symbol_map[k]])
 
+sym = os.path.join(fonts_dir, 'SymbolsNerdFontMono-Regular.ttf')
+if not os.path.exists(sym):
+    sym = ''
+
 print('PAWBAR' + json.dumps({'family': fam, 'size': sz, 'dpi': dpi,
-      'cell': [cw, ch], 'baseline': bl, 'medium': med, 'symbol_map': sm}))
+      'cell': [cw, ch], 'baseline': bl, 'medium': med, 'symbols': sym, 'symbol_map': sm}))
 `
 
 type probeResult struct {
@@ -99,6 +105,7 @@ type probeResult struct {
 	Cell      [2]int          `json:"cell"`
 	Baseline  int             `json:"baseline"`
 	Medium    string          `json:"medium"`
+	Symbols   string          `json:"symbols"`
 	SymbolMap [][]interface{} `json:"symbol_map"`
 }
 
@@ -154,10 +161,11 @@ func probe(o Options, targetH int) (*metrics, error) {
 	}
 
 	m := &metrics{
-		em:         r.Size * r.DPI / 72.0,
-		baseline:   r.Baseline,
-		family:     r.Family,
-		mediumPath: facePath(r.Medium),
+		em:          r.Size * r.DPI / 72.0,
+		baseline:    r.Baseline,
+		family:      r.Family,
+		mediumPath:  facePath(r.Medium),
+		symbolsPath: r.Symbols,
 	}
 	for _, e := range r.SymbolMap {
 		if len(e) != 3 {

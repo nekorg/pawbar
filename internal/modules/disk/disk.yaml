@@ -1,4 +1,4 @@
-format: "{icon} {used_pct}%"
+format: "{icon}{used_pct}%"
 tick: 10s
 path: /
 icon: disk

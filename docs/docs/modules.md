@@ -28,7 +28,7 @@ external monitors.
 Shipped defaults:
 
 ```yaml
-format: "{icon} {light}%"
+format: "{icon}{light}%"
 icons: ["󰃞", "󰃟", "󰃝", "󰃠"]
 backend: auto
 monitor: self
@@ -155,7 +155,7 @@ Battery level via upower.
 Shipped defaults:
 
 ```yaml
-format: "{icon} {bat}%"
+format: "{icon}{bat}%"
 discharging_icons: ["󰂃", "󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
 charging_icons: ["󰢟", "󰢜", "󰂆", "󰂇", "󰂈", "󰢝", "󰂉", "󰢞", "󰂊", "󰂋", "󰂅"]
 charged_icon: "󱟢"
@@ -313,7 +313,7 @@ Filesystem usage for one mountpoint.
 Shipped defaults:
 
 ```yaml
-format: "{icon} {used_pct}%"
+format: "{icon}{used_pct}%"
 tick: 10s
 path: /
 icon: disk
@@ -410,8 +410,8 @@ Shipped defaults:
 ```yaml
 format: "󰫔"
 states:
-  playing: { format: " {title~} • {artists~}" }
-  paused: { format: " {title~} • {artists~}" }
+  playing: { format: "{title~} • {artists~}" }
+  paused: { format: "{title~} • {artists~}" }
 cursor: pointer
 on:
   left: play-pause
@@ -478,7 +478,7 @@ Memory usage.
 Shipped defaults:
 
 ```yaml
-format: "{icon} {used_pct}%"
+format: "{icon}{used_pct}%"
 tick: 10s
 icon: compass
 unit: auto
@@ -576,9 +576,14 @@ Shipped defaults:
 
 ```yaml
 cursor: pointer
+gap: " "
 ```
 
-No options, placeholders or verbs. Left click activates an item, middle
+| Option | Default | Description |
+|---|---|---|
+| `gap` | `" "` | text placed between adjacent tray items |
+
+No placeholders or verbs. Left click activates an item, middle
 click secondary-activates, right click opens its menu, scrolling
 scrolls it.
 
@@ -594,12 +599,12 @@ the audio server restarts, and pawbar may be started before it is up.
 Shipped defaults:
 
 ```yaml
-format: "{icon} {vol}%"
+format: "{icon}{vol}%"
 icons: ["󰕿", "󰖀", "󰕾"]
 step: 5
 available_only: true
 states:
-  muted: { fg: darkgray, format: "󰖁 MUTED" }
+  muted: { fg: darkgray, format: "󰖁MUTED" }
   disconnected: { fg: darkgray, format: "󰖁" }
 on:
   left: toggle-mute
@@ -622,7 +627,7 @@ on:
 
 | State | Shipped styling | When |
 |---|---|---|
-| `muted` | `fg: darkgray`, format `󰖁 MUTED` | the default sink is muted |
+| `muted` | `fg: darkgray`, format `󰖁MUTED` | the default sink is muted |
 | `disconnected` | `fg: darkgray`, format `󰖁` | no connection to the audio server |
 
 | Verb | Effect |

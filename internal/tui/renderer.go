@@ -525,7 +525,8 @@ func (lay *Layout) paint(win vaxis.Window) {
 			continue
 		}
 		end := col + 1
-		for end < n && lay.state[end].txt != nil && lay.state[end].txt.run == c.txt.run {
+		for end < n && lay.state[end].txt != nil && lay.state[end].txt.run == c.txt.run &&
+			(lay.state[end].txt.idx < 0 || lay.state[end].txt.idx > lay.state[end-1].txt.idx) {
 			end++
 		}
 		lay.drawTextRun(win, col, lay.state[col:end])

@@ -1,7 +1,7 @@
 format: "󰫔"
 states:
-  playing: { format: " {title~} • {artists~}" }
-  paused: { format: " {title~} • {artists~}" }
+  playing: { format: "{title~} • {artists~}" }
+  paused: { format: "{title~} • {artists~}" }
 cursor: pointer
 on:
   left: play-pause

@@ -239,9 +239,9 @@ func TestIconsTakeTwoColumns(t *testing.T) {
 		s    string
 		want []int
 	}{
-		{"\U000f057e", []int{2}},              // md icon alone
-		{"\U000f057e 50%", []int{2, 1, 1, 1}}, // the space after it is the icon's
-		{"  5", []int{2, 1, 1}},              // only one space goes
+		{"\U000f057e", []int{2}},                 // md icon alone
+		{"\U000f057e 50%", []int{2, 1, 1, 1, 1}}, // spaces after icons stay literal
+		{"  5", []int{2, 1, 1, 1}},
 		{"50", []int{2, 1, 1}},
 		{" a", []int{1, 1, 1}}, // powerline is kitty's own, one cell
 		{"a b", []int{1, 1, 1}},

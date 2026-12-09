@@ -46,6 +46,40 @@ func (s *fontset) mask(line shaping.Line, cells int) *image.Alpha {
 	return m
 }
 
+// iconMask rasterizes one glyph centered by its exact ink bounds inside a
+// cells*cellW by cellH box.
+func (s *fontset) iconMask(face *font.Face, gid font.GID, cells int) *image.Alpha {
+	w, h := cells*s.cellW, s.cellH
+	m := image.NewAlpha(image.Rect(0, 0, w, h))
+	outline, ok := face.GlyphData(gid).(font.GlyphOutline)
+	if !ok || len(outline.Segments) == 0 {
+		return m
+	}
+	minX, minY := float32(1<<30), float32(1<<30)
+	maxX, maxY := float32(-(1 << 30)), float32(-(1 << 30))
+	for i := range outline.Segments {
+		for _, pt := range outline.Segments[i].ArgsSlice() {
+			minX, maxX = min(minX, pt.X), max(maxX, pt.X)
+			minY, maxY = min(minY, pt.Y), max(maxY, pt.Y)
+		}
+	}
+	scale := float32(s.met.em) / float32(face.Upem())
+	inkW := (maxX - minX) * scale
+	inkH := (maxY - minY) * scale
+	if maxW := float32(w - 2); maxW > 0 && inkW > maxW {
+		scale *= maxW / inkW
+		inkW, inkH = (maxX-minX)*scale, (maxY-minY)*scale
+	}
+	if maxH := float32(h - 2); maxH > 0 && inkH > maxH {
+		scale *= maxH / inkH
+	}
+	gx := float32(w)*0.5 - 0.5*(minX+maxX)*scale
+	gy := float32(h)*0.5 + 0.5*(minY+maxY)*scale
+	var z vector.Rasterizer
+	drawOutline(&z, m, outline, scale, gx, gy)
+	return m
+}
+
 // drawOutline fills one glyph into the mask. The rasterizer is sized to the
 // glyph's own box, so a run costs about as much as its ink and not as much as
 // its bounding row.

@@ -25,7 +25,10 @@ import (
 
 // termFamily is the name the panel's own face is registered under, so a query
 // can ask for it by name however kitty found it.
-const termFamily = "pawbar-term"
+const (
+	termFamily    = "pawbar-term"
+	symbolsFamily = "pawbar-symbols"
+)
 
 // scriptFamilies name a face per script so a phrase gets a typeface drawn for
 // it rather than whatever the system fallback lands on. The user's kitty
@@ -72,12 +75,18 @@ type fontset struct {
 	hb     shaping.HarfbuzzShaper
 	wrap   shaping.LineWrapper
 	runs   map[runKey]*Run
+	icons  map[iconKey]*Run
 	images map[string]*cached
 }
 
 type runKey struct {
 	text   string
 	aspect font.Aspect
+}
+
+type iconKey struct {
+	r     rune
+	cells int
 }
 
 // newShaper builds the font index and measures the cell. It runs off the
@@ -96,7 +105,7 @@ func newFontset(o Options, cw, ch int) *fontset {
 	}
 
 	s := &fontset{fm: fm, cellW: cw, cellH: ch, ellipse: "…",
-		runs: map[runKey]*Run{}, images: map[string]*cached{}}
+		runs: map[runKey]*Run{}, icons: map[iconKey]*Run{}, images: map[string]*cached{}}
 
 	if m, err := probe(o, ch); err == nil {
 		s.met = *m
@@ -113,6 +122,14 @@ func newFontset(o Options, cw, ch int) *fontset {
 		if f, err := os.Open(s.met.mediumPath); err == nil {
 			if err := fm.AddFont(f, s.met.mediumPath, termFamily); err != nil {
 				logging.Log.Debug().Msgf("textrun: %q unusable: %v", s.met.mediumPath, err)
+			}
+			f.Close()
+		}
+	}
+	if s.met.symbolsPath != "" {
+		if f, err := os.Open(s.met.symbolsPath); err == nil {
+			if err := fm.AddFont(f, s.met.symbolsPath, symbolsFamily); err != nil {
+				logging.Log.Debug().Msgf("textrun: %q unusable: %v", s.met.symbolsPath, err)
 			}
 			f.Close()
 		}
@@ -211,6 +228,82 @@ type Run struct {
 	ellipse fixed.Int26_6
 	cells   int
 	used    bool
+	// icon runs draw one centered glyph instead of a shaped phrase.
+	icon     bool
+	iconFace *font.Face
+	iconGID  font.GID
+}
+
+// Icon resolves a lone symbol glyph for ink-centered rasterization across
+// cells columns. Returns nil while the shaper is loading or when no outline
+// exists for r, so callers fall back to terminal text.
+func (sh *Shaper) Icon(r rune, cells int) *Run {
+	if sh == nil || cells < 1 {
+		return nil
+	}
+	s, ok := sh.ready()
+	if !ok {
+		return nil
+	}
+	key := iconKey{r: r, cells: cells}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if run, ok := s.icons[key]; ok {
+		if run != nil {
+			run.used = true
+		}
+		return run
+	}
+	run := s.resolveIcon(r, cells)
+	if run != nil {
+		run.used = true
+	}
+	sweep(s.icons, cacheCap, func(v *Run) *bool {
+		if v == nil {
+			f := false
+			return &f
+		}
+		return &v.used
+	})
+	s.icons[key] = run
+	return run
+}
+
+func (s *fontset) resolveIcon(r rune, cells int) *Run {
+	var fams []string
+	if fam := s.met.familyFor(r); fam != "" {
+		fams = append(fams, fam)
+	}
+	fams = append(fams, termFamily)
+	if s.met.family != "" {
+		fams = append(fams, s.met.family)
+	}
+	if s.met.symbolsPath != "" {
+		fams = append(fams, symbolsFamily)
+	}
+	fams = append(fams, "Symbols Nerd Font Mono", "Symbols Nerd Font", fontscan.Monospace)
+	face := s.faceFor(r, fams)
+	if face == nil {
+		return nil
+	}
+	gid, ok := face.NominalGlyph(r)
+	if !ok {
+		return nil
+	}
+	outline, ok := face.GlyphData(gid).(font.GlyphOutline)
+	if !ok || len(outline.Segments) == 0 {
+		return nil
+	}
+	return &Run{
+		s:        s,
+		text:     string(r),
+		runes:    []rune{r},
+		cells:    cells,
+		icon:     true,
+		iconFace: face,
+		iconGID:  gid,
+	}
 }
 
 // Shape measures text, which must be a complex part from [Split]. It returns

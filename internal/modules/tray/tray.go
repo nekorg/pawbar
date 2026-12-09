@@ -22,6 +22,10 @@ import (
 //go:embed tray.yaml
 var defaults []byte
 
+type Options struct {
+	Gap string `yaml:"gap"`
+}
+
 // Left click activates an item, middle click secondary-activates, right
 // click opens its menu, scrolling scrolls it.
 func init() {
@@ -29,6 +33,7 @@ func init() {
 		Name:     "tray",
 		Doc:      "status notifier item tray",
 		New:      func() module.Module { return &trayModule{} },
+		Options:  func() any { return &Options{} },
 		Defaults: defaults,
 	})
 }
@@ -37,6 +42,7 @@ type trayModule struct {
 	svc     *sni.Service
 	release func()
 	ctx     *module.Ctx
+	opts    *Options
 	items   []sni.Item
 	// icons caches decoded images by content key across renders, so Render
 	// neither re-decodes nor hands the runtime a fresh pointer for an
@@ -52,6 +58,7 @@ func (m *trayModule) Init(ctx *module.Ctx) error {
 	}
 	m.svc, m.release = svc, release
 	m.ctx = ctx
+	m.opts = ctx.Options().(*Options)
 	m.icons = make(map[string]image.Image)
 
 	m.items = svc.Items()
@@ -59,6 +66,10 @@ func (m *trayModule) Init(ctx *module.Ctx) error {
 		m.items = m.svc.Items()
 	})
 	return nil
+}
+
+func (m *trayModule) OnState(ctx *module.Ctx) {
+	m.opts = ctx.Options().(*Options)
 }
 
 func (m *trayModule) Stop(ctx *module.Ctx) {
@@ -108,8 +119,8 @@ func (m *trayModule) Render(w *module.Writer) {
 	fg := iconColor(m.ctx)
 	live := make(map[string]struct{}, len(m.items))
 	for i, it := range m.items {
-		if i != 0 {
-			w.Raw(" ")
+		if i != 0 && m.opts.Gap != "" {
+			w.Raw(m.opts.Gap)
 		}
 		region := module.Region(strconv.Itoa(i))
 		img, key := m.icon(it, fg)

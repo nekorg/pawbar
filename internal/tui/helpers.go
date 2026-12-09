@@ -219,6 +219,13 @@ func (lay *Layout) plainCells(s string, style vaxis.Style, hit Hit, hasMod, spac
 	chars := lay.characters(s)
 	out := make([]cell, 0, len(chars))
 	for _, ch := range chars {
+		if ch.Width == 2 && lay.shaper != nil && isIcon(ch.Grapheme) {
+			r, _ := utf8.DecodeRuneInString(ch.Grapheme)
+			if run := lay.shaper.Icon(r, 2); run != nil {
+				out = append(out, runCells(run, style, hit, hasMod, spacer)...)
+				continue
+			}
+		}
 		out = append(out, cell{
 			c:        vaxis.Cell{Character: ch, Style: style},
 			hit:      hit,
@@ -263,25 +270,15 @@ func (lay *Layout) SegmentsWidth(segs []module.Segment) int {
 // characters splits s into graphemes with the widths the bar draws them at.
 func (lay *Layout) characters(s string) []vaxis.Character {
 	chars := vaxis.Characters(s)
-	out := chars[:0]
-	icon := false
-	for _, ch := range chars {
-		// kitty draws a wide icon over the space after it. the icon claims
-		// both columns itself now, so that space would be one too many
-		if icon && (ch.Grapheme == " " || ch.Grapheme == "\u2002") {
-			icon = false
-			continue
-		}
-		icon = isIcon(ch.Grapheme)
+	for i := range chars {
 		switch {
-		case icon:
-			ch.Width = 2
+		case isIcon(chars[i].Grapheme):
+			chars[i].Width = 2
 		case lay.term != nil:
-			ch.Width = lay.term.CharacterWidth(ch.Grapheme)
+			chars[i].Width = lay.term.CharacterWidth(chars[i].Grapheme)
 		}
-		out = append(out, ch)
 	}
-	return out
+	return chars
 }
 
 // isIcon is a lone private use codepoint, which is where nerd font icons
