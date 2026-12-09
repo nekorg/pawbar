@@ -35,9 +35,22 @@ func module(name string) string {
 const (
 	library    = "pawbar_v1.slang"
 	dispatcher = "pawbar_fx.slang"
+	updater    = "pawbar_fx_update.slang"
 	paramsVar  = "pv1_params"
+	stateVar   = "pv1_state"
 	checkEntry = "pv1_check"
 )
+
+var (
+	stateRe  = regexp.MustCompile(`\bstruct\s+State\b`)
+	updateRe = regexp.MustCompile(`\bState\s+update\s*\(`)
+)
+
+// shape is what an effect file defines besides draw: a State struct, and an
+// update function for it
+func shape(src []byte) (state, update bool) {
+	return stateRe.Match(src), updateRe.Match(src)
+}
 
 // imports every generated file starts with, effects may name them too
 var baseImports = []string{"kitty_custom_shader_types", "strip", "pawbar_v1"}
@@ -82,8 +95,8 @@ func wrapped(b *strings.Builder, e Effect, body string) {
 	fmt.Fprintf(b, "\nnamespace %s {\n#line 1 %s\n%s\n#line default\n", module(e.Name), strconv.Quote(e.File), body)
 }
 
-// stubSource is the effect compiled alone, with Params as a uniform so the
-// reflection shows its fields.
+// stubSource is the effect compiled alone, with Params and State as
+// uniforms so the reflection shows their fields.
 func stubSource(e Effect) string {
 	imports, body := split(e.Source)
 	var b strings.Builder
@@ -95,25 +108,53 @@ func stubSource(e Effect) string {
 uniform KittyTextures pv1_t;
 uniform KittyCustomShaderData pv1_d;
 uniform %[1]s.Params %[2]s;
-
+`, m, paramsVar)
+	state, update := shape(e.Source)
+	call := fmt.Sprintf("%s.draw(float4(0.0), c, %s)", m, paramsVar)
+	if state {
+		fmt.Fprintf(&b, "uniform %s.State %s;\n", m, stateVar)
+		s := stateVar
+		if update {
+			s = fmt.Sprintf("%s.update(%s, c, %s)", m, stateVar, paramsVar)
+		}
+		call = fmt.Sprintf("%s.draw(float4(0.0), c, %s, %s)", m, paramsVar, s)
+	}
+	fmt.Fprintf(&b, `
 [shader("fragment")]
-float4 %[3]s(float4 pos: SV_Position) : SV_Target {
-    return %[1]s.draw(float4(0.0), pv1_stub(pv1_t, pv1_d), %[2]s);
+float4 %s(float4 pos: SV_Position) : SV_Target {
+    Ctx c = pv1_stub(pv1_t, pv1_d);
+    return %s;
 }
-`, m, paramsVar, checkEntry)
+`, checkEntry, call)
 	return b.String()
 }
 
 var readers = map[Kind]string{Float: "pv1_float", Int: "pv1_int", Uint: "pv1_uint", Bool: "pv1_bool", Bulk: "pv1_bulk"}
 
+// state takes 8 strip bytes a slot after the parameter block: the value Go
+// has for it as a float, the sequence of Go's last write to it and the
+// sequence its slot was given out at
+const stateBytes = 8
+
+// comp is component i of a field, as an expression on v
+func comp(f StateField, v string, i int) string {
+	if f.N == 1 {
+		return v + "." + f.Name
+	}
+	return fmt.Sprintf("%s.%s[%d]", v, f.Name, i)
+}
+
+func num(v float64) string { return strconv.FormatFloat(v, 'g', -1, 32) }
+
 // moduleSource is the effect as a module of the pipeline. pawbar_draw sits
 // inside the namespace, so the effect's own names never need to be public.
+// Effects with state get pawbar_update too, for the update pass.
 func moduleSource(e Effect, d Decl) string {
 	imports, body := split(e.Source)
 	var b strings.Builder
 	header(&b, module(e.Name), imports)
 	wrapped(&b, e, body)
-	b.WriteString("\npublic float4\npawbar_draw(float4 color, Ctx c, uint off) {\n    Params p;\n")
+	b.WriteString("\nParams\npawbar_params(Ctx c, uint off) {\n    Params p;\n")
 	for _, p := range d.Params {
 		r := readers[p.Kind]
 		if p.N == 1 {
@@ -126,9 +167,124 @@ func moduleSource(e Effect, d Decl) string {
 		}
 		fmt.Fprintf(&b, "    p.%s = %s%d(%s);\n", p.Name, p.Kind, p.N, strings.Join(parts, ", "))
 	}
-	b.WriteString("    return draw(color, c, p);\n}\n}\n")
+	b.WriteString("    return p;\n}\n")
+	if len(d.State) == 0 {
+		b.WriteString("\npublic float4\npawbar_draw(float4 color, Ctx c, uint off) {\n    return draw(color, c, pawbar_params(c, off));\n}\n}\n")
+		return b.String()
+	}
+	sb := d.Size()
+	// the state as Go has it, for when there are no slots
+	b.WriteString("\nState\npawbar_state_go(Ctx c, uint off) {\n    State s;\n")
+	for _, f := range d.State {
+		for i := range f.N {
+			fmt.Fprintf(&b, "    %s = pv1_float(c, off + %du);\n", comp(f, "s", i), sb+stateBytes*(f.Slot+i))
+		}
+	}
+	b.WriteString("    return s;\n}\n")
+	// the state as the update pass left it, slot by slot
+	b.WriteString("\nState\npawbar_state(Ctx c, uint off) {\n    State s = pawbar_state_go(c, off);\n    if (!pv1_has_slots(c) || !c.st.valid)\n        return s;\n    float3 o;\n")
+	for _, f := range d.State {
+		for i := range f.N {
+			k := f.Slot + i
+			at := sb + stateBytes*k
+			fmt.Fprintf(&b, "    o = pv1_slot(c, %du);\n    if (!pv1_stale(pv1_u16(c, off + %du), pv1_u16(c, off + %du), pv1_seq(o)))\n        %s = %s + o.x * %s;\n",
+				k, at+4, at+6, comp(f, "s", i), num(f.Lo), num(f.Hi-f.Lo))
+		}
+	}
+	b.WriteString("    return s;\n}\n")
+	// the update pass for slot j: take Go's writes, ease the targets, run
+	// update, and keep component j
+	n := d.Slots()
+	fmt.Fprintf(&b, "\npublic float4\npawbar_update(Ctx c, uint off, uint j) {\n    float now = pv1_now_ms(c);\n    State s;\n    uint seq[%d];\n    float at[%d];\n    float3 o;\n    uint held;\n    float v;\n", n, n)
+	for _, f := range d.State {
+		for i := range f.N {
+			k := f.Slot + i
+			off := sb + stateBytes*k
+			fmt.Fprintf(&b, "    o = pv1_slot(c, %[1]du);\n    held = pv1_seq(o);\n    v = %[2]s + o.x * %[3]s;\n    at[%[1]d] = o.z * 65535.0;\n", k, num(f.Lo), num(f.Hi-f.Lo))
+			fmt.Fprintf(&b, "    if (pv1_u16(c, off + %[1]du) != held) {\n", off+4)
+			if f.Mode == SetOnce {
+				fmt.Fprintf(&b, "        v = pv1_float(c, off + %du);\n", off)
+			} else {
+				fmt.Fprintf(&b, "        if (pv1_stale(pv1_u16(c, off + %du), pv1_u16(c, off + %du), held))\n            v = pv1_float(c, off + %du);\n", off+4, off+6, off)
+			}
+			fmt.Fprintf(&b, "        held = pv1_u16(c, off + %du);\n        at[%d] = now;\n    }\n", off+4, k)
+			if f.Mode == Target {
+				fmt.Fprintf(&b, "    v = pv1_ease(v, pv1_float(c, off + %du), c.dt, %s, %s, %s);\n", off, num(float64(f.Half)), num(f.Lo), num(f.Hi))
+			}
+			fmt.Fprintf(&b, "    %s = v;\n    seq[%d] = held;\n", comp(f, "s", i), k)
+		}
+	}
+	if d.Update {
+		b.WriteString("    s = update(s, c, pawbar_params(c, off));\n")
+	}
+	b.WriteString("    switch (j) {\n")
+	for _, f := range d.State {
+		for i := range f.N {
+			k := f.Slot + i
+			fmt.Fprintf(&b, "    case %du:\n        return pv1_slot_texel(%s, %s, %s, seq[%d], at[%d]);\n", k, comp(f, "s", i), num(f.Lo), num(f.Hi), k, k)
+		}
+	}
+	b.WriteString("    default:\n        return float4(0.0, 0.0, 0.0, 1.0);\n    }\n}\n")
+	b.WriteString("\npublic float4\npawbar_draw(float4 color, Ctx c, uint off) {\n    return draw(color, c, pawbar_params(c, off), pawbar_state(c, off));\n}\n}\n")
 	return b.String()
 }
+
+// updateSource is the shader of the update pass. It writes texture a, which
+// katnip's copy group puts into persist: the history image, the slots of
+// every module with state, and the store's own texels. history is the half
+// life of the image in ms, 0 to leave it alone.
+func updateSource(effects []loaded, history int) string {
+	var b strings.Builder
+	var mods []string
+	for _, l := range effects {
+		if len(l.Decl.State) > 0 {
+			mods = append(mods, module(l.Name))
+		}
+	}
+	header(&b, "", append(mods, "store"))
+	b.WriteString(`
+public float4
+fragment_main(float4 color, KittyTextures t, KittyCustomShaderData d) {
+    Pv1Frame f = pv1_open(t, d);
+    StoreTexel x = store_texel(f.st, t, d);
+`)
+	if history > 0 {
+		fmt.Fprintf(&b, "    if (x.kind == STORE_IMAGE)\n        return store_history(f.st, x, t, d, exp2(-d.time_since_last_render * 1000.0 / %s));\n", num(float64(history)))
+	}
+	if len(mods) > 0 {
+		b.WriteString(`    if (x.kind == STORE_SLOT) {
+        for (uint i = 0u; i < f.count; i++) {
+            Pv1Entry e = pv1_entry(f, i);
+            if (e.c.slots == NO_SLOTS || x.index < e.c.slots)
+                continue;
+            uint j = x.index - e.c.slots;
+            switch (e.effect) {
+`)
+		for i, l := range effects {
+			if len(l.Decl.State) > 0 {
+				fmt.Fprintf(&b, "            case %du:\n                if (j < %du)\n                    return %s.pawbar_update(e.c, e.params, j);\n                break;\n", i+1, l.Decl.Slots(), module(l.Name))
+			}
+		}
+		b.WriteString("            default:\n                break;\n            }\n        }\n    }\n")
+	}
+	b.WriteString("    return store_update(f.st, x, t, d);\n}\n")
+	return b.String()
+}
+
+// linkUpdateSource is the update pass of just this effect, see linkSource
+func linkUpdateSource(l loaded) string {
+	return updateSource([]loaded{l}, l.Decl.History) + entrySource
+}
+
+const entrySource = `
+uniform KittyTextures pv1_t;
+uniform KittyCustomShaderData pv1_d;
+
+[shader("fragment")]
+float4 ` + checkEntry + `(float4 pos: SV_Position) : SV_Target {
+    return fragment_main(float4(0.0), pv1_t, pv1_d);
+}
+`
 
 // linkSource is a pipeline of just this effect behind an entry point, for
 // linking at kitty's profile the way kitty does

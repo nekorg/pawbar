@@ -24,6 +24,11 @@ type Set struct {
 	// left out of the pipeline: they exist, they just failed their check
 	missing map[string]bool
 	persist bool
+	// the pipeline has the update pass, and gives out slots: there is an
+	// effect with State
+	store, slots bool
+	// half life of the history image in ms, 0 for none
+	history int
 	// Theme resolves "@name" colours, srgb 0 to 1. Unresolved ones are
 	// black. Called again on every Snapshot, so it can follow reloads.
 	Theme func(name string) (r, g, b float64, ok bool)
@@ -45,6 +50,9 @@ type manifest struct {
 	Effects []manifestEntry `json:"effects"`
 	LeftOut []string        `json:"left_out,omitempty"`
 	Persist bool            `json:"persist,omitempty"`
+	Store   bool            `json:"store,omitempty"`
+	Slots   bool            `json:"slots,omitempty"`
+	History int             `json:"history,omitempty"`
 }
 
 type manifestEntry struct {
@@ -53,7 +61,7 @@ type manifestEntry struct {
 }
 
 func (s *Set) save(path string) error {
-	m := manifest{Version: manifestVer, Persist: s.persist}
+	m := manifest{Version: manifestVer, Persist: s.persist, Store: s.store, Slots: s.slots, History: s.history}
 	for name := range s.missing {
 		m.LeftOut = append(m.LeftOut, name)
 	}
@@ -91,7 +99,7 @@ func Load(dir string) (*Set, error) {
 		effects[i] = loaded{Effect{Name: e.Name}, e.Decl}
 	}
 	s := newSet(effects, m.LeftOut)
-	s.persist = m.Persist
+	s.persist, s.store, s.slots, s.history = m.Persist, m.Store, m.Slots, m.History
 	return s, nil
 }
 
@@ -123,6 +131,9 @@ type Params struct {
 	bulk map[int][]byte
 	// colour parameters still on a theme name, by offset
 	names map[int]string
+	// effects with State: whose slots, and what Go set of them
+	owner *owner
+	state stateVals
 }
 
 // New starts a block of values for the effect, every one at its default.
@@ -136,6 +147,9 @@ func (s *Set) New(effect string) (Params, bool) {
 	}
 	d := &s.effects[id-1].Decl
 	p := Params{id: id, set: s, decl: d, b: make([]byte, d.Size()), bulk: map[int][]byte{}, names: map[int]string{}}
+	if len(d.State) > 0 {
+		p.owner, p.state = &owner{}, newStateVals(d)
+	}
 	for _, q := range d.Params {
 		switch {
 		case q.Kind == Bulk:
@@ -191,13 +205,15 @@ func (p Params) Snapshot() Params {
 		c.bulk[k] = slices.Clone(v)
 	}
 	c.names = maps.Clone(p.names)
+	c.state = stateVals{slices.Clone(p.state.v), slices.Clone(p.state.n)}
 	c.resolve()
 	return c
 }
 
 // Equal reports whether two blocks would draw the same.
 func (p Params) Equal(o Params) bool {
-	if p.id != o.id || !bytes.Equal(p.b, o.b) || len(p.bulk) != len(o.bulk) {
+	if p.id != o.id || !bytes.Equal(p.b, o.b) || len(p.bulk) != len(o.bulk) ||
+		p.owner != o.owner || !slices.Equal(p.state.n, o.state.n) {
 		return false
 	}
 	for k, v := range p.bulk {
@@ -301,7 +317,17 @@ type Entry struct {
 	// Pointer entries answer the pointer, hover and press; when the strip
 	// is short they are the last to go
 	Pointer bool
+	// Content changes whenever what the entry covers does. Effects that
+	// read history get frames while it fades.
+	Content uint64
+
+	// the state block and first slot, the painter's
+	state []byte
+	slots int
 }
+
+// block is the bytes of the entry's parameter and state blocks
+func (e *Entry) block() int { return len(e.Params.b) + len(e.state) }
 
 // state bits, as pawbar_v1.slang has them
 const (
@@ -314,6 +340,13 @@ const (
 	fieldBytes = 2
 	entryBytes = 12
 	maxEntries = 255
+	noSlots    = 0xffff
+	// most slots a panel gives out
+	maxPanelSlots = 1024
+	// the store's 8 bit height field
+	maxStoreHeight = 255
+	// history fades to nothing in about this many half lives
+	historyHalves = 8
 )
 
 // encode writes entries into the strip in order and returns how many fit.
@@ -331,7 +364,7 @@ func encode(enc *shader.Encoder, entries []Entry) int {
 	need := func(bulk bool) int {
 		n := len(use) * entryBytes
 		for _, e := range use {
-			n += len(e.Params.b)
+			n += e.block()
 			if bulk {
 				for _, b := range e.Params.bulk {
 					n += len(b)
@@ -364,8 +397,13 @@ func encode(enc *shader.Encoder, entries []Entry) int {
 		t[5] = e.State
 		shader.PutU16(t[6:], clampU16(int(e.Since/time.Millisecond)))
 		shader.PutU16(t[8:], uint16(off))
-		t[10], t[11] = 0, 0
+		slots := noSlots
+		if e.state != nil && e.slots >= 0 {
+			slots = e.slots
+		}
+		shader.PutU16(t[10:], uint16(slots))
 		off += copy(data[off:], e.Params.b)
+		off += copy(data[off:], e.state)
 	}
 	// bulk bytes after every block, each block pointing at its own
 	pblock := len(use) * entryBytes
@@ -383,7 +421,7 @@ func encode(enc *shader.Encoder, entries []Entry) int {
 			shader.PutU16(at[2:], uint16(len(b)))
 			off += copy(data[off:], b)
 		}
-		pblock += len(e.Params.b)
+		pblock += e.block()
 	}
 	f := enc.Fields()
 	f[0], f[1] = format, byte(len(use))
@@ -396,35 +434,114 @@ func clampU16(v int) uint16 { return uint16(min(max(v, 0), 0xffff)) }
 // Painter keeps the strip the pipeline reads.
 type Painter struct {
 	vx    *vaxis.Vaxis
+	set   *Set
 	strip *vaxis.DataStrip
 	enc   *shader.Encoder
+	// the store, when the pipeline keeps state or history and the panel
+	// fits one. kept is the same store across layouts, it counts the
+	// generations
+	store, kept *shader.Store
+	h           int
+	slots       slots
+	// frames are needed until then
+	until time.Time
+	// what history effects covered last frame
+	content uint64
 }
 
-func NewPainter(vx *vaxis.Vaxis) *Painter { return &Painter{vx: vx} }
+func NewPainter(vx *vaxis.Vaxis, set *Set) *Painter {
+	p := &Painter{vx: vx, set: set}
+	p.slots.reset(0)
+	return p
+}
+
+// layout gets the strip and store ready for a w by h px panel
+func (p *Painter) layout(w, h int) bool {
+	if p.strip != nil && len(p.strip.Pixels()) == w*3 && p.h == h {
+		return true
+	}
+	if p.strip != nil {
+		p.strip.Destroy()
+		p.strip = nil
+	}
+	p.h = h
+	fields := fieldBytes
+	p.store = nil
+	if p.set.store && h >= 2 && h <= maxStoreHeight {
+		l := shader.StoreLayout{Width: w, Height: h, SlotTexels: min(maxPanelSlots, (h/2)*w-1)}
+		var err error
+		if p.kept == nil {
+			p.kept, err = shader.NewStore(l)
+		} else {
+			err = p.kept.Relayout(l)
+		}
+		if err == nil {
+			p.store, fields = p.kept, fieldBytes+p.kept.FieldBytes()
+		}
+	}
+	capacity := 0
+	if p.store != nil && p.set.slots {
+		capacity = p.store.Layout().SlotTexels
+	}
+	p.slots.reset(capacity)
+	s, err := p.vx.NewDataStrip(w)
+	if err != nil {
+		return false
+	}
+	enc, err := shader.NewEncoder(s.Pixels(), fields)
+	if err != nil {
+		s.Destroy()
+		return false
+	}
+	p.strip, p.enc = s, enc
+	return true
+}
 
 // Draw places this frame's strip. Call it every frame before Render, with
 // no entries too: like any vaxis graphic, a frame without it deletes it.
-func (p *Painter) Draw(entries []Entry) {
-	w := p.vx.Size().XPixel
-	if w <= 0 {
-		return
+// It reports whether state or history still moves and wants another frame.
+func (p *Painter) Draw(entries []Entry) bool {
+	sz := p.vx.Size()
+	if sz.XPixel <= 0 || !p.layout(sz.XPixel, sz.YPixel) {
+		return false
 	}
-	if p.strip == nil || len(p.strip.Pixels()) != w*3 {
-		if p.strip != nil {
-			p.strip.Destroy()
-			p.strip = nil
+	now := time.Now()
+	live := p.store != nil
+	var content uint64
+	for i := range entries {
+		e := &entries[i]
+		d := e.Params.decl
+		if d == nil {
+			continue
 		}
-		s, err := p.vx.NewDataStrip(w)
-		if err != nil {
-			return
+		if d.History > 0 && live {
+			content = content*31 + e.Content + uint64(e.X0)<<32 + uint64(e.X1)
 		}
-		enc, err := shader.NewEncoder(s.Pixels(), fieldBytes)
-		if err != nil {
-			s.Destroy()
-			return
+		if e.Params.owner == nil {
+			continue
 		}
-		p.strip, p.enc = s, enc
+		e.state = make([]byte, stateBytes*d.Slots())
+		var until time.Time
+		e.slots, until = p.slots.fill(e.Params, e.state, now, live && p.set.slots)
+		if until.After(p.until) {
+			p.until = until
+		}
+	}
+	if content != p.content {
+		p.content = content
+		if t := now.Add(historyHalves * time.Duration(p.set.history) * time.Millisecond); t.After(p.until) {
+			p.until = t
+		}
+	}
+	p.slots.sweep()
+	if p.store != nil {
+		p.store.Encode(now, p.enc.Fields()[fieldBytes:], nil)
 	}
 	encode(p.enc, entries)
 	p.strip.Draw(0, 0)
+	// a frame past the moment, the shader eases on its own clock
+	return p.until.Add(2 * frame).After(now)
 }
+
+// one frame at 60 Hz
+const frame = time.Second / 60

@@ -32,10 +32,10 @@ const (
 	Env = "PAWBAR_SHADERS"
 
 	// bump when moduleSource changes what it generates, it voids cached checks
-	genVersion = 2
+	genVersion = 3
 
 	manifestFile = "effects.json"
-	manifestVer  = 1
+	manifestVer  = 2
 	// ids are a byte in the strip, 0 is no effect
 	maxEffects = 255
 )
@@ -132,12 +132,19 @@ func Install(o Options, list []Effect) (Result, error) {
 	wg.Wait()
 
 	var effects []loaded
+	var quiet []string
 	files := fstest.MapFS{library: {Data: librarySource}}
 	modules := []string{library}
 	for i, e := range ok {
 		r := checked[i]
 		if r.err != nil {
 			res.Problems = append(res.Problems, Problem{e.Name, e.File, r.err})
+			continue
+		}
+		// update runs in the update pass, which needs persist. not a
+		// problem: the effect is fine, this kitty is not
+		if r.decl.Update && !o.Persist {
+			quiet = append(quiet, e.Name)
 			continue
 		}
 		effects = append(effects, loaded{e, r.decl})
@@ -147,24 +154,43 @@ func Install(o Options, list []Effect) (Result, error) {
 	}
 	files[dispatcher] = &fstest.MapFile{Data: []byte(dispatcherSource(effects))}
 
-	res.Override, err = shader.Install(o.Dir, shader.Pipeline{
+	slots, history := false, 0
+	for _, l := range effects {
+		slots = slots || len(l.Decl.State) > 0
+		history = max(history, l.Decl.History)
+	}
+	store := o.Persist && (slots || history > 0)
+	pl := shader.Pipeline{
 		Files:   files,
 		Modules: modules,
 		Groups:  []shader.Group{{On: Event, Shaders: []string{dispatcher}}},
-	})
+	}
+	if store {
+		// the update pass writes a, the copy puts a into persist, draw
+		// reads persist
+		files[updater] = &fstest.MapFile{Data: []byte(updateSource(effects, history))}
+		pl.Textures = []string{"a", "persist"}
+		pl.Groups = []shader.Group{
+			{On: Event, Output: "a", Shaders: []string{updater}},
+			{Attach: true, Output: "persist", Shaders: []string{shader.StoreCopy}},
+			{Attach: true, Shaders: []string{dispatcher}},
+		}
+	}
+	res.Override, err = shader.Install(o.Dir, pl)
 	if err != nil {
 		return res, err
 	}
 	// a valid name that did not load exists all the same: asking for it is
 	// not a typo
-	var missing []string
+	missing := quiet
 	for _, p := range res.Problems {
 		if ValidName(p.Effect) && !slices.ContainsFunc(effects, func(l loaded) bool { return l.Name == p.Effect }) {
 			missing = append(missing, p.Effect)
 		}
 	}
 	res.Set = newSet(effects, missing)
-	res.Set.persist = o.Persist
+	res.Set.persist, res.Set.store, res.Set.history = o.Persist, store, history
+	res.Set.slots = store && slots
 	if err := res.Set.save(filepath.Join(o.Dir, manifestFile)); err != nil {
 		return res, err
 	}
@@ -220,7 +246,8 @@ func checkFresh(c *shader.Checker, e Effect) checkResult {
 	if err != nil {
 		return checkResult{err: err}
 	}
-	d, err := parseDecl(refl, paramsVar)
+	_, update := shape(e.Source)
+	d, err := parseDecl(refl, paramsVar, stateVar, update)
 	if err != nil {
 		return checkResult{err: err}
 	}
@@ -230,6 +257,11 @@ func checkFresh(c *shader.Checker, e Effect) checkResult {
 	}
 	if err := c.Link("lnk_"+m+".slang", []byte(linkSource(loaded{e, d})), checkEntry); err != nil {
 		return checkResult{err: err}
+	}
+	if len(d.State) > 0 || d.History > 0 {
+		if err := c.Link("upd_"+m+".slang", []byte(linkUpdateSource(loaded{e, d})), checkEntry); err != nil {
+			return checkResult{err: err}
+		}
 	}
 	return checkResult{decl: d}
 }

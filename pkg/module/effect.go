@@ -34,6 +34,7 @@ import (
 //	fx.SetColor("tint", c)    {"effect": {"id": 1, "color": {"tint": "#ff8800"}}}
 //	fx.Bulk("levels", b)      {"effect": {"id": 1, "bulk": {"levels": "<base64>"}}}
 //	fx.Trigger()              {"effect": {"id": 1, "trigger": true}}
+//	fx.SetState("level", 1)   {"effect": {"id": 1, "state": {"level": [1]}}}
 //	module.Use(fx)            {"text": "...", "effects": [1]}
 //
 // A segment takes the handle's values as of the message that carries it.
@@ -118,6 +119,20 @@ func (fx *Effect) SetColor(param string, c Color) {
 func (fx *Effect) Bulk(param string, data []byte) {
 	if fx.p.Decl() != nil {
 		fx.fail(fx.p.SetBulk(param, data))
+	}
+}
+
+// SetState sets a field of the effect's State: a [Set] field takes the
+// value once, a [Target] field eases toward it. The handle keeps its state
+// in the shader for as long as the module lives, every segment it marks
+// shares it.
+func (fx *Effect) SetState(field string, v ...float64) {
+	if fx.p.Decl() != nil {
+		if err := fx.p.SetState(field, v...); err != nil {
+			fx.fail(err)
+			return
+		}
+		fx.ctx.Refresh()
 	}
 }
 

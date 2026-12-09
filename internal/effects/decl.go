@@ -42,6 +42,37 @@ type Param struct {
 // its offset and length; the bytes go after every block.
 func (p Param) Size() int { return 4 * p.N }
 
+// Mode is how a State field changes.
+type Mode string
+
+const (
+	// Own fields change only in the effect's update
+	Own Mode = ""
+	// SetOnce fields take what Go sets, once per set
+	SetOnce Mode = "set"
+	// Target fields ease toward what Go sets
+	Target Mode = "target"
+)
+
+// StateField is one field of an effect's State struct.
+type StateField struct {
+	Name string `json:"name"`
+	// components, 1 to 4, a slot each
+	N    int  `json:"n"`
+	Mode Mode `json:"mode,omitempty"`
+	// Half is a Target's half life in ms
+	Half    int     `json:"half,omitempty"`
+	Default float64 `json:"default,omitempty"`
+	// Lo and Hi are the range the 16 bits cover
+	Lo float64 `json:"lo"`
+	Hi float64 `json:"hi"`
+	// Slot of the first component, from the effect's first
+	Slot int `json:"slot"`
+}
+
+// Step is the smallest change the field keeps.
+func (f StateField) Step() float64 { return (f.Hi - f.Lo) / 65535 }
+
 // Decl is what an effect file declares.
 type Decl struct {
 	Params []Param `json:"params"`
@@ -51,6 +82,34 @@ type Decl struct {
 	// Trigger is how many ms a triggered effect shows for, 0 when it is not
 	// one; it needs frames for that long
 	Trigger int `json:"trigger,omitempty"`
+	// State is kept between frames, a slot per component
+	State []StateField `json:"state,omitempty"`
+	// Update is whether the effect changes its state itself, every frame
+	Update bool `json:"update,omitempty"`
+	// Settle is how many ms an effect with Update moves after a set
+	Settle int `json:"settle,omitempty"`
+	// History is the half life in ms of the fading copy of the bar the
+	// effect reads, 0 when it reads none
+	History int `json:"history,omitempty"`
+}
+
+// Slots is how many slots the state takes.
+func (d *Decl) Slots() int {
+	n := 0
+	for _, f := range d.State {
+		n += f.N
+	}
+	return n
+}
+
+// Field finds a State field by name.
+func (d *Decl) Field(name string) (StateField, bool) {
+	for _, f := range d.State {
+		if f.Name == name {
+			return f, true
+		}
+	}
+	return StateField{}, false
 }
 
 // Size is the bytes of one parameter block.
@@ -74,6 +133,9 @@ func (d *Decl) Param(name string) (Param, bool) {
 
 // a parameter block has to fit a u16 offset with room for the table
 const maxParamBytes = 1024
+
+// slots one effect's state can take, each costs 8 strip bytes a module
+const maxSlots = 64
 
 const (
 	defaultBulk = 256
@@ -107,18 +169,22 @@ type reflAttr struct {
 }
 
 // parseDecl reads the declaration out of slangc's reflection of the check
-// stub, where the effect's Params is the uniform param.
-func parseDecl(reflection []byte, param string) (Decl, error) {
+// stub, where the effect's Params is the uniform param and its State, when
+// it has one, the uniform state. update is whether it defines update.
+func parseDecl(reflection []byte, param, state string, update bool) (Decl, error) {
 	var r struct {
 		Parameters []reflVar `json:"parameters"`
 	}
 	if err := json.Unmarshal(reflection, &r); err != nil {
 		return Decl{}, fmt.Errorf("reading slangc's reflection: %v", err)
 	}
-	var params *reflVar
+	var params, st *reflVar
 	for i := range r.Parameters {
-		if r.Parameters[i].Name == param {
+		switch r.Parameters[i].Name {
+		case param:
 			params = &r.Parameters[i]
+		case state:
+			st = &r.Parameters[i]
 		}
 	}
 	if params == nil || params.Type.Kind != "struct" {
@@ -127,6 +193,14 @@ func parseDecl(reflection []byte, param string) (Decl, error) {
 	var d Decl
 	for _, a := range append(params.Type.UserAttribs, params.UserAttribs...) {
 		switch a.Name {
+		case "History":
+			var ms int
+			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &ms) != nil || ms < 1 || ms > maxTrigger {
+				return Decl{}, fmt.Errorf("History takes a half life in ms from 1 to %d", maxTrigger)
+			}
+			d.History = ms
+		case "Settle":
+			return Decl{}, errors.New("Settle goes on State")
 		case "Margin":
 			var m int
 			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &m) != nil || m < 0 || m > 255 {
@@ -159,7 +233,103 @@ func parseDecl(reflection []byte, param string) (Decl, error) {
 	if off > maxParamBytes {
 		return Decl{}, fmt.Errorf("Params takes %d bytes, at most %d fit", off, maxParamBytes)
 	}
+	if st != nil {
+		if err := parseState(&d, st); err != nil {
+			return Decl{}, err
+		}
+	}
+	d.Update = update
+	switch {
+	case update && st == nil:
+		return Decl{}, errors.New("update needs a State struct")
+	case update && !d.Animated && d.Settle == 0:
+		return Decl{}, errors.New("an effect with update needs [Settle(ms)] on State, or [Animated]")
+	case !update && d.Settle > 0:
+		return Decl{}, errors.New("Settle is for effects with update")
+	}
 	return d, nil
+}
+
+func parseState(d *Decl, st *reflVar) error {
+	if st.Type.Kind != "struct" {
+		return errors.New("State is not a struct")
+	}
+	for _, a := range append(st.Type.UserAttribs, st.UserAttribs...) {
+		switch a.Name {
+		case "Settle":
+			var ms int
+			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &ms) != nil || ms < 1 || ms > maxTrigger {
+				return fmt.Errorf("Settle takes ms from 1 to %d", maxTrigger)
+			}
+			d.Settle = ms
+		case "Margin", "Animated", "Trigger", "History":
+			return fmt.Errorf("%s goes on Params", a.Name)
+		}
+	}
+	slot := 0
+	for _, f := range st.Type.Fields {
+		sf, err := parseStateField(f)
+		if err != nil {
+			return fmt.Errorf("State.%s: %v", f.Name, err)
+		}
+		sf.Slot = slot
+		slot += sf.N
+		d.State = append(d.State, sf)
+	}
+	if len(d.State) == 0 {
+		return errors.New("State has no fields")
+	}
+	if slot > maxSlots {
+		return fmt.Errorf("State takes %d slots, at most %d", slot, maxSlots)
+	}
+	return nil
+}
+
+func parseStateField(f reflVar) (StateField, error) {
+	sf := StateField{Name: f.Name, N: 1, Hi: 1}
+	t := f.Type
+	if t.Kind == "vector" && t.ElementType != nil && t.ElemCount >= 2 && t.ElemCount <= 4 {
+		sf.N, t = t.ElemCount, *t.ElementType
+	}
+	if t.Kind != "scalar" && t.Kind != "vector" || t.ScalarType != "float32" {
+		return sf, errors.New("state is float or float2 to float4")
+	}
+	given := false
+	for _, a := range f.UserAttribs {
+		switch a.Name {
+		case "Set":
+			if sf.Mode != Own {
+				return sf, errors.New("a field is Set or Target, not both")
+			}
+			sf.Mode = SetOnce
+		case "Target":
+			if sf.Mode != Own {
+				return sf, errors.New("a field is Set or Target, not both")
+			}
+			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &sf.Half) != nil || sf.Half < 1 || sf.Half > maxTrigger {
+				return sf, fmt.Errorf("Target takes a half life in ms from 1 to %d", maxTrigger)
+			}
+			sf.Mode = Target
+		case "Range":
+			if len(a.Args) != 2 || json.Unmarshal(a.Args[0], &sf.Lo) != nil || json.Unmarshal(a.Args[1], &sf.Hi) != nil || sf.Lo >= sf.Hi {
+				return sf, errors.New("Range takes a low and a higher high")
+			}
+		case "Default":
+			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &sf.Default) != nil {
+				return sf, errors.New("Default takes one number")
+			}
+			given = true
+		case "Color", "Max":
+			return sf, fmt.Errorf("%s does not apply to state", a.Name)
+		}
+	}
+	if !given {
+		sf.Default = sf.Lo
+	}
+	if sf.Default < sf.Lo || sf.Default > sf.Hi {
+		return sf, fmt.Errorf("Default %v is outside Range", sf.Default)
+	}
+	return sf, nil
 }
 
 var kinds = map[string]Kind{"float32": Float, "int32": Int, "uint32": Uint, "bool": Bool}

@@ -33,7 +33,7 @@ func (fxHost) Fail(string)                            {}
 func TestEffectRunsJoinTheSameEffect(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "effects.json"), []byte(`{"version": 1, "effects": [
+	os.WriteFile(filepath.Join(dir, "effects.json"), []byte(`{"version": 2, "effects": [
 		{"name": "pulse", "decl": {"params": [{"name": "k", "kind": "float", "n": 1, "offset": 0}]}}]}`), 0o644)
 	set, err := effects.Load(dir)
 	if err != nil {

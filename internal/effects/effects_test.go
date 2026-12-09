@@ -104,7 +104,7 @@ func TestEncodeTable(t *testing.T) {
 	if f[0] != format || f[1] != 2 {
 		t.Fatalf("fields % x", f[:2])
 	}
-	want := []byte{0, 10, 0, 50, 1, Hover, 0x05, 0xdc, 0, 24, 0, 0}
+	want := []byte{0, 10, 0, 50, 1, Hover, 0x05, 0xdc, 0, 24, 0xff, 0xff}
 	if string(d[:12]) != string(want) {
 		t.Fatalf("entry 0 % x, want % x", d[:12], want)
 	}

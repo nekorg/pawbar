@@ -19,9 +19,31 @@
 // kitty draws only when something changes. an effect that moves on its own
 // says so: [Animated] gets frames while it is on screen, [Trigger(ms)] shows
 // for ms after each trigger from Go, with c.since counting from it.
+//
+// an effect can keep state between frames in a second struct, passed to
+// draw after Params:
+//
+//     struct State {
+//         [Target(120)] float shown;        // eases toward what Go sets,
+//                                           // halving the gap every 120 ms
+//         [Set] [Range(0, 10)] float peak;  // takes what Go sets, once
+//         float phase;                      // the effect's own
+//     };
+//     State update(State s, Ctx c, Params p) { ... }  // optional, every frame
+//     float4 draw(float4 color, Ctx c, Params p, State s) { ... }
+//
+// state fields are float or float2 to float4, kept at 16 bits within their
+// Range, 0 to 1 by default. an effect with update says how long it moves
+// after Go sets something, [Settle(ms)], or is [Animated].
+//
+// [History(ms)] on Params keeps a fading copy of the bar, halving every ms,
+// read with c.history. state and history need kitty's persist texture, so
+// kitty newer than 0.51.1: on older ones Go eases Target fields itself,
+// effects with update are left out and c.history is transparent.
 
 import kitty_custom_shader_types;
 import strip;
+import store;
 
 // default for a number, or for every component of a vector
 [__AttributeUsage(_AttributeTargets.Var)]
@@ -42,6 +64,18 @@ public struct TriggerAttribute { int ms; };
 // most bytes a Bulk takes, 256 when not given
 [__AttributeUsage(_AttributeTargets.Var)]
 public struct MaxAttribute { int n; };
+// a State field Go sets, applied once per set
+[__AttributeUsage(_AttributeTargets.Var)]
+public struct SetAttribute {};
+// a State field easing toward what Go sets, the gap halving every ms
+[__AttributeUsage(_AttributeTargets.Var)]
+public struct TargetAttribute { int ms; };
+// how long an effect with update moves after Go sets its state
+[__AttributeUsage(_AttributeTargets.Struct)]
+public struct SettleAttribute { int ms; };
+// keep a copy of the bar that halves every ms, for c.history
+[__AttributeUsage(_AttributeTargets.Struct)]
+public struct HistoryAttribute { int ms; };
 
 // bytes from Go, read with Ctx.byte_at; len is how many came this frame
 public struct Bulk {
@@ -70,10 +104,15 @@ public struct Ctx {
     public float4 bg;
     // seconds, wraps every hour
     public float time;
+    // seconds since kitty's last frame
+    public float dt;
 
     KittyTextures t;
     KittyCustomShaderData d;
     Strip s;
+    Store st;
+    // the first slot of this module's state, NO_SLOTS for none
+    uint slots;
 
     // the bar as kitty drew it at content pixel p, premultiplied
     public float4 sample(float2 p) {
@@ -89,15 +128,25 @@ public struct Ctx {
 
     // byte i of b as 0 to 1
     public float unorm_at(Bulk b, uint i) { return float(byte_at(b, i)) / 255.0; }
+
+    // the bar as it was, fading, at content pixel p, premultiplied.
+    // transparent unless the effect declares History and kitty keeps state
+    public float4 history(float2 p) {
+        return st.valid ? store_image(st, t, d, p) : float4(0.0);
+    }
 };
 
 // what follows is for the code pawbar generates, effects have no use for it
 
 static const uint FORMAT = 1u;
 static const uint ENTRY = 12u;
+// pawbar's fields, the store's follow
+static const uint FIELDS = 2u;
+public static const uint NO_SLOTS = 0xffffu;
 
 public struct Pv1Frame {
     public Strip s;
+    public Store st;
     public uint count;
     KittyTextures t;
     KittyCustomShaderData d;
@@ -153,13 +202,14 @@ pv1_open(KittyTextures t, KittyCustomShaderData d) {
     f.t = t;
     f.d = d;
     f.count = 0u;
+    f.st = store_open_at(t, d, FIELDS);
     if (f.s.ok && f.s.field_px > 0u && strip_u8(f.s, t, d, 0u) == FORMAT)
         f.count = strip_u8(f.s, t, d, 1u);
     return f;
 }
 
 // entry i of the module table: x0 u16, x1 u16, effect u8, state u8, since
-// u16 ms, params u16, two spare bytes
+// u16 ms, params u16, first slot u16
 public Pv1Entry
 pv1_entry(Pv1Frame f, uint i) {
     uint o = i * ENTRY;
@@ -178,9 +228,12 @@ pv1_entry(Pv1Frame f, uint i) {
     e.c.fg = f.d.foreground;
     e.c.bg = f.d.background;
     e.c.time = f.d.wrapped_time(3600u);
+    e.c.dt = f.d.time_since_last_render;
     e.c.t = f.t;
     e.c.d = f.d;
     e.c.s = f.s;
+    e.c.st = f.st;
+    e.c.slots = data_u16(f.s, f.t, f.d, o + 10u);
     return e;
 }
 
@@ -194,4 +247,50 @@ pv1_inside(Pv1Entry e, float margin) {
 public Ctx
 pv1_stub(KittyTextures t, KittyCustomShaderData d) {
     return pv1_entry(pv1_open(t, d), 0u).c;
+}
+
+// state, for the generated code. a slot texel holds a value, unorm within its
+// range, the sequence number of the last write from Go it took, and the
+// time of that write in ms, mod 65536. sequence 0 is a texel nobody wrote
+
+public uint pv1_u16(Ctx c, uint off) { return data_u16(c.s, c.t, c.d, off); }
+
+public bool pv1_has_slots(Ctx c) { return c.slots != NO_SLOTS && c.st.ok; }
+
+// slot i of the module: value, sequence, time, as stored
+public float3
+pv1_slot(Ctx c, uint i) {
+    return pv1_has_slots(c) ? store_slot(c.st, c.t, c.d, c.slots + i) : float3(0.0);
+}
+
+public uint pv1_seq(float3 slot) { return uint(round(slot.y * 65535.0)); }
+
+public float pv1_now_ms(Ctx c) {
+    return float(((c.d.timestamp_seconds % 65536u) * 1000u + uint(c.d.timestamp_fraction * 1000.0)) % 65536u);
+}
+
+// the slot holds what an earlier owner left, or nothing: Go's writes since
+// alloc, the sequence the slot was given out at, are this owner's
+public bool
+pv1_stale(uint seq, uint alloc, uint held) {
+    return held == 0u || ((seq - held) & 0xffffu) > ((seq - alloc) & 0xffffu);
+}
+
+// v a step closer to target, the gap halving every half_ms. moves at least
+// one 16 bit step, so it lands on the target exactly
+public float
+pv1_ease(float v, float target, float dt, float half_ms, float lo, float hi) {
+    float step = (hi - lo) / 65535.0;
+    float n = lerp(target, v, exp2(-dt * 1000.0 / half_ms));
+    if (abs(target - n) <= step)
+        return target;
+    if (abs(n - v) < step)
+        n = v + sign(target - v) * step;
+    return n;
+}
+
+// a value as a slot texel, see pv1_slot
+public float4
+pv1_slot_texel(float v, float lo, float hi, uint seq, float ms) {
+    return float4(saturate((v - lo) / (hi - lo)), float(seq) / 65535.0, ms / 65535.0, 1.0);
 }

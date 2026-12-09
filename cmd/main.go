@@ -365,7 +365,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	// or sliding, an Animated effect on screen, a Trigger effect's run.
 	var (
 		anim        glow.Anim
-		painter     = effects.NewPainter(vx)
+		painter     = effects.NewPainter(vx, fx)
 		glowFx, _   = fx.New("glow")
 		hoverHit    tui.Hit
 		hovering    bool
@@ -403,7 +403,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			if hovering && r.Hit.Side == hoverHit.Side && r.Hit.Index == hoverHit.Index {
 				state |= effects.Hover
 			}
-			entries = append(entries, effects.Entry{X0: r.C0 * cw, X1: r.C1 * cw, State: state, Since: since, Params: p})
+			entries = append(entries, effects.Entry{X0: r.C0 * cw, X1: r.C1 * cw, State: state, Since: since, Params: p, Content: r.Content})
 		}
 		if glowOn {
 			c0, c1, ok := lay.Span(hoverHit)
@@ -418,11 +418,13 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				entries = append(entries, effects.Entry{X0: int(x0 + 0.5), X1: int(x1 + 0.5), State: effects.Hover, Params: glowFx, Pointer: true})
 			}
 		}
+		if painter.Draw(entries) {
+			moving = true
+		}
 		if moving && frameTicker == nil {
 			frameTicker = time.NewTicker(16 * time.Millisecond)
 			frameTick = frameTicker.C
 		}
-		painter.Draw(entries)
 	}
 	render := func() {
 		lay.Render(win)

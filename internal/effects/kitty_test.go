@@ -3,12 +3,12 @@
 package effects
 
 import (
-	"fmt"
 	"image"
 	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -45,6 +45,63 @@ float4 draw(float4 color, Ctx c, Params p) {
 
 var barsBytes = []byte{255, 0, 255, 0, 0, 255}
 
+// state effects, for TestStateInKitty
+const (
+	// red over the module as v eases toward what Go sets
+	levelSrc = `#language slang 2026
+import pawbar_v1;
+
+struct Params {
+    float unused;
+};
+
+struct State {
+    [Target(1000)] float v;
+};
+
+float4 draw(float4 color, Ctx c, Params p, State s) {
+    return float4(s.v, 0.0, 0.0, 1.0);
+}
+`
+	// green, a quarter more for every kick: Set applies once, update keeps n
+	counterSrc = `#language slang 2026
+import pawbar_v1;
+
+struct Params {
+    float unused;
+};
+
+[Settle(200)]
+struct State {
+    [Set] float kick;
+    float n;
+};
+
+State update(State s, Ctx c, Params p) {
+    s.n = saturate(s.n + s.kick * 0.25);
+    s.kick = 0.0;
+    return s;
+}
+
+float4 draw(float4 color, Ctx c, Params p, State s) {
+    return float4(0.0, s.n, 0.0, 1.0);
+}
+`
+	// the bar as it was, which for a still bar is the bar
+	trailSrc = `#language slang 2026
+import pawbar_v1;
+
+[History(50)]
+struct Params {
+    float unused;
+};
+
+float4 draw(float4 color, Ctx c, Params p) {
+    return float4(c.history(c.px).rgb, 1.0);
+}
+`
+)
+
 func TestMain(m *testing.M) {
 	if dir := os.Getenv(childEnv); dir != "" {
 		if f, err := os.Create(filepath.Join(dir, "child.log")); err == nil {
@@ -75,28 +132,49 @@ func child(dir string) error {
 	if err := k.ShaderEvent(Event); err != nil {
 		return err
 	}
-	painter := NewPainter(vx)
-	glow, ok := set.New("glow")
-	bars, ok2 := set.New("bars")
-	if !ok || !ok2 {
-		return fmt.Errorf("no glow or bars in the set")
+	painter := NewPainter(vx, set)
+	glow, _ := set.New("glow")
+	bars, _ := set.New("bars")
+	level, _ := set.New("level")
+	counter, _ := set.New("counter")
+	trail, _ := set.New("trail")
+	if bars.decl != nil {
+		bars.SetColor("tint", 1, 0, 0, 1)
+		bars.SetBulk("levels", barsBytes)
 	}
-	bars.SetColor("tint", 1, 0, 0, 1)
-	bars.SetBulk("levels", barsBytes)
+	last := ""
 	for {
-		cmd, _ := os.ReadFile(filepath.Join(dir, "cmd"))
-		if strings.TrimSpace(string(cmd)) == "quit" {
+		b, _ := os.ReadFile(filepath.Join(dir, "cmd"))
+		cmd := strings.TrimSpace(string(b))
+		if cmd == "quit" {
 			return nil
 		}
+		// a command's set happens once, when it shows up
+		fresh := cmd != last
+		last = cmd
 		win := vx.Window()
 		win.Clear()
 		win.Print(vaxis.Segment{Text: strings.Repeat("pawbar effects ", 20)})
 		var fx []Entry
-		switch strings.TrimSpace(string(cmd)) {
+		name, arg, _ := strings.Cut(cmd, ":")
+		switch name {
 		case "on":
 			fx = append(fx, Entry{X0: glowX0, X1: glowX1, State: Hover, Params: glow})
 		case "bars":
 			fx = append(fx, Entry{X0: 0, X1: 800, Params: bars})
+		case "level":
+			if fresh {
+				v, _ := strconv.ParseFloat(arg, 64)
+				level.SetState("v", v)
+			}
+			fx = append(fx, Entry{X0: 0, X1: 800, Params: level.Snapshot()})
+		case "count":
+			if fresh && arg != "0" {
+				counter.SetState("kick", 1)
+			}
+			fx = append(fx, Entry{X0: 0, X1: 800, Params: counter.Snapshot()})
+		case "trail":
+			fx = append(fx, Entry{X0: 800, X1: 1600, Params: trail})
 		}
 		painter.Draw(fx)
 		vx.Render()
@@ -168,7 +246,10 @@ func luma(img image.Image, x, y int) int {
 	return int(r>>8+g>>8+b>>8) / 3
 }
 
-func TestGlowInKitty(t *testing.T) {
+// startPanel runs the test binary as a panel in kitty, in a headless sway,
+// with the effects of list. PAWBAR_FX_KITTY picks the kitty, PAWBAR_FX_GPU
+// its gpu_driver.
+func startPanel(t *testing.T, list []Effect, persist bool) *kharness {
 	if os.Getenv("PAWBAR_INTEGRATION") == "" {
 		t.Skip("set PAWBAR_INTEGRATION=1 to run against a real kitty")
 	}
@@ -205,8 +286,12 @@ func TestGlowInKitty(t *testing.T) {
 	}
 	h.env = append(h.env, "WAYLAND_DISPLAY=wayland-1")
 
-	o := Options{Dir: filepath.Join(h.dir, "fx"), Cache: filepath.Join(h.dir, "fxcache")}
-	res, err := Install(o, append(Builtins(), Effect{Name: "bars", File: "bars.slang", Source: []byte(barsSrc)}))
+	kitty := "kitty"
+	if k := os.Getenv("PAWBAR_FX_KITTY"); k != "" {
+		kitty = k
+	}
+	o := Options{Dir: filepath.Join(h.dir, "fx"), Cache: filepath.Join(h.dir, "fxcache"), Kitty: kitty, Persist: persist}
+	res, err := Install(o, list)
 	if err != nil || len(res.Problems) > 0 {
 		t.Fatalf("install: %v %v", err, res.Problems)
 	}
@@ -214,12 +299,20 @@ func TestGlowInKitty(t *testing.T) {
 	h.send("off")
 	env := h.env
 	h.env = append(append([]string{}, env...), childEnv+"="+h.dir, Env+"="+o.Dir)
-	h.start("kitty", "--config", "NONE", "--class", appID, "-o", res.Override, "-o", "allow_remote_control=yes",
-		"-o", "linux_display_server=wayland", "-o", "confirm_os_window_close=0", self, "-test.run=^$")
+	args := []string{"--config", "NONE", "--class", appID, "-o", res.Override, "-o", "allow_remote_control=yes",
+		"-o", "linux_display_server=wayland", "-o", "confirm_os_window_close=0"}
+	if g := os.Getenv("PAWBAR_FX_GPU"); g != "" {
+		args = append(args, "-o", "gpu_driver="+g)
+	}
+	h.start(kitty, append(args, self, "-test.run=^$")...)
 	h.env = env
 	// kitty compiles the pipeline on start
 	time.Sleep(4 * time.Second)
+	return h
+}
 
+func TestGlowInKitty(t *testing.T) {
+	h := startPanel(t, append(Builtins(), Effect{Name: "bars", File: "bars.slang", Source: []byte(barsSrc)}), false)
 	off := h.shot("off")
 	h.send("on")
 	on := h.shot("on")
@@ -262,6 +355,97 @@ func TestGlowInKitty(t *testing.T) {
 	for x := 0; x < 10; x++ {
 		if r, g, b, _ := off.At(x, 0).RGBA(); r>>8 == 'K' && g>>8 == 'N' && b>>8 == 'P' {
 			t.Fatal("strip visible")
+		}
+	}
+	h.send("quit")
+}
+
+func pixel(img image.Image, x, y int) (r, g, b int) {
+	R, G, B, _ := img.At(x, y).RGBA()
+	return int(R >> 8), int(G >> 8), int(B >> 8)
+}
+
+func TestStateInKitty(t *testing.T) {
+	h := startPanel(t, []Effect{
+		{Name: "level", File: "level.slang", Source: []byte(levelSrc)},
+		{Name: "counter", File: "counter.slang", Source: []byte(counterSrc)},
+		{Name: "trail", File: "trail.slang", Source: []byte(trailSrc)},
+	}, true)
+	red := func(img image.Image) int { r, _, _ := pixel(img, 50, 20); return r }
+	green := func(img image.Image) int { _, g, _ := pixel(img, 50, 20); return g }
+
+	// a fresh slot takes the target at once
+	h.send("level:0")
+	if r := red(h.shot("level0")); r != 0 {
+		t.Errorf("fresh level at %d red, want 0", r)
+	}
+	// then eases: 1 s half life, partway after 400 ms, near after 3 s more
+	h.send("level:1")
+	early := red(h.shot("level-early"))
+	time.Sleep(3 * time.Second)
+	late := red(h.shot("level-late"))
+	t.Logf("level red: early %d late %d", early, late)
+	if early <= 0 || early >= late || late < 200 {
+		t.Errorf("level did not ease: early %d, late %d", early, late)
+	}
+
+	// a Set field applies once, update keeps what it made of it
+	h.send("count:0")
+	zero := green(h.shot("count0"))
+	h.send("count:1")
+	one := green(h.shot("count1"))
+	time.Sleep(500 * time.Millisecond)
+	still := green(h.shot("count1-still"))
+	h.send("count:2")
+	two := green(h.shot("count2"))
+	t.Logf("counter green: %d %d %d %d", zero, one, still, two)
+	if zero != 0 || one <= zero || still != one || two <= one {
+		t.Errorf("counter: 0 kicks %d, 1 kick %d then %d, 2 kicks %d", zero, one, still, two)
+	}
+
+	// history of a still bar is the bar
+	h.send("off")
+	off := h.shot("off")
+	h.send("trail")
+	trail := h.shot("trail")
+	sum := func(img image.Image) (n int) {
+		for x := 800; x < 1600; x++ {
+			for y := 2; y < 40; y++ {
+				n += luma(img, x, y)
+			}
+		}
+		return n
+	}
+	t.Logf("trail luma %d, bar %d", sum(trail), sum(off))
+	if a, b := sum(trail), sum(off); b == 0 || a < b/2 || a > b*2 {
+		t.Errorf("history luma %d, bar %d", a, b)
+	}
+	h.send("quit")
+}
+
+// kitty without persist: Go eases Target fields and sends the value, update
+// effects are out, history is transparent
+func TestStateWithoutPersistInKitty(t *testing.T) {
+	h := startPanel(t, []Effect{
+		{Name: "level", File: "level.slang", Source: []byte(levelSrc)},
+		{Name: "counter", File: "counter.slang", Source: []byte(counterSrc)},
+		{Name: "trail", File: "trail.slang", Source: []byte(trailSrc)},
+	}, false)
+	red := func(img image.Image) int { r, _, _ := pixel(img, 50, 20); return r }
+	h.send("level:0")
+	h.send("level:1")
+	early := red(h.shot("np-level-early"))
+	time.Sleep(3 * time.Second)
+	late := red(h.shot("np-level-late"))
+	t.Logf("level red: early %d late %d", early, late)
+	if early <= 0 || early >= late || late < 200 {
+		t.Errorf("level did not ease: early %d, late %d", early, late)
+	}
+	h.send("trail")
+	trail := h.shot("np-trail")
+	for x := 800; x < 1600; x += 7 {
+		if luma(trail, x, 20) != 0 {
+			t.Fatalf("history without persist at %d: %d", x, luma(trail, x, 20))
 		}
 	}
 	h.send("quit")

@@ -10,6 +10,7 @@
 package tui
 
 import (
+	"hash/maphash"
 	"image"
 	"image/color"
 	"slices"
@@ -314,6 +315,22 @@ type EffectRun struct {
 	C0, C1 int // columns, C1 exclusive
 	Hit    Hit
 	Effect module.Applied
+	// Content is a hash of what the run covers, it changes when that does
+	Content uint64
+}
+
+var contentSeed = maphash.MakeSeed()
+
+// content hashes what a column shows
+func (c *cell) content() uint64 {
+	h := maphash.Comparable(contentSeed, c.c)
+	if c.img != nil {
+		h = h*31 + maphash.String(contentSeed, c.img.key) + uint64(c.img.span)
+	}
+	if c.txt != nil {
+		h = h*31 + maphash.Comparable(contentSeed, *c.txt)
+	}
+	return h
 }
 
 // EffectRuns are the effects as of the last Render, left to right; where
@@ -329,11 +346,12 @@ func (lay *Layout) EffectRuns() []EffectRun {
 			if i >= 0 {
 				r := open[i]
 				r.C1 = col + 1
+				r.Content = r.Content*31 + c.content()
 				next = append(next, r)
 				open = slices.Delete(open, i, i+1)
 				continue
 			}
-			next = append(next, EffectRun{C0: col, C1: col + 1, Hit: c.hit, Effect: a})
+			next = append(next, EffectRun{C0: col, C1: col + 1, Hit: c.hit, Effect: a, Content: c.content()})
 		}
 		out = append(out, open...)
 		open = next

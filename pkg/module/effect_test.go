@@ -16,10 +16,13 @@ import (
 	"go.rockorager.dev/vaxis"
 )
 
-const testManifest = `{"version": 1, "left_out": ["broken"], "effects": [
+const testManifest = `{"version": 2, "left_out": ["broken"], "effects": [
 	{"name": "pulse", "decl": {"params": [{"name": "speed", "kind": "float", "n": 1, "offset": 0},
 		{"name": "tint", "kind": "float", "n": 3, "color": "#ffffff", "offset": 4}]}},
-	{"name": "flash", "decl": {"trigger": 300, "params": [{"name": "data", "kind": "bulk", "n": 1, "max": 2, "offset": 0}]}}
+	{"name": "flash", "decl": {"trigger": 300, "params": [{"name": "data", "kind": "bulk", "n": 1, "max": 2, "offset": 0}]}},
+	{"name": "meter", "decl": {"params": [], "state": [
+		{"name": "level", "n": 1, "mode": "target", "half": 100, "lo": 0, "hi": 1, "slot": 0},
+		{"name": "phase", "n": 1, "lo": 0, "hi": 1, "slot": 1}]}}
 ]}`
 
 type fxHost struct {
@@ -119,5 +122,28 @@ func TestUseTakesTheValuesOfThatRender(t *testing.T) {
 	s2.Effects = []Applied{{p: flash.p.Snapshot(), start: flash.start}}
 	if s1.Equal(s2) {
 		t.Fatal("new bulk did not change the segment")
+	}
+}
+
+func TestSetStateChangesTheSegment(t *testing.T) {
+	h := &fxHost{set: testEffects(t)}
+	c := NewCtx(h, nil)
+	meter := c.Effect("meter")
+	w := NewWriter(func([]string) Resolved { return Resolved{} })
+	w.Raw("a", Use(meter))
+	meter.SetState("level", 0.5)
+	w.Raw("a", Use(meter))
+	// the same value again is a new set, a Set field takes it again
+	meter.SetState("level", 0.5)
+	w.Raw("a", Use(meter))
+	segs := w.Segments()
+	if segs[0].Equal(segs[1]) || segs[1].Equal(segs[2]) || h.refreshes != 2 {
+		t.Fatalf("sets left segments equal, %d refreshes", h.refreshes)
+	}
+	meter.SetState("phase", 1)
+	meter.SetState("nope", 1)
+	meter.SetState("level", 1, 2)
+	if len(h.fails) != 3 || !strings.Contains(h.fails[0], "belongs to the effect") {
+		t.Fatalf("fails %q", h.fails)
 	}
 }
