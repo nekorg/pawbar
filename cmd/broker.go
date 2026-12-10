@@ -23,7 +23,7 @@ import (
 	"github.com/rs/zerolog"
 )
 
-const revealSafetyTimeout = time.Second
+const revealSafetyTimeout = 5 * time.Second
 
 type outputReveal struct {
 	fullscreen   bool
