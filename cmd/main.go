@@ -28,6 +28,7 @@ import (
 	"github.com/nekorg/pawbar/internal/lookup/colors"
 	_ "github.com/nekorg/pawbar/internal/modules/builtin"
 	"github.com/nekorg/pawbar/internal/monitor"
+	"github.com/nekorg/pawbar/internal/preview"
 	"github.com/nekorg/pawbar/internal/textrun"
 	"github.com/nekorg/pawbar/internal/tui"
 	"github.com/nekorg/pawbar/pkg/menus"
@@ -49,6 +50,17 @@ func init() {
 // variables — including PAWBAR_OUTPUT, which tells each panel process
 // which monitor it is on.
 func Pawbar() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "defaults":
+			os.Exit(printDefaults(os.Args[2:]))
+		case "preview":
+			os.Exit(runPreviewCmd(os.Args[2:]))
+		case "screenshot":
+			os.Exit(runScreenshotCmd(os.Args[2:]))
+		}
+	}
+
 	cfgFlag := flag.String("config", "", "config file `path` (default ~/.config/pawbar/pawbar.yaml)")
 	strictFlag := flag.Bool("strict", false, "refuse to start on any config issue")
 	checkFlag := flag.Bool("check", false, "validate the config and exit")
@@ -71,10 +83,15 @@ func Pawbar() {
 		os.Exit(dumpResolved(outputFlag.one()))
 	}
 	if args := flag.Args(); len(args) > 0 {
-		if args[0] == "defaults" {
+		switch args[0] {
+		case "defaults":
 			os.Exit(printDefaults(args[1:]))
+		case "preview":
+			os.Exit(runPreviewCmd(args[1:]))
+		case "screenshot":
+			os.Exit(runScreenshotCmd(args[1:]))
 		}
-		fmt.Fprintf(os.Stderr, "unknown command %q (did you mean `pawbar defaults`?)\n", args[0])
+		fmt.Fprintf(os.Stderr, "unknown command %q (valid: defaults, preview, screenshot)\n", args[0])
 		os.Exit(2)
 	}
 
@@ -325,6 +342,21 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 
 	engine := core.New(bar, log)
 	engine.SetEffects(fx)
+	if fixSpec := os.Getenv(preview.FixtureEnv); fixSpec != "" {
+		f, err := preview.LoadFixture(fixSpec)
+		if err != nil {
+			log.Error().Msgf("preview fixture: %v", err)
+			return 1
+		}
+		engine.SetModuleFactory(preview.ModuleFactory(f))
+	}
+
+	ctlSrv, err := preview.ListenControl(os.Getenv(preview.ControlEnv))
+	if err != nil {
+		log.Error().Msgf("preview control: %v", err)
+		return 1
+	}
+	defer ctlSrv.Close()
 
 	w, h := win.Size()
 	log.Debug().Msgf("panel size (cells): %d, %d", w, h)
@@ -636,6 +668,53 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	})
 	menus.Connect()
 
+	var (
+		readyRep    chan preview.ControlResp
+		waitRep     chan preview.ControlResp
+		waitTimer   *time.Timer
+		waitTick    <-chan time.Time
+		updatesSeen int
+	)
+	sizeResp := func() preview.ControlResp {
+		sz := vx.Size()
+		return preview.ControlResp{OK: true, Width: sz.XPixel, Height: sz.YPixel, Cols: sz.Cols, Rows: sz.Rows}
+	}
+	maybeReplyReady := func() {
+		if readyRep == nil {
+			return
+		}
+		sz := vx.Size()
+		if sz.XPixel > 0 && sz.YPixel > 0 && updatesSeen > 0 {
+			readyRep <- sizeResp()
+			readyRep = nil
+		}
+	}
+	synthHitPos := func(modName, region string) (col, xPx, yPx int, ok bool) {
+		side, idx, found := engine.FindSlot(modName)
+		if !found {
+			return 0, 0, 0, false
+		}
+		c0, c1, ok := lay.Span(tui.Hit{Side: int(side), Index: idx, Region: region})
+		if !ok && region == "" {
+			for c := range w {
+				if h, hitOK := lay.HitAt(c, true); hitOK && h.Side == int(side) && h.Index == idx {
+					c0, c1, ok = c, c+1, true
+					break
+				}
+			}
+		}
+		if !ok {
+			return 0, 0, 0, false
+		}
+		sz := vx.Size()
+		col = (c0 + c1 - 1) / 2
+		cw := 1
+		if sz.Cols > 0 {
+			cw = max(sz.XPixel/sz.Cols, 1)
+		}
+		return col, col*cw + cw/2, max(sz.YPixel/2, 1), true
+	}
+
 	for {
 		if pending != nil {
 			ev := pending
@@ -651,20 +730,24 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			if handleScreen(ev) {
 				return 0
 			}
+			maybeReplyReady()
 
 		case u := <-engine.Updates():
 			lay.SetSnapshot(int(u.Side), u.Index, u.Levels)
+			updatesSeen++
 			// Coalesce whatever else is already queued before rendering.
 			for {
 				select {
 				case u = <-engine.Updates():
 					lay.SetSnapshot(int(u.Side), u.Index, u.Levels)
+					updatesSeen++
 					continue
 				default:
 				}
 				break
 			}
 			render()
+			maybeReplyReady()
 
 		case s := <-userSignals:
 			log.Debug().Msgf("full render: %s", canonicalSignalName(s))
@@ -743,6 +826,63 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				if revOn {
 					render()
 				}
+			}
+
+		case call := <-ctlSrv.Calls():
+			switch call.Req.Op {
+			case "ready":
+				sz := vx.Size()
+				if sz.XPixel > 0 && sz.YPixel > 0 && updatesSeen > 0 {
+					call.Reply <- sizeResp()
+				} else {
+					readyRep = call.Reply
+				}
+			case "info":
+				call.Reply <- sizeResp()
+			case "hover":
+				col, xPx, yPx, ok := synthHitPos(call.Req.Module, call.Req.Region)
+				if !ok {
+					call.Reply <- preview.ControlResp{Error: fmt.Sprintf("module %q not found", call.Req.Module)}
+					break
+				}
+				handleScreen(vaxis.Mouse{EventType: vaxis.EventMotion, Col: col, Row: 0, XPixel: xPx, YPixel: yPx})
+				render()
+				call.Reply <- sizeResp()
+			case "press":
+				col, xPx, yPx, ok := synthHitPos(call.Req.Module, call.Req.Region)
+				if !ok {
+					call.Reply <- preview.ControlResp{Error: fmt.Sprintf("module %q not found", call.Req.Module)}
+					break
+				}
+				handleScreen(vaxis.Mouse{EventType: vaxis.EventMotion, Col: col, Row: 0, XPixel: xPx, YPixel: yPx})
+				handleScreen(vaxis.Mouse{EventType: vaxis.EventPress, Button: vaxis.MouseLeftButton, Col: col, Row: 0, XPixel: xPx, YPixel: yPx})
+				render()
+				call.Reply <- sizeResp()
+			case "leave":
+				handleScreen(vaxis.Mouse{EventType: vaxis.EventLeave})
+				render()
+				call.Reply <- sizeResp()
+			case "wait":
+				d := time.Duration(max(call.Req.Ms, 1)) * time.Millisecond
+				if waitTimer != nil {
+					waitTimer.Stop()
+				}
+				waitTimer = time.NewTimer(d)
+				waitTick = waitTimer.C
+				waitRep = call.Reply
+			case "quit":
+				call.Reply <- preview.ControlResp{OK: true}
+				return 0
+			default:
+				call.Reply <- preview.ControlResp{Error: "unknown op " + call.Req.Op}
+			}
+
+		case <-waitTick:
+			waitTimer, waitTick = nil, nil
+			render()
+			if waitRep != nil {
+				waitRep <- sizeResp()
+				waitRep = nil
 			}
 
 		case <-frameTick:

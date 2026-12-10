@@ -60,11 +60,50 @@ type Engine struct {
 
 	// set before Start, read by every runner
 	effects *effects.Set
+	factory func(*config.Instance) module.Module
 }
 
 // SetEffects gives modules the effects the bar's pipeline holds. Call it
 // before Start; nil, the default, makes every effect handle inert.
 func (e *Engine) SetEffects(s *effects.Set) { e.effects = s }
+
+// overrides module instantiation for deterministic preview fixtures.
+func (e *Engine) SetModuleFactory(fn func(*config.Instance) module.Module) { e.factory = fn }
+
+// finds the first slot matching name (or name#n for the nth occurrence, 1-based).
+func (e *Engine) FindSlot(name string) (Side, int, bool) {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	target := name
+	want := 1
+	if i := len(name) - 1; i > 0 {
+		for i > 0 && name[i] >= '0' && name[i] <= '9' {
+			i--
+		}
+		if i > 0 && name[i] == '#' && i < len(name)-1 {
+			n := 0
+			for _, ch := range name[i+1:] {
+				n = n*10 + int(ch-'0')
+			}
+			if n > 0 {
+				target = name[:i]
+				want = n
+			}
+		}
+	}
+	seen := 0
+	for s, side := range e.sides {
+		for idx, r := range side {
+			if r.in().Name == target {
+				seen++
+				if seen == want {
+					return Side(s), idx, true
+				}
+			}
+		}
+	}
+	return 0, 0, false
+}
 
 // New builds an engine for a compiled bar. Call Start to launch modules.
 func New(bar *config.Bar, log zerolog.Logger) *Engine {

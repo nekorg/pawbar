@@ -23,6 +23,7 @@ import (
 	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/internal/monitor"
+	"github.com/nekorg/pawbar/internal/preview"
 	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/rs/zerolog"
 )
@@ -429,6 +430,12 @@ func (s *supervisor) startKitty(name string) (*barPanel, error) {
 	cfg.Env = monitor.WithOutput(nil, name)
 	if s.shaders != nil {
 		cfg.Env = append(cfg.Env, effects.Env+"="+shaderDir())
+	}
+	if v := os.Getenv(preview.FixtureEnv); v != "" {
+		cfg.Env = append(cfg.Env, preview.FixtureEnv+"="+v)
+	}
+	if v := os.Getenv(preview.ControlEnv); v != "" {
+		cfg.Env = append(cfg.Env, preview.ControlEnv+"="+v)
 	}
 
 	var (

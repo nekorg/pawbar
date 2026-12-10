@@ -609,7 +609,11 @@ func activeWorkspace(n *I3Node) *I3Node {
 }
 
 func maxFullscreenMode(n *I3Node) int {
-	best := n.FullscreenMode
+	best := 0
+	// sway sets fullscreen_mode=1 on workspace containers themselves
+	if n.Type != "workspace" {
+		best = n.FullscreenMode
+	}
 	if best >= 2 {
 		return 2
 	}

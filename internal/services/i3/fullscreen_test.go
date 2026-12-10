@@ -147,4 +147,28 @@ func TestFullscreenOutputs(t *testing.T) {
 			t.Fatalf("global fullscreen should mark all outputs, got %v", got)
 		}
 	})
+
+	t.Run("sway workspace fullscreen_mode ignored", func(t *testing.T) {
+		root := &I3Node{
+			Type: "root",
+			Nodes: []I3Node{
+				{
+					Type:  "output",
+					Name:  "HEADLESS-1",
+					Focus: []int{10},
+					Nodes: []I3Node{
+						{
+							ID:             10,
+							Type:           "workspace",
+							FullscreenMode: 1,
+						},
+					},
+				},
+			},
+		}
+		got := FullscreenOutputs(root)
+		if got["HEADLESS-1"] {
+			t.Fatalf("empty sway workspace should not report fullscreen, got %v", got)
+		}
+	})
 }

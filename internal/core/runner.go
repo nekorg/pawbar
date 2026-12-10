@@ -140,7 +140,11 @@ func (r *runner) start() {
 		return
 	}
 
-	r.mod = r.in().Def.New()
+	if r.eng.factory != nil {
+		r.mod = r.eng.factory(r.in())
+	} else {
+		r.mod = r.in().Def.New()
+	}
 	opts, err := r.in().Table.ResolveOptions(nil)
 	if err != nil {
 		r.park(err.Error())

@@ -33,6 +33,9 @@ func RuntimePath(ext string) string {
 // Key names this compositor session, empty when there is nothing to name it
 // by. Anything else keyed to a running pawbar is built from it.
 func Key() string {
+	if k := os.Getenv("PAWBAR_SESSION_KEY"); k != "" {
+		return k
+	}
 	if d := os.Getenv("WAYLAND_DISPLAY"); d != "" {
 		return filepath.Base(d)
 	}
