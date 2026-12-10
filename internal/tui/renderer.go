@@ -28,6 +28,7 @@ type Hit struct {
 	Index  int
 	Region string
 	Shape  vaxis.MouseShape
+	Group  int // innermost enclosing group ID, 0 if none
 }
 
 // imgCell marks the first reserved column of an icon segment: the runtime
@@ -55,6 +56,10 @@ type cell struct {
 	// pixel-padding insets/values from textrun, for shader alignment
 	insetL, insetR int
 	padL, padR     int
+	// ancestor group IDs enclosing this cell, outer to inner (shared immutable slice)
+	groups []int
+	// active marks cells from segments with "active" or "focused" state
+	active bool
 }
 
 // iconInset leaves a pixel of breathing room around a drawn tray icon.
@@ -121,6 +126,12 @@ type Layout struct {
 	gapCells      []cell
 	shrinkMin     int
 
+	groups     []*config.Group
+	groupByID  map[int]*config.Group
+	groupGap   map[int][]cell
+	slotGroups [3][][]int
+	drawerOpen map[int]bool
+
 	// icons holds encoded Kitty graphics keyed by content and cell size.
 	// Encoding is async and Draw must place the same image every frame, so
 	// images are created once and reused; seen tracks which survived the
@@ -182,10 +193,107 @@ func (lay *Layout) Configure(w int, settings config.BarSettings, gapStyle vaxis.
 	// neighbour the pointer is leaning toward.
 	lay.gapCells = lay.textToCells(settings.Gap, gapStyle, Hit{}, false, true)
 	lay.shrinkMin = settings.ShrinkMin
+	lay.rebuildGroupGaps()
 	// kitty can report mouse events at the very edge, one past width.
 	lay.state = make([]cell, lay.width+1)
 	lay.occ = make([]bool, lay.width)
 	lay.Invalidate()
+}
+
+// SetGroups configures group containers and per-slot ancestor chains.
+func (lay *Layout) SetGroups(groups []*config.Group, slotGroups [3][][]int) {
+	lay.groups = groups
+	lay.groupByID = make(map[int]*config.Group, len(groups))
+	prevOpen := lay.drawerOpen
+	lay.drawerOpen = make(map[int]bool)
+	for _, g := range groups {
+		lay.groupByID[g.ID] = g
+		if g.Drawer != nil && prevOpen[g.ID] {
+			lay.drawerOpen[g.ID] = true
+		}
+	}
+	lay.slotGroups = slotGroups
+	lay.rebuildGroupGaps()
+	lay.Invalidate()
+}
+
+func (lay *Layout) rebuildGroupGaps() {
+	if len(lay.groups) == 0 {
+		lay.groupGap = nil
+		return
+	}
+	lay.groupGap = make(map[int][]cell, len(lay.groups))
+	for _, g := range lay.groups {
+		if g.HasGap && g.Gap != "" {
+			lay.groupGap[g.ID] = lay.textToCells(g.Gap, g.GapStyle, Hit{Side: g.Side, Index: -1, Group: g.ID}, false, true)
+		}
+	}
+}
+
+// SetDrawerOpen expands or collapses a drawer group, returning whether its state changed.
+func (lay *Layout) SetDrawerOpen(groupID int, open bool) bool {
+	if lay.drawerOpen == nil {
+		lay.drawerOpen = make(map[int]bool)
+	}
+	if lay.drawerOpen[groupID] == open {
+		return false
+	}
+	if open {
+		lay.drawerOpen[groupID] = true
+	} else {
+		delete(lay.drawerOpen, groupID)
+	}
+	return true
+}
+
+// DrawerOpen reports whether a drawer group is currently expanded.
+func (lay *Layout) DrawerOpen(groupID int) bool {
+	return lay.drawerOpen[groupID]
+}
+
+// GroupAt returns the innermost group ID covering col (including group padding and inner gap), or 0.
+func (lay *Layout) GroupAt(col int) int {
+	if col < 0 || col >= len(lay.state) {
+		return 0
+	}
+	gs := lay.state[col].groups
+	if len(gs) == 0 {
+		return 0
+	}
+	return gs[len(gs)-1]
+}
+
+// GroupCursor returns the effective cursor shape for groupID (walking ancestors), or default.
+func (lay *Layout) GroupCursor(groupID int) vaxis.MouseShape {
+	for id := groupID; id != 0; {
+		g := lay.groupByID[id]
+		if g == nil {
+			break
+		}
+		if g.Cursor != "" && g.Cursor != vaxis.MouseShapeDefault {
+			return g.Cursor
+		}
+		id = g.Parent
+	}
+	return vaxis.MouseShapeDefault
+}
+
+// GroupAncestors returns outer-to-inner group IDs ending at groupID.
+func (lay *Layout) GroupAncestors(groupID int) []int {
+	if groupID == 0 {
+		return nil
+	}
+	var rev []int
+	for id := groupID; id != 0; {
+		g := lay.groupByID[id]
+		if g == nil {
+			break
+		}
+		rev = append(rev, id)
+		id = g.Parent
+	}
+	slices.Reverse(rev)
+	return rev
 }
 
 // SetSlotCounts sizes the snapshot store: one slot per module instance.
@@ -392,6 +500,157 @@ func (c *cell) content() uint64 {
 	return h
 }
 
+// GroupSpan is the rendered horizontal span of one visible group container.
+type GroupSpan struct {
+	ID             int
+	C0, C1         int
+	InsetL, InsetR int
+	PadL, PadR     int
+	X0, X1         int
+	Content        uint64
+}
+
+// GroupSpans returns rendered spans for all visible groups in outer-to-inner order.
+func (lay *Layout) GroupSpans(cw int) []GroupSpan {
+	if len(lay.groups) == 0 {
+		return nil
+	}
+	type acc struct {
+		c0, c1  int
+		content uint64
+	}
+	bounds := make(map[int]*acc, len(lay.groups))
+	for col, c := range lay.state {
+		if len(c.groups) == 0 {
+			continue
+		}
+		ch := c.content()
+		for _, gid := range c.groups {
+			a, ok := bounds[gid]
+			if !ok {
+				bounds[gid] = &acc{c0: col, c1: col + 1, content: ch}
+			} else {
+				a.c1 = col + 1
+				a.content = a.content*31 + ch
+			}
+		}
+	}
+	out := make([]GroupSpan, 0, len(bounds))
+	for _, g := range lay.groups {
+		a, ok := bounds[g.ID]
+		if !ok {
+			continue
+		}
+		il, ir := lay.state[a.c0].insetL, lay.state[a.c1-1].insetR
+		pl, pr := lay.state[a.c0].padL, lay.state[a.c1-1].padR
+		x0 := a.c0*cw + il
+		x1 := a.c1*cw - ir
+		if x1 < x0 {
+			x1 = x0
+		}
+		out = append(out, GroupSpan{
+			ID: g.ID, C0: a.c0, C1: a.c1,
+			InsetL: il, InsetR: ir, PadL: pl, PadR: pr,
+			X0: x0, X1: x1, Content: a.content,
+		})
+	}
+	return out
+}
+
+// GroupSpanPx returns the rendered pixel horizontal bounds [x0, x1) of groupID.
+func (lay *Layout) GroupSpanPx(groupID, cw int) (x0, x1 int, ok bool) {
+	if groupID == 0 || cw <= 0 {
+		return 0, 0, false
+	}
+	c0, c1 := -1, 0
+	for col, c := range lay.state {
+		if slices.Contains(c.groups, groupID) {
+			if c0 < 0 {
+				c0 = col
+			}
+			c1 = col + 1
+		}
+	}
+	if c0 < 0 {
+		return 0, 0, false
+	}
+	x0 = c0*cw + lay.state[c0].insetL
+	x1 = c1*cw - lay.state[c1-1].insetR
+	if x1 < x0 {
+		x1 = x0
+	}
+	return x0, x1, true
+}
+
+// ActiveSpanPx returns the pixel bounds [x0, x1) of active-marked cells in one slot.
+func (lay *Layout) ActiveSpanPx(side, idx, cw int) (x0, x1 int, ok bool) {
+	if cw <= 0 {
+		return 0, 0, false
+	}
+	c0, c1 := -1, 0
+	for col, c := range lay.state {
+		if c.active && c.hasMod && !c.isSpacer && c.hit.Side == side && c.hit.Index == idx {
+			if c0 < 0 {
+				c0 = col
+			}
+			c1 = col + 1
+		}
+	}
+	if c0 < 0 {
+		return 0, 0, false
+	}
+	x0 = c0*cw + lay.state[c0].insetL
+	x1 = c1*cw - lay.state[c1-1].insetR
+	if x1 < x0 {
+		x1 = x0
+	}
+	return x0, x1, true
+}
+
+// GroupActiveSpanPx returns the pixel bounds [x0, x1) of active-marked cells inside groupID.
+func (lay *Layout) GroupActiveSpanPx(groupID, cw int) (x0, x1 int, ok bool) {
+	if groupID == 0 || cw <= 0 {
+		return 0, 0, false
+	}
+	c0, c1 := -1, 0
+	for col, c := range lay.state {
+		if c.active && slices.Contains(c.groups, groupID) {
+			if c0 < 0 {
+				c0 = col
+			}
+			c1 = col + 1
+		}
+	}
+	if c0 < 0 {
+		return 0, 0, false
+	}
+	x0 = c0*cw + lay.state[c0].insetL
+	x1 = c1*cw - lay.state[c1-1].insetR
+	if x1 < x0 {
+		x1 = x0
+	}
+	return x0, x1, true
+}
+
+// GroupHoverSpanPx returns the pixel bounds of the hovered child inside groupID.
+func (lay *Layout) GroupHoverSpanPx(groupID int, hoverHit Hit, hovering bool, cw int) (x0, x1 int, ok bool) {
+	if !hovering || groupID == 0 || cw <= 0 {
+		return 0, 0, false
+	}
+	if !slices.Contains(lay.GroupAncestors(hoverHit.Group), groupID) {
+		return 0, 0, false
+	}
+	return lay.SpanPx(hoverHit, cw)
+}
+
+// ModuleHoverSpanPx returns the pixel bounds of the hovered region inside one slot.
+func (lay *Layout) ModuleHoverSpanPx(side, idx int, hoverHit Hit, hovering bool, cw int) (x0, x1 int, ok bool) {
+	if !hovering || cw <= 0 || hoverHit.Side != side || hoverHit.Index != idx {
+		return 0, 0, false
+	}
+	return lay.SpanPx(hoverHit, cw)
+}
+
 // EffectRuns are the effects as of the last Render, left to right; where
 // effects overlap, in the order the segment listed them.
 func (lay *Layout) EffectRuns() []EffectRun {
@@ -399,8 +658,12 @@ func (lay *Layout) EffectRuns() []EffectRun {
 	for col, c := range lay.state {
 		var next []EffectRun
 		for _, a := range c.fx {
+			usesRects := a.Params().Decl() != nil && a.Params().Decl().UsesRects
 			i := slices.IndexFunc(open, func(r EffectRun) bool {
-				return r.Hit.Side == c.hit.Side && r.Hit.Index == c.hit.Index && r.Hit.Region == c.hit.Region && r.Effect.Same(a)
+				if r.Hit.Side != c.hit.Side || r.Hit.Index != c.hit.Index || !r.Effect.Same(a) {
+					return false
+				}
+				return usesRects || r.Hit.Region == c.hit.Region
 			})
 			if i >= 0 {
 				r := open[i]
@@ -408,15 +671,22 @@ func (lay *Layout) EffectRuns() []EffectRun {
 				r.InsetR = c.insetR
 				r.PadR = c.padR
 				r.Content = r.Content*31 + c.content()
+				if usesRects {
+					r.Hit.Region = ""
+				}
 				next = append(next, r)
 				open = slices.Delete(open, i, i+1)
 				continue
+			}
+			hit := c.hit
+			if usesRects {
+				hit.Region = ""
 			}
 			next = append(next, EffectRun{
 				C0: col, C1: col + 1,
 				InsetL: c.insetL, InsetR: c.insetR,
 				PadL: c.padL, PadR: c.padR,
-				Hit: c.hit, Effect: a, Content: c.content(),
+				Hit: hit, Effect: a, Content: c.content(),
 			})
 		}
 		out = append(out, open...)

@@ -9,6 +9,7 @@ package module
 import (
 	"fmt"
 	"image"
+	"slices"
 	"strings"
 
 	"go.rockorager.dev/vaxis"
@@ -30,13 +31,15 @@ type Segment struct {
 	// PadLeftPx, PadRightPx are pixel padding edges on this segment (logical px)
 	PadLeftPx  int
 	PadRightPx int
+	// Active marks segments carrying the "active" or "focused" state for active_rect tracking
+	Active bool
 }
 
 // Equal reports whether two segments would draw identically. The runtime
 // uses it to skip re-publishing unchanged output.
 func (s Segment) Equal(o Segment) bool {
 	if s.Style != o.Style || s.Region != o.Region || s.Shape != o.Shape ||
-		s.PadLeftPx != o.PadLeftPx || s.PadRightPx != o.PadRightPx ||
+		s.PadLeftPx != o.PadLeftPx || s.PadRightPx != o.PadRightPx || s.Active != o.Active ||
 		!sameEffects(s.Effects, o.Effects) || !sameEffectSpec(s.HoverGlow, o.HoverGlow) {
 		return false
 	}
@@ -114,7 +117,7 @@ type Resolved struct {
 	Shape        vaxis.MouseShape
 	Padding      Padding
 	Formatter    Formatter
-	ApplyEffects func([]Applied) []Applied
+	ApplyEffects func([]Applied, P) []Applied
 	Glow         *EffectSpec
 }
 
@@ -190,11 +193,11 @@ func (w *Writer) Text(data P, opts ...SegOpt) {
 		// without disturbing the rigid text around them.
 		var segs []Segment
 		for _, p := range parts {
-			if seg, ok := w.segment(p.Text, p.Shrink, o, r); ok {
+			if seg, ok := w.segment(p.Text, p.Shrink, o, r, data); ok {
 				segs = append(segs, seg)
 			}
 		}
-		segs = w.padSegments(segs, o, r)
+		segs = w.padSegments(segs, o, r, data)
 		levels = append(levels, segs)
 	}
 	w.ops = append(w.ops, op{levels: levels})
@@ -204,8 +207,8 @@ func (w *Writer) Text(data P, opts ...SegOpt) {
 func (w *Writer) Raw(s string, opts ...SegOpt) {
 	o := applyOpts(opts)
 	r := w.resolve(o.states)
-	if seg, ok := w.segment(s, 0, o, r); ok {
-		w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r)}})
+	if seg, ok := w.segment(s, 0, o, r, nil); ok {
+		w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil)}})
 	}
 }
 
@@ -227,7 +230,7 @@ func (w *Writer) Icon(img image.Image, key string, cells int, opts ...SegOpt) {
 	}
 	fx := o.effects
 	if r.ApplyEffects != nil {
-		fx = r.ApplyEffects(fx)
+		fx = r.ApplyEffects(fx, nil)
 	}
 	seg := Segment{
 		Style:     r.Style,
@@ -236,11 +239,16 @@ func (w *Writer) Icon(img image.Image, key string, cells int, opts ...SegOpt) {
 		Content:   Image{Img: img, Key: key, Cells: cells},
 		Effects:   fx,
 		HoverGlow: r.Glow,
+		Active:    isActiveStates(o.states),
 	}
-	w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r)}})
+	w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil)}})
 }
 
-func (w *Writer) padSegments(segs []Segment, o segOpts, r Resolved) []Segment {
+func isActiveStates(states []string) bool {
+	return slices.Contains(states, "active") || slices.Contains(states, "focused")
+}
+
+func (w *Writer) padSegments(segs []Segment, o segOpts, r Resolved, data P) []Segment {
 	if len(segs) == 0 || r.Padding.IsZero() {
 		return segs
 	}
@@ -248,14 +256,14 @@ func (w *Writer) padSegments(segs []Segment, o segOpts, r Resolved) []Segment {
 	if pad.Left.Value > 0 {
 		if pad.Left.Px {
 			segs[0].PadLeftPx += pad.Left.Value
-		} else if pseg, ok := w.segment(strings.Repeat(" ", pad.Left.Value), 0, o, r); ok {
+		} else if pseg, ok := w.segment(strings.Repeat(" ", pad.Left.Value), 0, o, r, data); ok {
 			segs = append([]Segment{pseg}, segs...)
 		}
 	}
 	if pad.Right.Value > 0 {
 		if pad.Right.Px {
 			segs[len(segs)-1].PadRightPx += pad.Right.Value
-		} else if pseg, ok := w.segment(strings.Repeat(" ", pad.Right.Value), 0, o, r); ok {
+		} else if pseg, ok := w.segment(strings.Repeat(" ", pad.Right.Value), 0, o, r, data); ok {
 			segs = append(segs, pseg)
 		}
 	}
@@ -294,7 +302,7 @@ func applyOpts(opts []SegOpt) segOpts {
 }
 
 // segment builds one text segment; empty text emits nothing.
-func (w *Writer) segment(text string, shrink int, o segOpts, r Resolved) (Segment, bool) {
+func (w *Writer) segment(text string, shrink int, o segOpts, r Resolved, data P) (Segment, bool) {
 	if text == "" {
 		return Segment{}, false
 	}
@@ -304,7 +312,7 @@ func (w *Writer) segment(text string, shrink int, o segOpts, r Resolved) (Segmen
 	}
 	fx := o.effects
 	if r.ApplyEffects != nil {
-		fx = r.ApplyEffects(fx)
+		fx = r.ApplyEffects(fx, data)
 	}
 	return Segment{
 		Style:     r.Style,
@@ -313,6 +321,7 @@ func (w *Writer) segment(text string, shrink int, o segOpts, r Resolved) (Segmen
 		Content:   Text{S: text, Shrink: shrink},
 		Effects:   fx,
 		HoverGlow: r.Glow,
+		Active:    isActiveStates(o.states),
 	}, true
 }
 
@@ -322,7 +331,7 @@ func (w *Writer) fixed(seg Segment) {
 }
 
 func (w *Writer) emit(text string, shrink int, o segOpts, r Resolved) {
-	if seg, ok := w.segment(text, shrink, o, r); ok {
+	if seg, ok := w.segment(text, shrink, o, r, nil); ok {
 		w.fixed(seg)
 	}
 }

@@ -392,6 +392,13 @@ type Entry struct {
 	// ClipID groups entries belonging to the same module/group so StageFx
 	// entries bind to their StageBg shape's mask() in O(1).
 	ClipID uint32
+	// FallbackClipID is tried if no StageBg mask matches ClipID (e.g. enclosing group pill).
+	FallbackClipID uint32
+	// ActiveRect and HoverRect carry spring-eased child bounds (x0, y0, x1, y1) when present.
+	HasActive  bool
+	ActiveRect [4]int
+	HasHover   bool
+	HoverRect  [4]int
 	// Since is the time since State changed, or since the trigger
 	Since time.Duration
 	Params Params
@@ -407,8 +414,22 @@ type Entry struct {
 	slots int
 }
 
-// block is the bytes of the entry's parameter and state blocks
-func (e *Entry) block() int { return len(e.Params.b) + len(e.state) }
+func (e *Entry) auxBytes() int {
+	if e.Params.decl == nil || !e.Params.decl.UsesRects || (!e.HasActive && !e.HasHover) {
+		return 0
+	}
+	n := 1
+	if e.HasActive {
+		n += 8
+	}
+	if e.HasHover {
+		n += 8
+	}
+	return n
+}
+
+// block is the bytes of the entry's parameter, state, and optional aux blocks
+func (e *Entry) block() int { return len(e.Params.b) + len(e.state) + e.auxBytes() }
 
 // state bits, as pawbar_v1.slang has them
 const (
@@ -417,10 +438,12 @@ const (
 )
 
 const (
-	format       = 3
+	format       = 4
 	fieldBytes   = 4
-	entryBytes   = 21
+	entryBytes   = 23
 	flagBgActive = 1
+	auxActive    = 1
+	auxHover     = 2
 	noClip       = 0xff
 	maxEntries   = 255
 	noSlots      = 0xffff
@@ -547,8 +570,34 @@ func encodeWith(
 	for i := range clipIdx {
 		clipIdx[i] = noClip
 	}
+	findMask := func(id uint32) uint8 {
+		if id == 0 {
+			return noClip
+		}
+		for j := len(use) - 1; j >= 0; j-- {
+			m := use[j]
+			if m.Params.decl != nil && m.Params.decl.HasMask && m.Params.decl.EffectiveStage() == StageBg && m.ClipID == id {
+				return uint8(j)
+			}
+		}
+		return noClip
+	}
 	for i, e := range use {
 		if e.Params.decl == nil || e.Params.decl.EffectiveStage() != StageFx {
+			continue
+		}
+		if e.ClipID != 0 {
+			if idx := findMask(e.ClipID); idx != noClip {
+				clipIdx[i] = idx
+				continue
+			}
+			if idx := findMask(e.FallbackClipID); idx != noClip {
+				clipIdx[i] = idx
+			}
+			continue
+		}
+		if idx := findMask(e.FallbackClipID); idx != noClip {
+			clipIdx[i] = idx
 			continue
 		}
 		for j := len(use) - 1; j >= 0; j-- {
@@ -556,12 +605,7 @@ func encodeWith(
 			if m.Params.decl == nil || !m.Params.decl.HasMask || m.Params.decl.EffectiveStage() != StageBg {
 				continue
 			}
-			if e.ClipID != 0 && m.ClipID != 0 {
-				if m.ClipID == e.ClipID {
-					clipIdx[i] = uint8(j)
-					break
-				}
-			} else if m.X0 == e.X0 && m.X1 == e.X1 && m.Y0 == e.Y0 && m.Y1 == e.Y1 {
+			if m.X0 == e.X0 && m.X1 == e.X1 && m.Y0 == e.Y0 && m.Y1 == e.Y1 {
 				clipIdx[i] = uint8(j)
 				break
 			}
@@ -600,6 +644,34 @@ func encodeWith(
 		t[20] = clipIdx[i]
 		off += copy(data[dataOff+off:], e.Params.b)
 		off += copy(data[dataOff+off:], e.state)
+		if e.auxBytes() > 0 {
+			shader.PutU16(t[21:], uint16(dataOff+off))
+			var rf uint8
+			if e.HasActive {
+				rf |= auxActive
+			}
+			if e.HasHover {
+				rf |= auxHover
+			}
+			data[dataOff+off] = rf
+			off++
+			if e.HasActive {
+				shader.PutU16(data[dataOff+off:], clampU16(e.ActiveRect[0]))
+				shader.PutU16(data[dataOff+off+2:], clampU16(e.ActiveRect[1]))
+				shader.PutU16(data[dataOff+off+4:], clampU16(e.ActiveRect[2]))
+				shader.PutU16(data[dataOff+off+6:], clampU16(e.ActiveRect[3]))
+				off += 8
+			}
+			if e.HasHover {
+				shader.PutU16(data[dataOff+off:], clampU16(e.HoverRect[0]))
+				shader.PutU16(data[dataOff+off+2:], clampU16(e.HoverRect[1]))
+				shader.PutU16(data[dataOff+off+4:], clampU16(e.HoverRect[2]))
+				shader.PutU16(data[dataOff+off+6:], clampU16(e.HoverRect[3]))
+				off += 8
+			}
+		} else {
+			shader.PutU16(t[21:], 0)
+		}
 	}
 	// bulk bytes after every block, each block pointing at its own
 	pblock := len(use) * entryBytes

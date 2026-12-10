@@ -8,6 +8,7 @@ package cmd
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/nekorg/pawbar/internal/effects"
@@ -33,15 +34,19 @@ type easeState struct {
 
 const easeEps = 1.0 / 512.0
 
-// pointerState tracks per-unit (slot + region) HOVER and PRESS bits, timestamps,
-// and asymmetric half-life eased hover/press floats (0..1) for shaders.
+// pointerState tracks per-unit (slot + region, group, and bar) HOVER and PRESS
+// bits, timestamps, and asymmetric half-life eased hover/press floats (0..1).
 type pointerState struct {
-	hoverHit tui.Hit
-	hovering bool
-	pressHit tui.Hit
-	pressing bool
-	changed  map[unitKey]slotStamp
-	eased    map[unitKey]*easeState
+	hoverHit    tui.Hit
+	hovering    bool
+	pressHit    tui.Hit
+	pressing    bool
+	hoverGroups []int
+	pressGroups []int
+	barHover    bool
+	barPress    bool
+	changed     map[unitKey]slotStamp
+	eased       map[unitKey]*easeState
 
 	hoverInMs  float64
 	hoverOutMs float64
@@ -59,8 +64,30 @@ func isPressButton(btn vaxis.MouseButton) bool {
 }
 
 func hitKey(h tui.Hit) unitKey { return unitKey{h.Side, h.Index, h.Region} }
+func groupKey(id int) unitKey  { return unitKey{side: -1, idx: id} }
+func barUnitKey() unitKey      { return unitKey{side: -2} }
 
 func (p *pointerState) bits(k unitKey) uint8 {
+	if k.side == -2 {
+		var s uint8
+		if p.barHover {
+			s |= effects.Hover
+		}
+		if p.barPress {
+			s |= effects.Press
+		}
+		return s
+	}
+	if k.side == -1 {
+		var s uint8
+		if slices.Contains(p.hoverGroups, k.idx) {
+			s |= effects.Hover
+		}
+		if slices.Contains(p.pressGroups, k.idx) {
+			s |= effects.Press
+		}
+		return s
+	}
 	var s uint8
 	if p.hovering && hitKey(p.hoverHit) == k {
 		s |= effects.Hover
@@ -96,7 +123,7 @@ func (p *pointerState) record(k unitKey, now time.Time) bool {
 
 // onLeave clears hover and press when the pointer leaves the bar.
 func (p *pointerState) onLeave(now time.Time) bool {
-	if !p.hovering && !p.pressing {
+	if !p.hovering && !p.pressing && len(p.hoverGroups) == 0 && len(p.pressGroups) == 0 && !p.barHover && !p.barPress {
 		return false
 	}
 	var touched []unitKey
@@ -106,8 +133,21 @@ func (p *pointerState) onLeave(now time.Time) bool {
 	if p.pressing {
 		touched = append(touched, hitKey(p.pressHit))
 	}
+	for _, g := range p.hoverGroups {
+		touched = append(touched, groupKey(g))
+	}
+	for _, g := range p.pressGroups {
+		touched = append(touched, groupKey(g))
+	}
+	if p.barHover || p.barPress {
+		touched = append(touched, barUnitKey())
+	}
 	p.hovering = false
 	p.pressing = false
+	p.hoverGroups = nil
+	p.pressGroups = nil
+	p.barHover = false
+	p.barPress = false
 	changed := false
 	for _, k := range touched {
 		if p.record(k, now) {
@@ -120,6 +160,10 @@ func (p *pointerState) onLeave(now time.Time) bool {
 // onMouse updates hover and press from one terminal mouse event and reports
 // whether any unit's effect state bits changed.
 func (p *pointerState) onMouse(ev vaxis.Mouse, hit tui.Hit, ok bool, now time.Time) bool {
+	return p.onMouseWithGroups(ev, hit, ok, nil, now)
+}
+
+func (p *pointerState) onMouseWithGroups(ev vaxis.Mouse, hit tui.Hit, ok bool, groups []int, now time.Time) bool {
 	var touched []unitKey
 	if p.hovering {
 		touched = append(touched, hitKey(p.hoverHit))
@@ -130,18 +174,41 @@ func (p *pointerState) onMouse(ev vaxis.Mouse, hit tui.Hit, ok bool, now time.Ti
 	if ok {
 		touched = append(touched, hitKey(hit))
 	}
+	for _, g := range p.hoverGroups {
+		touched = append(touched, groupKey(g))
+	}
+	for _, g := range p.pressGroups {
+		touched = append(touched, groupKey(g))
+	}
+	for _, g := range groups {
+		touched = append(touched, groupKey(g))
+	}
+	touched = append(touched, barUnitKey())
 
 	p.hoverHit, p.hovering = hit, ok
+	p.hoverGroups = slices.Clone(groups)
+	p.barHover = true
 	if p.pressing && (!ok || hitKey(hit) != hitKey(p.pressHit)) {
 		p.pressing = false
 	}
+	if len(p.pressGroups) > 0 && !slices.Equal(p.pressGroups, groups) {
+		p.pressGroups = nil
+	}
 	switch ev.EventType {
 	case vaxis.EventPress:
-		if ok && isPressButton(ev.Button) {
-			p.pressHit, p.pressing = hit, true
+		if isPressButton(ev.Button) {
+			p.barPress = true
+			if ok {
+				p.pressHit, p.pressing = hit, true
+			}
+			if len(groups) > 0 {
+				p.pressGroups = slices.Clone(groups)
+			}
 		}
 	case vaxis.EventRelease:
 		p.pressing = false
+		p.pressGroups = nil
+		p.barPress = false
 	}
 
 	changed := false
@@ -205,9 +272,7 @@ func (p *pointerState) step(now time.Time) bool {
 	return anyMoving
 }
 
-// easeFor returns the current CPU-eased hover and press values (0..1) for one unit.
-func (p *pointerState) easeFor(side, idx int, region string) (hover, press float32) {
-	k := unitKey{side, idx, region}
+func (p *pointerState) easeKey(k unitKey) (hover, press float32) {
 	if st, ok := p.eased[k]; ok {
 		return float32(st.hover), float32(st.press)
 	}
@@ -221,11 +286,20 @@ func (p *pointerState) easeFor(side, idx int, region string) (hover, press float
 	return hover, press
 }
 
-// stateFor returns the HOVER/PRESS bitmask and c.since duration for one unit.
-// Trigger effects count from triggerStart; other effects count from whichever
-// happened more recently: this unit's state changing or triggerStart.
-func (p *pointerState) stateFor(side, idx int, region string, triggerStart time.Time, isTrigger bool, now time.Time) (uint8, time.Duration) {
-	k := unitKey{side, idx, region}
+// easeFor returns the current CPU-eased hover and press values (0..1) for one unit.
+func (p *pointerState) easeFor(side, idx int, region string) (hover, press float32) {
+	return p.easeKey(unitKey{side, idx, region})
+}
+
+func (p *pointerState) easeGroup(id int) (hover, press float32) {
+	return p.easeKey(groupKey(id))
+}
+
+func (p *pointerState) easeBar() (hover, press float32) {
+	return p.easeKey(barUnitKey())
+}
+
+func (p *pointerState) stateKey(k unitKey, triggerStart time.Time, isTrigger bool, now time.Time) (uint8, time.Duration) {
 	state := p.bits(k)
 	if isTrigger {
 		if triggerStart.IsZero() {
@@ -241,4 +315,19 @@ func (p *pointerState) stateFor(side, idx int, region string, triggerStart time.
 		return state, 0
 	}
 	return state, max(0, now.Sub(origin))
+}
+
+// stateFor returns the HOVER/PRESS bitmask and c.since duration for one unit.
+// Trigger effects count from triggerStart; other effects count from whichever
+// happened more recently: this unit's state changing or triggerStart.
+func (p *pointerState) stateFor(side, idx int, region string, triggerStart time.Time, isTrigger bool, now time.Time) (uint8, time.Duration) {
+	return p.stateKey(unitKey{side, idx, region}, triggerStart, isTrigger, now)
+}
+
+func (p *pointerState) stateGroup(id int, triggerStart time.Time, isTrigger bool, now time.Time) (uint8, time.Duration) {
+	return p.stateKey(groupKey(id), triggerStart, isTrigger, now)
+}
+
+func (p *pointerState) stateBar(triggerStart time.Time, isTrigger bool, now time.Time) (uint8, time.Duration) {
+	return p.stateKey(barUnitKey(), triggerStart, isTrigger, now)
 }

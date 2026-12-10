@@ -116,6 +116,11 @@ public struct Ctx {
     public float press;
     // active bg shape coverage mask (0..1), 1.0 when none
     public float clip;
+    // spring-eased active child/region rect and hovered child/region rect (x0, y0, x1, y1)
+    public float4 active_rect;
+    public float4 hover_rect;
+    public bool has_active;
+    public bool has_hover;
     // backdrop color from bg/bg_post pass at this pixel, premultiplied
     public float4 backdrop;
     // seconds since Trigger (for Trigger effects) or since state last changed
@@ -187,11 +192,13 @@ public struct Ctx {
 
 // what follows is for the code pawbar generates, effects have no use for it
 
-static const uint FORMAT = 3u;
-static const uint ENTRY = 21u;
+static const uint FORMAT = 4u;
+static const uint ENTRY = 23u;
 // pawbar's fields, the store's follow
 static const uint FIELDS = 4u;
 static const uint FLAG_BG_ACTIVE = 1u;
+static const uint AUX_ACTIVE = 1u;
+static const uint AUX_HOVER = 2u;
 public static const uint NO_SLOTS = 0xffffu;
 public static const uint NO_CLIP = 0xffu;
 
@@ -209,6 +216,7 @@ public struct Pv1Entry {
     public uint effect;
     public uint params;
     public uint clip_idx;
+    public uint aux;
     public Ctx c;
 };
 
@@ -300,6 +308,7 @@ pv1_entry(Pv1Frame f, uint i) {
     e.effect = data_byte(f.s, f.t, f.d, o + 4u);
     e.params = data_u16(f.s, f.t, f.d, o + 8u);
     e.clip_idx = data_byte(f.s, f.t, f.d, o + 20u);
+    e.aux = data_u16(f.s, f.t, f.d, o + 21u);
     e.c.px = float2(f.t.pos.x * vp.x - f.s.origin.x, (1.0 - f.t.pos.y) * vp.y);
     e.c.size = float2(float(f.s.width), vp.y);
     uint y0 = data_u16(f.s, f.t, f.d, o + 12u);
@@ -311,6 +320,10 @@ pv1_entry(Pv1Frame f, uint i) {
     e.c.hover = float(data_byte(f.s, f.t, f.d, o + 18u)) / 255.0;
     e.c.press = float(data_byte(f.s, f.t, f.d, o + 19u)) / 255.0;
     e.c.clip = 1.0;
+    e.c.active_rect = float4(0.0);
+    e.c.hover_rect = float4(0.0);
+    e.c.has_active = false;
+    e.c.has_hover = false;
     e.c.backdrop = float4(0.0);
     e.c.since = float(data_u16(f.s, f.t, f.d, o + 6u)) / 1000.0;
     float4 m = f.d.mouse_pos;
@@ -326,6 +339,28 @@ pv1_entry(Pv1Frame f, uint i) {
     e.c.slots = data_u16(f.s, f.t, f.d, o + 10u);
     e.c.bd_tex = 0u;
     return e;
+}
+
+public Ctx
+pv1_load_rects(Pv1Frame f, Ctx c, uint aux) {
+    if (aux == 0u)
+        return c;
+    uint rflags = data_byte(f.s, f.t, f.d, aux);
+    uint roff = aux + 1u;
+    if ((rflags & AUX_ACTIVE) != 0u) {
+        uint ay0 = data_u16(f.s, f.t, f.d, roff + 2u);
+        uint ay1 = data_u16(f.s, f.t, f.d, roff + 6u);
+        c.active_rect = float4(float(data_u16(f.s, f.t, f.d, roff)), float(ay0), float(data_u16(f.s, f.t, f.d, roff + 4u)), ay1 > 0u ? float(ay1) : c.size.y);
+        c.has_active = true;
+        roff += 8u;
+    }
+    if ((rflags & AUX_HOVER) != 0u) {
+        uint hy0 = data_u16(f.s, f.t, f.d, roff + 2u);
+        uint hy1 = data_u16(f.s, f.t, f.d, roff + 6u);
+        c.hover_rect = float4(float(data_u16(f.s, f.t, f.d, roff)), float(hy0), float(data_u16(f.s, f.t, f.d, roff + 4u)), hy1 > 0u ? float(hy1) : c.size.y);
+        c.has_hover = true;
+    }
+    return c;
 }
 
 public bool

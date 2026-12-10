@@ -13,38 +13,122 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/nekorg/pawbar/internal/effects"
+	"github.com/nekorg/pawbar/internal/template"
 	"gopkg.in/yaml.v3"
 )
 
 var effectColorRe = regexp.MustCompile(`^(@[a-z][a-z0-9_-]*|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$`)
 
 // EffectVal is one shader parameter value decoded from YAML: a number, bool,
-// 1 to 4 element number vector, or colour string ("#rrggbb[aa]" / "@name").
+// 1 to 4 element number vector, colour string ("#rrggbb[aa]" / "@name"), or a
+// Go text/template expression evaluated against module placeholder data.
 type EffectVal struct {
 	Nums  []float64
 	Color string
+	Expr  string
+	tmpl  *template.Template
 }
+
+// IsDynamic reports whether v is a template expression evaluated per render.
+func (v EffectVal) IsDynamic() bool { return v.tmpl != nil }
 
 // Equal reports whether a and b hold the same parameter value.
 func (a EffectVal) Equal(b EffectVal) bool {
-	return a.Color == b.Color && slices.Equal(a.Nums, b.Nums)
+	return a.Color == b.Color && a.Expr == b.Expr && slices.Equal(a.Nums, b.Nums)
 }
 
-// Apply writes v into param on p.
-func (v EffectVal) Apply(p effects.Params, param string) error {
-	if v.Color != "" {
-		if strings.HasPrefix(v.Color, "@") {
-			return p.SetTheme(param, v.Color)
-		}
-		return p.SetColorHex(param, v.Color)
+func (v EffectVal) clone() EffectVal {
+	return EffectVal{Nums: slices.Clone(v.Nums), Color: v.Color, Expr: v.Expr, tmpl: v.tmpl}
+}
+
+// IsStateParam reports whether param names a writable State field on p.
+func IsStateParam(p effects.Params, param string) bool {
+	d := p.Decl()
+	if d == nil {
+		return false
 	}
-	return p.Set(param, v.Nums...)
+	f, ok := d.Field(param)
+	return ok && (f.Mode == effects.SetOnce || f.Mode == effects.Target)
 }
 
-// UnmarshalYAML decodes a scalar number, bool, colour string, or numeric
-// sequence (length 1 to 4).
+// Apply writes static value v into param (or writable State field) on p.
+func (v EffectVal) Apply(p effects.Params, param string) error {
+	return v.ApplyWithData(p, param, nil)
+}
+
+// ApplyWithData evaluates v (executing its template when dynamic) and writes
+// the result into param or writable State field on p.
+func (v EffectVal) ApplyWithData(p effects.Params, param string, data P) error {
+	val := v
+	if v.tmpl != nil {
+		var err error
+		val, err = v.eval(data)
+		if err != nil {
+			return err
+		}
+	}
+	if val.Color != "" {
+		if strings.HasPrefix(val.Color, "@") {
+			return p.SetTheme(param, val.Color)
+		}
+		return p.SetColorHex(param, val.Color)
+	}
+	if IsStateParam(p, param) {
+		return p.SetStateIfChanged(param, val.Nums...)
+	}
+	return p.Set(param, val.Nums...)
+}
+
+func (v EffectVal) eval(data P) (EffectVal, error) {
+	var b strings.Builder
+	if err := v.tmpl.Execute(&b, map[string]any(data)); err != nil {
+		return EffectVal{}, err
+	}
+	return parseDynamicEffectVal(strings.TrimSpace(b.String()))
+}
+
+func parseDynamicEffectVal(s string) (EffectVal, error) {
+	if s == "" {
+		return EffectVal{}, fmt.Errorf("expression evaluated to empty string")
+	}
+	if effectColorRe.MatchString(s) {
+		return EffectVal{Color: s}, nil
+	}
+	if s == "true" {
+		return EffectVal{Nums: []float64{1}}, nil
+	}
+	if s == "false" {
+		return EffectVal{Nums: []float64{0}}, nil
+	}
+	parts := strings.FieldsFunc(s, func(r rune) bool {
+		return r == ',' || unicode.IsSpace(r)
+	})
+	if len(parts) < 1 || len(parts) > 4 {
+		return EffectVal{}, fmt.Errorf("expected number, bool, 1-4 vector, or colour, got %q", s)
+	}
+	nums := make([]float64, len(parts))
+	for i, part := range parts {
+		switch part {
+		case "true":
+			nums[i] = 1
+		case "false":
+			nums[i] = 0
+		default:
+			f, err := strconv.ParseFloat(part, 64)
+			if err != nil {
+				return EffectVal{}, fmt.Errorf("invalid value %q in %q", part, s)
+			}
+			nums[i] = f
+		}
+	}
+	return EffectVal{Nums: nums}, nil
+}
+
+// UnmarshalYAML decodes a scalar number, bool, colour string, template
+// expression string containing "{{", or numeric sequence (length 1 to 4).
 func (v *EffectVal) UnmarshalYAML(n *yaml.Node) error {
 	switch n.Kind {
 	case yaml.ScalarNode:
@@ -64,11 +148,22 @@ func (v *EffectVal) UnmarshalYAML(n *yaml.Node) error {
 			v.Nums = []float64{f}
 			return nil
 		}
-		if n.Tag == "!!str" && effectColorRe.MatchString(n.Value) {
-			v.Color = n.Value
-			return nil
+		if n.Tag == "!!str" {
+			if effectColorRe.MatchString(n.Value) {
+				v.Color = n.Value
+				return nil
+			}
+			if strings.Contains(n.Value, "{{") {
+				t, err := parseTemplate(n.Value)
+				if err != nil {
+					return fmt.Errorf("invalid expression %q: %w", n.Value, err)
+				}
+				v.Expr = n.Value
+				v.tmpl = t
+				return nil
+			}
 		}
-		return fmt.Errorf("expected number, bool, vector, or colour (#rrggbb / @name), got %q", n.Value)
+		return fmt.Errorf("expected number, bool, vector, colour (#rrggbb / @name), or {{ template }}, got %q", n.Value)
 	case yaml.SequenceNode:
 		if len(n.Content) < 1 || len(n.Content) > 4 {
 			return fmt.Errorf("vector must have 1 to 4 elements, got %d", len(n.Content))
@@ -126,7 +221,7 @@ func (s EffectSpec) Clone() EffectSpec {
 	if len(s.Params) > 0 {
 		out.Params = make(map[string]EffectVal, len(s.Params))
 		for k, v := range s.Params {
-			out.Params[k] = EffectVal{Nums: slices.Clone(v.Nums), Color: v.Color}
+			out.Params[k] = v.clone()
 		}
 	}
 	return out
@@ -191,7 +286,7 @@ func (e *Effects) Over(base *Effects) *Effects {
 					merged.Params = make(map[string]EffectVal, len(spec.Params))
 				}
 				for k, v := range spec.Params {
-					merged.Params[k] = EffectVal{Nums: slices.Clone(v.Nums), Color: v.Color}
+					merged.Params[k] = v.clone()
 				}
 			}
 			out.Items[name] = merged

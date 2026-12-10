@@ -58,6 +58,35 @@ func (p Params) SetState(name string, v ...float64) error {
 	return nil
 }
 
+// SetStateIfChanged updates a writable State field only on first write or when
+// any clamped component changed, preserving monotonic write sequences for easing.
+func (p Params) SetStateIfChanged(name string, v ...float64) error {
+	if p.decl == nil {
+		return fmt.Errorf("effects: no effect to set %s on", name)
+	}
+	f, ok := p.decl.Field(name)
+	switch {
+	case !ok:
+		return fmt.Errorf("effects: no state %s", name)
+	case f.Mode == Own || f.Mode == Age:
+		return fmt.Errorf("effects: state %s belongs to the effect", name)
+	case len(v) != f.N:
+		return fmt.Errorf("effects: %s takes %d values, got %d", name, f.N, len(v))
+	}
+	changed := false
+	for i, x := range v {
+		clamped := min(max(x, f.Lo), f.Hi)
+		if p.state.n[f.Slot+i] == 0 || p.state.v[f.Slot+i] != clamped {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return p.SetState(name, v...)
+}
+
 // a slot's model of what the shader holds, for Target easing and for
 // kitty without persist
 type mirror struct {

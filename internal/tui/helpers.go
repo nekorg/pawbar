@@ -56,19 +56,159 @@ func (lay *Layout) buildBlocks() []block {
 
 // flatten lays a side's slots out as runs — one per segment, so the fitting
 // pass can shrink the elastic ones individually — dropping spacers that have
-// gone stranded and inserting the configured gap between neighbours.
+// gone stranded, inserting group padding/gaps, and auto-collapsing empty groups.
 func (lay *Layout) flatten(side int) []run {
 	visible := lay.visibleSlots(side)
+	if len(visible) == 0 {
+		return nil
+	}
 
 	var out []run
-	prevSpacer, first := false, true
-	for _, idx := range visible {
+	var prevPath []int
+	prevSpacer := false
+
+	for i, idx := range visible {
+		curPath := lay.slotGroupsOf(side, idx)
 		spacer := lay.isSpacer(side, idx)
-		if !first && len(lay.gapCells) > 0 && !prevSpacer && !spacer {
-			out = append(out, run{cells: clone(lay.gapCells)})
+
+		if i == 0 {
+			for d := range curPath {
+				if pad := lay.groupPadCells(side, curPath[d], false, curPath[:d+1]); len(pad) > 0 {
+					out = append(out, run{cells: pad})
+				}
+			}
+		} else {
+			lcp := commonPrefixLen(prevPath, curPath)
+			for d := len(prevPath) - 1; d >= lcp; d-- {
+				if pad := lay.groupPadCells(side, prevPath[d], true, prevPath[:d+1]); len(pad) > 0 {
+					out = append(out, run{cells: pad})
+				}
+			}
+			if !prevSpacer && !spacer {
+				if gap := lay.gapCellsFor(side, curPath[:lcp]); len(gap) > 0 {
+					out = append(out, run{cells: gap})
+				}
+			}
+			for d := lcp; d < len(curPath); d++ {
+				if pad := lay.groupPadCells(side, curPath[d], false, curPath[:d+1]); len(pad) > 0 {
+					out = append(out, run{cells: pad})
+				}
+			}
 		}
-		first, prevSpacer = false, spacer
+
 		out = append(out, lay.slotRuns(side, idx, spacer)...)
+		prevPath, prevSpacer = curPath, spacer
+	}
+
+	for d := len(prevPath) - 1; d >= 0; d-- {
+		if pad := lay.groupPadCells(side, prevPath[d], true, prevPath[:d+1]); len(pad) > 0 {
+			out = append(out, run{cells: pad})
+		}
+	}
+	return out
+}
+
+func commonPrefixLen(a, b []int) int {
+	n := min(len(a), len(b))
+	i := 0
+	for i < n && a[i] == b[i] {
+		i++
+	}
+	return i
+}
+
+func (lay *Layout) slotGroupsOf(side, idx int) []int {
+	if side < 0 || side > 2 || idx < 0 || idx >= len(lay.slotGroups[side]) {
+		return nil
+	}
+	return lay.slotGroups[side][idx]
+}
+
+func (lay *Layout) slotHiddenByDrawer(side, idx int) bool {
+	for _, gid := range lay.slotGroupsOf(side, idx) {
+		g := lay.groupByID[gid]
+		if g == nil || g.Drawer == nil || lay.drawerOpen[gid] {
+			continue
+		}
+		if idx < g.LeaderFirst || idx >= g.LeaderLast {
+			return true
+		}
+	}
+	return false
+}
+
+func (lay *Layout) groupPadCells(side, gid int, rightEdge bool, groups []int) []cell {
+	g := lay.groupByID[gid]
+	if g == nil {
+		return nil
+	}
+	edge := g.Padding.Left
+	if rightEdge {
+		edge = g.Padding.Right
+	}
+	if edge.Value <= 0 {
+		return nil
+	}
+	hit := Hit{Side: side, Index: -1, Group: gid, Shape: lay.GroupCursor(gid)}
+	if !edge.Px {
+		cells := lay.plainCells(strings.Repeat(" ", edge.Value), g.Style, hit, false, false)
+		for i := range cells {
+			cells[i].groups = groups
+		}
+		return cells
+	}
+	padPx := lay.padPxPhys(edge.Value)
+	cw := 8
+	if lay.shaper != nil {
+		if w, _ := lay.shaper.CellSize(); w > 0 {
+			cw = w
+		}
+	}
+	n := (padPx + cw - 1) / cw
+	cells := lay.plainCells(strings.Repeat(" ", n), g.Style, hit, false, false)
+	for i := range cells {
+		cells[i].groups = groups
+	}
+	if rightEdge {
+		cells[len(cells)-1].insetR = max(n*cw-padPx, 0)
+		cells[len(cells)-1].padR = padPx
+	} else {
+		cells[0].insetL = max(n*cw-padPx, 0)
+		cells[0].padL = padPx
+	}
+	return cells
+}
+
+func (lay *Layout) gapCellsFor(side int, sharedGroups []int) []cell {
+	for i := len(sharedGroups) - 1; i >= 0; i-- {
+		g := lay.groupByID[sharedGroups[i]]
+		if g == nil || !g.HasGap {
+			continue
+		}
+		gc := lay.groupGap[g.ID]
+		if len(gc) == 0 {
+			return nil
+		}
+		out := clone(gc)
+		inner := sharedGroups[len(sharedGroups)-1]
+		for j := range out {
+			out[j].groups = sharedGroups
+			out[j].hit.Side = side
+			out[j].hit.Group = inner
+		}
+		return out
+	}
+	if len(lay.gapCells) == 0 {
+		return nil
+	}
+	out := clone(lay.gapCells)
+	if len(sharedGroups) > 0 {
+		inner := sharedGroups[len(sharedGroups)-1]
+		for j := range out {
+			out[j].groups = sharedGroups
+			out[j].hit.Side = side
+			out[j].hit.Group = inner
+		}
 	}
 	return out
 }
@@ -86,18 +226,24 @@ func (lay *Layout) slotRuns(side, idx int, spacer bool) []run {
 		return levelCache[lvl].runs
 	}
 
+	groups := lay.slotGroupsOf(side, idx)
+	innerGroup := 0
+	if len(groups) > 0 {
+		innerGroup = groups[len(groups)-1]
+	}
+
 	var out []run
 	for _, seg := range lay.slotSegments(side, idx) {
-		hit := Hit{Side: side, Index: idx, Region: seg.Region, Shape: seg.Shape}
+		hit := Hit{Side: side, Index: idx, Region: seg.Region, Shape: seg.Shape, Group: innerGroup}
 		switch c := seg.Content.(type) {
 		case module.Image:
 			if c.Img == nil || c.Cells <= 0 {
 				continue
 			}
-			out = append(out, run{cells: withEffects(lay.padImageCells(imageCells(c, seg.Style, hit, spacer), seg, hit, spacer), seg.Effects, seg.HoverGlow)})
+			out = append(out, run{cells: tagCells(lay.padImageCells(imageCells(c, seg.Style, hit, spacer), seg, hit, spacer), seg.Effects, seg.HoverGlow, groups, seg.Active)})
 		case module.Text:
 			out = append(out, run{
-				cells:  withEffects(lay.textSegCells(c.S, seg, hit, true, spacer), seg.Effects, seg.HoverGlow),
+				cells:  tagCells(lay.textSegCells(c.S, seg, hit, true, spacer), seg.Effects, seg.HoverGlow, groups, seg.Active),
 				shrink: c.Shrink,
 			})
 		}
@@ -108,11 +254,13 @@ func (lay *Layout) slotRuns(side, idx int, spacer bool) []run {
 	return out
 }
 
-func withEffects(cells []cell, fx []module.Applied, glow *module.EffectSpec) []cell {
-	if len(fx) > 0 || glow != nil {
+func tagCells(cells []cell, fx []module.Applied, glow *module.EffectSpec, groups []int, active bool) []cell {
+	if len(fx) > 0 || glow != nil || len(groups) > 0 || active {
 		for i := range cells {
 			cells[i].fx = fx
 			cells[i].glow = glow
+			cells[i].groups = groups
+			cells[i].active = active
 		}
 	}
 	return cells
@@ -134,8 +282,10 @@ func (lay *Layout) isSpacer(side, idx int) bool {
 func (lay *Layout) visibleSlots(side int) []int {
 	n := len(lay.snapshots[side])
 	empty := make([]bool, n)
+	hidden := make([]bool, n)
 	for i := range n {
-		empty[i] = len(lay.slotSegments(side, i)) == 0
+		hidden[i] = lay.slotHiddenByDrawer(side, i)
+		empty[i] = hidden[i] || len(lay.slotSegments(side, i)) == 0
 	}
 
 	// anyL[i] reports whether any non-spacer slot below i has output,
@@ -143,7 +293,7 @@ func (lay *Layout) visibleSlots(side int) []int {
 	anyL, existsL := make([]bool, n+1), make([]bool, n+1)
 	for i := range n {
 		anyL[i+1], existsL[i+1] = anyL[i], existsL[i]
-		if lay.isSpacer(side, i) {
+		if hidden[i] || lay.isSpacer(side, i) {
 			continue
 		}
 		existsL[i+1] = true
@@ -152,7 +302,7 @@ func (lay *Layout) visibleSlots(side int) []int {
 	anyR, existsR := make([]bool, n+1), make([]bool, n+1)
 	for i := n - 1; i >= 0; i-- {
 		anyR[i], existsR[i] = anyR[i+1], existsR[i+1]
-		if lay.isSpacer(side, i) {
+		if hidden[i] || lay.isSpacer(side, i) {
 			continue
 		}
 		existsR[i] = true
@@ -161,6 +311,9 @@ func (lay *Layout) visibleSlots(side int) []int {
 
 	out := make([]int, 0, n)
 	for i := range n {
+		if hidden[i] {
+			continue
+		}
 		if lay.isSpacer(side, i) {
 			if (existsL[i] && !anyL[i]) || (existsR[i+1] && !anyR[i+1]) {
 				continue
@@ -409,7 +562,7 @@ func (lay *Layout) placeCell(x int, c cell) int {
 
 	for w := 1; w < c.c.Width; w++ {
 		empty := vaxis.Cell{Style: c.c.Style}
-		lay.state[x+w] = cell{c: empty, hit: c.hit, hasMod: c.hasMod, isSpacer: c.isSpacer, fx: c.fx, glow: c.glow}
+		lay.state[x+w] = cell{c: empty, hit: c.hit, hasMod: c.hasMod, isSpacer: c.isSpacer, fx: c.fx, glow: c.glow, groups: c.groups, active: c.active}
 	}
 	return x + c.c.Width
 }

@@ -141,7 +141,7 @@ func (t *Table) OptionStates() bool {
 // shipped-defaults mapping (nil when absent or disabled); themeBlock/
 // themeStates come from theme.defaults, already decoded.
 func buildTable(def module.Def, entry, defs *yaml.Node, theme *compiledTheme,
-	path string, issues *Issues,
+	inherited module.Block, path string, issues *Issues,
 ) *Table {
 	t := &Table{
 		def:            def,
@@ -173,7 +173,7 @@ func buildTable(def module.Def, entry, defs *yaml.Node, theme *compiledTheme,
 
 	checkKeys(entry, path, entryKeys, issues)
 	entryBlock := decodeBlock(entry, path, issues)
-	t.baseBlock = entryBlock.Over(theme.block.Over(defsBlock))
+	t.baseBlock = entryBlock.Over(inherited.Over(theme.block.Over(defsBlock)))
 
 	if len(def.Placeholders) > 0 && t.baseBlock.Format == nil && t.baseBlock.Template == nil {
 		issues.add(path, entry, "module %q needs a `format` or `template`", def.Name)

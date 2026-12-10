@@ -48,12 +48,14 @@ var (
 	updateRe = regexp.MustCompile(`\bState\s+update\s*\(`)
 	pixelsRe = regexp.MustCompile(`\bfloat4\s+pixels\s*\(`)
 	maskRe   = regexp.MustCompile(`\bfloat\s+mask\s*\(`)
+	rectsRe  = regexp.MustCompile(`\b(active_rect|hover_rect|has_active|has_hover)\b`)
 )
 
 // shape is what an effect file defines besides draw: a State struct, an
-// update function for it, a pixels function for per-pixel state, and a mask fn
-func shape(src []byte) (state, update, pixels, hasMask bool) {
-	return stateRe.Match(src), updateRe.Match(src), pixelsRe.Match(src), maskRe.Match(src)
+// update function for it, a pixels function for per-pixel state, a mask fn,
+// and whether it reads container active_rect/hover_rect.
+func shape(src []byte) (state, update, pixels, hasMask, usesRects bool) {
+	return stateRe.Match(src), updateRe.Match(src), pixelsRe.Match(src), maskRe.Match(src), rectsRe.Match(src)
 }
 
 // imports every generated file starts with, effects may name them too
@@ -113,7 +115,7 @@ uniform KittyTextures pv1_t;
 uniform KittyCustomShaderData pv1_d;
 uniform %[1]s.Params %[2]s;
 `, m, paramsVar)
-	state, update, pixels, hasMask := shape(e.Source)
+	state, update, pixels, hasMask, _ := shape(e.Source)
 	call := fmt.Sprintf("%s.draw(float4(0.0), c, %s)", m, paramsVar)
 	pxCall := ""
 	maskCall := ""
@@ -411,8 +413,13 @@ fragment_main(float4 color, KittyTextures t, KittyCustomShaderData d) {
 		if l.Decl.EffectiveStage() != StageBg {
 			continue
 		}
-		fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0))\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            break;\n",
-			i+1, l.Decl.Margin, module(l.Name))
+		if l.Decl.UsesRects {
+			fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0)) {\n                e.c = pv1_load_rects(f, e.c, e.aux);\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            }\n            break;\n",
+				i+1, l.Decl.Margin, module(l.Name))
+		} else {
+			fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0))\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            break;\n",
+				i+1, l.Decl.Margin, module(l.Name))
+		}
 	}
 	b.WriteString("        default:\n            break;\n        }\n    }\n    return pv1_unpremul(out_c);\n}\n")
 	return b.String()
@@ -445,8 +452,13 @@ fragment_main(float4 color, KittyTextures t, KittyCustomShaderData d) {
 		if l.Decl.EffectiveStage() != StageBgPost {
 			continue
 		}
-		fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0))\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            break;\n",
-			i+1, l.Decl.Margin, module(l.Name))
+		if l.Decl.UsesRects {
+			fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0)) {\n                e.c = pv1_load_rects(f, e.c, e.aux);\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            }\n            break;\n",
+				i+1, l.Decl.Margin, module(l.Name))
+		} else {
+			fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0))\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            break;\n",
+				i+1, l.Decl.Margin, module(l.Name))
+		}
 	}
 	b.WriteString("        default:\n            break;\n        }\n    }\n    return pv1_unpremul(out_c);\n}\n")
 	return b.String()
@@ -517,8 +529,13 @@ fragment_main(float4 color, KittyTextures t, KittyCustomShaderData d) {
 		if st != StageFx && st != StageFg {
 			continue
 		}
-		fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0))\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            break;\n",
-			i+1, l.Decl.Margin, module(l.Name))
+		if l.Decl.UsesRects {
+			fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0)) {\n                e.c = pv1_load_rects(f, e.c, e.aux);\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            }\n            break;\n",
+				i+1, l.Decl.Margin, module(l.Name))
+		} else {
+			fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0))\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            break;\n",
+				i+1, l.Decl.Margin, module(l.Name))
+		}
 	}
 	b.WriteString("        default:\n            break;\n        }\n    }\n    return pv1_unpremul(out_c);\n}\n")
 	return b.String()

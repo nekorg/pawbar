@@ -32,10 +32,10 @@ const (
 	Env = "PAWBAR_SHADERS"
 
 	// bump when moduleSource changes what it generates, it voids cached checks
-	genVersion = 7
+	genVersion = 8
 
 	manifestFile = "effects.json"
-	manifestVer  = 4
+	manifestVer  = 5
 	// ids are a byte in the strip, 0 is no effect
 	maxEffects = 255
 )
@@ -316,11 +316,12 @@ func checkFresh(c *shader.Checker, e Effect) checkResult {
 	if err != nil {
 		return checkResult{err: err}
 	}
-	_, update, pixels, hasMask := shape(e.Source)
+	_, update, pixels, hasMask, usesRects := shape(e.Source)
 	d, err := parseDecl(refl, paramsVar, stateVar, update, pixels, hasMask)
 	if err != nil {
 		return checkResult{err: err}
 	}
+	d.UsesRects = usesRects
 	// the generated part can fail too, on names slang reserves for instance
 	if err := c.Module(m+".slang", []byte(moduleSource(e, d))); err != nil {
 		return checkResult{err: err}

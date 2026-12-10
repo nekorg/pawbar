@@ -95,6 +95,8 @@ type Decl struct {
 	Stage Stage `json:"stage,omitempty"`
 	// HasMask is true when a StageBg effect defines float mask(Ctx, Params[, State])
 	HasMask bool `json:"has_mask,omitempty"`
+	// UsesRects is true when the effect references active_rect/hover_rect/has_active/has_hover
+	UsesRects bool `json:"uses_rects,omitempty"`
 	// Animated effects need frames for as long as they are on screen
 	Animated bool `json:"animated,omitempty"`
 	// Trigger is how many ms a triggered effect shows for, 0 when it is not

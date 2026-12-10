@@ -269,11 +269,11 @@ func (r *runner) render() {
 			states = append(slices.Clone(r.active), extra...)
 		}
 		b := r.in().Table.ResolveBlock(states)
-		var applyFx func([]module.Applied) []module.Applied
+		var applyFx func([]module.Applied, module.P) []module.Applied
 		if b.Effects != nil {
 			fx := b.Effects
-			applyFx = func(segFx []module.Applied) []module.Applied {
-				return r.applyBlockEffects(fx, segFx, seenCfgFx)
+			applyFx = func(segFx []module.Applied, data module.P) []module.Applied {
+				return r.applyBlockEffects(fx, segFx, data, seenCfgFx)
 			}
 		}
 		return module.Resolved{
@@ -331,7 +331,7 @@ func (r *runner) cfgEffect(name string, seen map[string]bool) *cfgEffect {
 	return ce
 }
 
-func (r *runner) applyBlockEffects(fx *module.Effects, segFx []module.Applied, seen map[string]bool) []module.Applied {
+func (r *runner) applyBlockEffects(fx *module.Effects, segFx []module.Applied, data module.P, seen map[string]bool) []module.Applied {
 	if fx == nil || r.eng.effects == nil {
 		return segFx
 	}
@@ -348,7 +348,7 @@ func (r *runner) applyBlockEffects(fx *module.Effects, segFx []module.Applied, s
 				if len(spec.Params) > 0 {
 					snap := a.Params().Snapshot()
 					for k, v := range spec.Params {
-						if err := v.Apply(snap, k); err != nil {
+						if err := v.ApplyWithData(snap, k, data); err != nil {
 							r.warnEffect(name+"."+k, "effects: %s.%s: %v", name, k, err)
 						}
 					}
@@ -370,9 +370,21 @@ func (r *runner) applyBlockEffects(fx *module.Effects, segFx []module.Applied, s
 		if ce == nil {
 			continue
 		}
+		// apply writable state fields to persistent owner params before snapshot so
+		// sequence counters advance monotonically for target easing
+		for k, v := range spec.Params {
+			if module.IsStateParam(ce.p, k) {
+				if err := v.ApplyWithData(ce.p, k, data); err != nil {
+					r.warnEffect(name+"."+k, "effects: %s.%s: %v", name, k, err)
+				}
+			}
+		}
 		snap := ce.p.Snapshot()
 		for k, v := range spec.Params {
-			if err := v.Apply(snap, k); err != nil {
+			if module.IsStateParam(ce.p, k) {
+				continue
+			}
+			if err := v.ApplyWithData(snap, k, data); err != nil {
 				r.warnEffect(name+"."+k, "effects: %s.%s: %v", name, k, err)
 			}
 		}

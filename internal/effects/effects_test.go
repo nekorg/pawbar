@@ -104,12 +104,12 @@ func TestEncodeTable(t *testing.T) {
 	if f[0] != format || f[1] != 2 {
 		t.Fatalf("fields % x", f[:2])
 	}
-	want := []byte{0, 10, 0, 50, 1, Hover, 0x05, 0xdc, 0, 42, 0xff, 0xff, 0, 4, 0, 24, 6, 8, 255, 0, noClip}
+	want := []byte{0, 10, 0, 50, 1, Hover, 0x05, 0xdc, 0, 46, 0xff, 0xff, 0, 4, 0, 24, 6, 8, 255, 0, noClip, 0, 0}
 	if string(d[:entryBytes]) != string(want) {
 		t.Fatalf("entry 0 % x, want % x", d[:entryBytes], want)
 	}
-	if d[entryBytes+4] != 2 || binary.BigEndian.Uint16(d[entryBytes+8:]) != 46 || f32(d, 42) != 0.5 {
-		t.Fatalf("entry 1 or glow's block: % x", d[entryBytes:46])
+	if d[entryBytes+4] != 2 || binary.BigEndian.Uint16(d[entryBytes+8:]) != 50 || f32(d, 46) != 0.5 {
+		t.Fatalf("entry 1 or glow's block: % x", d[entryBytes:50])
 	}
 	// out of room: the table and every block have to fit, the last goes
 	small := make([]byte, 20*3)
@@ -433,15 +433,15 @@ func TestEncodeBulk(t *testing.T) {
 		t.Fatalf("encoded %d", n)
 	}
 	d := enc.Data()
-	// table 42, meter's block 16, glow's 4, then the bulk
-	if binary.BigEndian.Uint16(d[8:]) != 42 || binary.BigEndian.Uint16(d[entryBytes+8:]) != 58 {
-		t.Fatalf("block offsets % x", d[:42])
+	// table 46, meter's block 16, glow's 4, then the bulk
+	if binary.BigEndian.Uint16(d[8:]) != 46 || binary.BigEndian.Uint16(d[entryBytes+8:]) != 62 {
+		t.Fatalf("block offsets % x", d[:46])
 	}
-	at, n := binary.BigEndian.Uint16(d[42:]), binary.BigEndian.Uint16(d[44:])
-	if at != 62 || n != 3 || string(d[at:at+n]) != "\x0a\x14\x1e" {
-		t.Fatalf("bulk at %d len %d: % x", at, n, d[42:68])
+	at, n := binary.BigEndian.Uint16(d[46:]), binary.BigEndian.Uint16(d[48:])
+	if at != 66 || n != 3 || string(d[at:at+n]) != "\x0a\x14\x1e" {
+		t.Fatalf("bulk at %d len %d: % x", at, n, d[46:72])
 	}
-	if f32(d, 46) != 1 || f32(d, 58) != 1 {
+	if f32(d, 50) != 1 || f32(d, 62) != 1 {
 		t.Fatal("blocks around the descriptor moved")
 	}
 	// m's own block keeps a zero descriptor, encode patches the strip only
@@ -462,11 +462,11 @@ func TestEncodeDropOrder(t *testing.T) {
 		bytes int
 		x0s   []uint16
 	}{
-		// meter 21+16+4, glow 21+4 twice: 91 with bulk, 87 without
-		{"fits", 93, []uint16{1, 2, 3}},
-		{"bulk goes first", 87, []uint16{1, 2, 3}},
-		{"then the last non pointer entry", 84, []uint16{1, 2}},
-		{"pointer entries last", 42, []uint16{2}},
+		// meter 23+16+4, glow 23+4 twice: 97 with bulk, 93 without
+		{"fits", 99, []uint16{1, 2, 3}},
+		{"bulk goes first", 93, []uint16{1, 2, 3}},
+		{"then the last non pointer entry", 90, []uint16{1, 2}},
+		{"pointer entries last", 45, []uint16{2}},
 		{"nothing fits", 24, []uint16{}},
 	} {
 		enc, err := shader.NewEncoder(make([]byte, (shader.HeaderPixels+(fieldBytes+2)/3)*3+tc.bytes), fieldBytes)
@@ -488,7 +488,7 @@ func TestEncodeDropOrder(t *testing.T) {
 		// meter's levels descriptor, first in its block
 		if n > 0 && got[0] == 1 {
 			sent := binary.BigEndian.Uint16(enc.Data()[n*entryBytes+2:]) == 4
-			if sent != (tc.bytes >= 91) {
+			if sent != (tc.bytes >= 97) {
 				t.Errorf("%s: bulk sent %v", tc.name, sent)
 			}
 		}
@@ -510,6 +510,68 @@ func TestManifestKeepsPersist(t *testing.T) {
 	}
 	if (*Set)(nil).Persist() {
 		t.Fatal("a nil set uses persist")
+	}
+}
+
+func TestEncodeActiveHoverRectsAndFallbackClip(t *testing.T) {
+	s := newSet([]loaded{
+		{Effect{Name: "pill"}, Decl{Stage: StageBg, HasMask: true, Params: []Param{{Name: "r", Kind: Float, N: 1}}}},
+		{Effect{Name: "indicator"}, Decl{Stage: StageBg, UsesRects: true, Params: []Param{{Name: "r", Kind: Float, N: 1}}}},
+		{Effect{Name: "shimmer"}, Decl{Stage: StageFx, Params: []Param{{Name: "k", Kind: Float, N: 1}}}},
+	}, nil)
+	pill, _ := s.New("pill")
+	ind, _ := s.New("indicator")
+	shim, _ := s.New("shimmer")
+	enc, err := shader.NewEncoder(make([]byte, 160*3), fieldBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := encode(enc, []Entry{
+		{X0: 0, X1: 200, ClipID: 10, Params: pill},
+		{X0: 0, X1: 200, ClipID: 10, HasActive: true, ActiveRect: [4]int{12, 2, 48, 30}, HasHover: true, HoverRect: [4]int{52, 2, 88, 30}, Params: ind},
+		// child shimmer has its own ClipID 20 (no child mask), falls back to group ClipID 10
+		{X0: 12, X1: 48, ClipID: 20, FallbackClipID: 10, HasActive: true, ActiveRect: [4]int{1, 2, 3, 4}, Params: shim},
+	})
+	if n != 3 {
+		t.Fatalf("encoded %d, want 3", n)
+	}
+	d := enc.Data()
+	// entry 0: pill (no aux)
+	if aux0 := binary.BigEndian.Uint16(d[21:23]); aux0 != 0 {
+		t.Fatalf("pill aux = %d, want 0", aux0)
+	}
+	// entry 1: indicator (has active + hover rects in aux)
+	aux1 := int(binary.BigEndian.Uint16(d[entryBytes+21 : entryBytes+23]))
+	if aux1 == 0 {
+		t.Fatal("indicator aux = 0, want non-zero")
+	}
+	if d[aux1] != auxActive|auxHover {
+		t.Fatalf("indicator aux flags = %d, want %d", d[aux1], auxActive|auxHover)
+	}
+	gotAct := [4]uint16{
+		binary.BigEndian.Uint16(d[aux1+1:]),
+		binary.BigEndian.Uint16(d[aux1+3:]),
+		binary.BigEndian.Uint16(d[aux1+5:]),
+		binary.BigEndian.Uint16(d[aux1+7:]),
+	}
+	if gotAct != [4]uint16{12, 2, 48, 30} {
+		t.Fatalf("active_rect = %v, want [12 2 48 30]", gotAct)
+	}
+	gotHov := [4]uint16{
+		binary.BigEndian.Uint16(d[aux1+9:]),
+		binary.BigEndian.Uint16(d[aux1+11:]),
+		binary.BigEndian.Uint16(d[aux1+13:]),
+		binary.BigEndian.Uint16(d[aux1+15:]),
+	}
+	if gotHov != [4]uint16{52, 2, 88, 30} {
+		t.Fatalf("hover_rect = %v, want [52 2 88 30]", gotHov)
+	}
+	// entry 2: shimmer ignores rects (UsesRects=false -> aux=0) and clips to entry 0 (group pill)
+	if aux2 := binary.BigEndian.Uint16(d[2*entryBytes+21 : 2*entryBytes+23]); aux2 != 0 {
+		t.Fatalf("shimmer aux = %d, want 0", aux2)
+	}
+	if gotClip := d[2*entryBytes+20]; gotClip != 0 {
+		t.Fatalf("shimmer clip_idx = %d, want 0 (fallback group pill)", gotClip)
 	}
 }
 

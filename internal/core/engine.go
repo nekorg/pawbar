@@ -145,6 +145,32 @@ func (e *Engine) SpacerSlots() (l, m, r []bool) {
 	return flags(Left), flags(Middle), flags(Right)
 }
 
+// SlotGroups returns each slot's enclosing group ID chain (outer to inner).
+func (e *Engine) SlotGroups() [3][][]int {
+	var out [3][][]int
+	for s := range e.sides {
+		side := e.sides[s]
+		g := make([][]int, len(side))
+		for i, run := range side {
+			g[i] = run.in().Groups
+		}
+		out[s] = g
+	}
+	return out
+}
+
+// SlotHandlesButton reports whether the leaf slot handles btn directly (via on: or MouseHandler).
+func (e *Engine) SlotHandlesButton(side Side, idx int, btn string) bool {
+	r := e.runnerAt(side, idx)
+	if r == nil || r.broken.Load() {
+		return false
+	}
+	if _, ok := r.mod.(module.MouseHandler); ok {
+		return true
+	}
+	return len(r.in().On[btn]) > 0
+}
+
 // SlotPriorities reports each slot's degrade order for the layout: the
 // lowest steps down its format ladder first when space runs short.
 // Indexing matches SlotCounts.

@@ -8,6 +8,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
@@ -29,6 +30,8 @@ type Instance struct {
 	// Priority orders this slot against the others when the bar runs out
 	// of room: the lowest steps down its format ladder first. Default 0.
 	Priority int
+	// Groups lists ancestor group IDs enclosing this slot, outer to inner.
+	Groups []int
 	// Hash identifies the entry's raw configuration; hot reload compares
 	// it to decide keep/reconfigure/restart.
 	Hash string
@@ -44,12 +47,31 @@ type Bar struct {
 	Left     []*Instance
 	Middle   []*Instance
 	Right    []*Instance
+	// Groups holds all compiled group containers in outer-to-inner DFS order.
+	Groups []*Group
 	// GapStyle draws Settings.Gap. Auto-gaps are layout, not modules, so
 	// they have no entry of their own to style; they take theme.defaults.
 	// Styling one join means writing a `gap` entry there.
 	GapStyle vaxis.Style
 	// Vars are the theme's variables for this output, without the @
 	Vars map[string]string
+}
+
+// GroupByID returns the compiled group with id, or nil.
+func (b *Bar) GroupByID(id int) *Group {
+	if id <= 0 || id > len(b.Groups) {
+		return nil
+	}
+	g := b.Groups[id-1]
+	if g != nil && g.ID == id {
+		return g
+	}
+	for _, grp := range b.Groups {
+		if grp.ID == id {
+			return grp
+		}
+	}
+	return nil
 }
 
 // Instances iterates all slots left to right.
@@ -70,23 +92,37 @@ func Compile(f *File) (*Bar, Issues) {
 	barDefaults := f.Bar.Defaults == nil || *f.Bar.Defaults
 
 	bar := &Bar{Settings: f.Bar, GapStyle: theme.block.Style(), Vars: f.Theme.Vars}
-	bar.Left = compileSide(f.Left, "left", theme, barDefaults, &issues)
-	bar.Middle = compileSide(f.Middle, "middle", theme, barDefaults, &issues)
-	bar.Right = compileSide(f.Right, "right", theme, barDefaults, &issues)
+	nextGroupID := 0
+	bar.Left = compileSide(f.Left, 0, "left", theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
+	bar.Middle = compileSide(f.Middle, 1, "middle", theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
+	bar.Right = compileSide(f.Right, 2, "right", theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
 	return bar, issues
 }
 
-func compileSide(entries []ModuleEntry, side string, theme *compiledTheme, barDefaults bool, issues *Issues) []*Instance {
+func compileSide(entries []ModuleEntry, sideIdx int, side string, theme *compiledTheme, barDefaults bool, nextGroupID *int, groups *[]*Group, issues *Issues) []*Instance {
 	out := make([]*Instance, 0, len(entries))
+	scope := groupScope{side: sideIdx}
 	for i, e := range entries {
 		path := fmt.Sprintf("%s[%d].%s", side, i, e.Name)
-		out = append(out, compileEntry(e, path, theme, barDefaults, issues))
+		if e.Name == "group" {
+			compileGroup(e, path, scope, theme, barDefaults, nextGroupID, groups, &out, issues)
+			continue
+		}
+		out = append(out, compileEntryInScope(e, path, scope, theme, barDefaults, issues))
 	}
 	return out
 }
 
-func compileEntry(e ModuleEntry, path string, theme *compiledTheme, barDefaults bool, issues *Issues) *Instance {
-	inst := &Instance{Name: e.Name, Hash: entryHash(e)}
+func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *compiledTheme, barDefaults bool, issues *Issues) *Instance {
+	h := entryHash(e)
+	if scope.styleHash != "" {
+		h = h + ":" + scope.styleHash
+	}
+	inst := &Instance{
+		Name:   e.Name,
+		Hash:   h,
+		Groups: slices.Clone(scope.ancestors),
+	}
 
 	def, ok := module.Lookup(e.Name)
 	if !ok {
@@ -115,18 +151,22 @@ func compileEntry(e ModuleEntry, path string, theme *compiledTheme, barDefaults 
 		defs = defaultsNode(def)
 	}
 
-	// Shipped defaults may set a priority; the entry overrides it.
-	for _, src := range []*yaml.Node{defs, e.Node} {
-		n := subNode(src, "priority")
-		if n == nil {
-			continue
+	// Priority cascade: shipped defaults < enclosing group < entry.
+	if n := subNode(defs, "priority"); n != nil {
+		if err := n.Decode(&inst.Priority); err != nil {
+			issues.add(path+".priority", n, "%s", yamlErr(err))
 		}
+	}
+	if scope.hasPriority {
+		inst.Priority = scope.priority
+	}
+	if n := subNode(e.Node, "priority"); n != nil {
 		if err := n.Decode(&inst.Priority); err != nil {
 			issues.add(path+".priority", n, "%s", yamlErr(err))
 		}
 	}
 
-	inst.Table = buildTable(def, e.Node, defs, theme, path, issues)
+	inst.Table = buildTable(def, e.Node, defs, theme, scope.style, path, issues)
 
 	inst.On = make(map[string][]module.Action)
 	if defs != nil {

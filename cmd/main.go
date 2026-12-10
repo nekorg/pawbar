@@ -548,6 +548,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	lay.SetSlotCounts(engine.SlotCounts())
 	lay.SetSpacerSlots(engine.SpacerSlots())
 	lay.SetSlotPriorities(engine.SlotPriorities())
+	lay.SetGroups(bar.Groups, engine.SlotGroups())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -571,23 +572,35 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	var pending vaxis.Event
 	// lastHit is what the previous motion resolved to.
 	type hitState struct {
-		hit tui.Hit
-		ok  bool
+		hit   tui.Hit
+		ok    bool
+		group int
 	}
 	var lastHit hitState
 	haveLastHit := false
+
+	type staticFxInst struct {
+		p     effects.Params
+		start time.Time
+	}
 
 	// glow follows hoverHit, the slot under the pointer, when that slot is
 	// clickable. frameTick runs only while something moves: the glow fading
 	// or sliding, an Animated effect on screen, a Trigger effect's run.
 	var (
-		anim          glow.Anim
-		revAnim       revealAnim
-		painter       = effects.NewPainter(vx, fx)
-		glowFx, _     = fx.New("glow")
-		revFx, revOn  = loadRevealEffect(fx, bar.Settings.FullscreenReveal.Effect, log)
-		lastGlowSpec  *module.EffectSpec
+		anim             glow.Anim
+		revAnim          revealAnim
+		painter          = effects.NewPainter(vx, fx)
+		glowFx, _        = fx.New("glow")
+		revFx, revOn     = loadRevealEffect(fx, bar.Settings.FullscreenReveal.Effect, log)
+		lastGlowSpec     *module.EffectSpec
 		ptr              pointerState
+		springs          springPool
+		drawers          drawerCtrl
+		drawerTimer      *time.Timer
+		drawerTick       <-chan time.Time
+		barFx            = map[string]*staticFxInst{}
+		groupFx          = map[int]map[string]*staticFxInst{}
 		moving           bool
 		frameTicker      *time.Ticker
 		frameTick        <-chan time.Time
@@ -595,6 +608,62 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		bgBackdropOn     bool
 	)
 	ptr.configure(*bar.Settings.HoverInMs, *bar.Settings.HoverOutMs, *bar.Settings.PressMs)
+	springs.configure(*bar.Settings.SpringStiffness, *bar.Settings.SpringDamping)
+	armDrawerTimer := func(now time.Time) {
+		at, ok := drawers.nextDeadline()
+		if !ok {
+			if drawerTimer != nil {
+				drawerTimer.Stop()
+				drawerTimer, drawerTick = nil, nil
+			}
+			return
+		}
+		d := max(at.Sub(now), time.Millisecond)
+		if drawerTimer == nil {
+			drawerTimer = time.NewTimer(d)
+			drawerTick = drawerTimer.C
+		} else {
+			drawerTimer.Reset(d)
+		}
+	}
+	evalStaticFx := func(cache map[string]*staticFxInst, specSet *module.Effects) []staticFxInst {
+		if fx == nil || specSet == nil {
+			return nil
+		}
+		out := make([]staticFxInst, 0, len(specSet.Order))
+		for _, name := range specSet.Order {
+			if name == "glow" {
+				continue
+			}
+			spec := specSet.Items[name]
+			if spec.Off {
+				continue
+			}
+			inst, ok := cache[name]
+			if !ok {
+				p, found := fx.New(name)
+				if !found {
+					continue
+				}
+				inst = &staticFxInst{p: p, start: time.Now()}
+				cache[name] = inst
+			}
+			for k, v := range spec.Params {
+				if module.IsStateParam(inst.p, k) {
+					_ = v.Apply(inst.p, k)
+				}
+			}
+			snap := inst.p.Snapshot()
+			for k, v := range spec.Params {
+				if module.IsStateParam(inst.p, k) {
+					continue
+				}
+				_ = v.Apply(snap, k)
+			}
+			out = append(out, staticFxInst{p: snap, start: inst.start})
+		}
+		return out
+	}
 	setBarLayer := func(layer string) {
 		if err := kitty.Dispatch("resize-os-window", map[string]any{
 			"action":      "os-panel",
@@ -640,6 +709,101 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			return id
 		}
 		hasBgEntry := false
+		var barMaskClip uint32
+		var barFgEntries []effects.Entry
+		if bar.Settings.Effects != nil && sz.XPixel > 0 {
+			bClip := clipFor(barUnitKey())
+			bhv, bpr := ptr.easeBar()
+			for _, inst := range evalStaticFx(barFx, bar.Settings.Effects) {
+				d := inst.p.Decl()
+				st := d.EffectiveStage()
+				bState, bSince := ptr.stateBar(inst.start, d.Trigger > 0, now)
+				if d.Trigger > 0 {
+					if inst.start.IsZero() || bSince >= time.Duration(d.Trigger)*time.Millisecond {
+						continue
+					}
+					moving = true
+				}
+				moving = moving || d.Animated
+				ent := effects.Entry{
+					X0: 0, X1: sz.XPixel, Y0: 0, Y1: 0,
+					State: bState, Hover: bhv, Press: bpr, Eased: true,
+					ClipID: bClip, Since: bSince, Params: inst.p,
+				}
+				if st == effects.StageBg || st == effects.StageBgPost {
+					hasBgEntry = true
+					if st == effects.StageBg && d.HasMask {
+						barMaskClip = bClip
+					}
+					entries = append(entries, ent)
+				} else {
+					barFgEntries = append(barFgEntries, ent)
+				}
+			}
+		}
+
+		groupMaskClip := map[int]uint32{}
+		for _, gs := range lay.GroupSpans(cw) {
+			g := bar.GroupByID(gs.ID)
+			if g == nil || g.Effects == nil {
+				continue
+			}
+			cache := groupFx[gs.ID]
+			if cache == nil {
+				cache = map[string]*staticFxInst{}
+				groupFx[gs.ID] = cache
+			}
+			gClip := clipFor(groupKey(gs.ID))
+			ghv, gpr := ptr.easeGroup(gs.ID)
+			var actRect, hovRect [4]int
+			var hasAct, hasHov, rectsComputed bool
+			for _, inst := range evalStaticFx(cache, g.Effects) {
+				d := inst.p.Decl()
+				st := d.EffectiveStage()
+				if st == effects.StageBg || st == effects.StageBgPost {
+					hasBgEntry = true
+					if st == effects.StageBg && d.HasMask {
+						groupMaskClip[gs.ID] = gClip
+					}
+				}
+				gState, gSince := ptr.stateGroup(gs.ID, inst.start, d.Trigger > 0, now)
+				if d.Trigger > 0 {
+					if inst.start.IsZero() || gSince >= time.Duration(d.Trigger)*time.Millisecond {
+						continue
+					}
+					moving = true
+				}
+				moving = moving || d.Animated
+				if d.UsesRects && !rectsComputed {
+					rectsComputed = true
+					ax0, ax1, okA := lay.GroupActiveSpanPx(gs.ID, cw)
+					var mA, mH bool
+					actRect, hasAct, mA = springs.step(springKey{groupID: gs.ID}, [4]int{ax0, 0, ax1, 0}, okA, false, now)
+					hx0, hx1, okH := lay.GroupHoverSpanPx(gs.ID, ptr.hoverHit, ptr.hovering, cw)
+					hovRect, hasHov, mH = springs.step(springKey{groupID: gs.ID, isHover: true}, [4]int{hx0, 0, hx1, 0}, okH, ghv > 0, now)
+					moving = moving || mA || mH
+				}
+				entries = append(entries, effects.Entry{
+					X0: gs.X0, X1: gs.X1, PadL: gs.PadL, PadR: gs.PadR,
+					State: gState, Hover: ghv, Press: gpr, Eased: true,
+					ClipID: gClip, FallbackClipID: barMaskClip,
+					HasActive: d.UsesRects && hasAct, ActiveRect: actRect,
+					HasHover: d.UsesRects && hasHov, HoverRect: hovRect,
+					Since: gSince, Params: inst.p, Content: gs.Content,
+				})
+			}
+		}
+
+		fallbackClipFor := func(gid int) uint32 {
+			anc := lay.GroupAncestors(gid)
+			for i := len(anc) - 1; i >= 0; i-- {
+				if cid, ok := groupMaskClip[anc[i]]; ok {
+					return cid
+				}
+			}
+			return barMaskClip
+		}
+
 		for _, r := range lay.EffectRuns() {
 			p, start := r.Effect.Params(), r.Effect.Start()
 			d := p.Decl()
@@ -661,13 +825,31 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				x1 = x0
 			}
 			hv, pr := ptr.easeFor(r.Hit.Side, r.Hit.Index, r.Hit.Region)
+			var actRect, hovRect [4]int
+			var hasAct, hasHov bool
+			if d.UsesRects {
+				// container-spanning module effect (e.g. ws indicator): reflect hover across any region of this slot
+				if r.Hit.Region == "" && ptr.hovering && ptr.hoverHit.Side == r.Hit.Side && ptr.hoverHit.Index == r.Hit.Index {
+					hv, pr = ptr.easeFor(ptr.hoverHit.Side, ptr.hoverHit.Index, ptr.hoverHit.Region)
+					state, since = ptr.stateFor(ptr.hoverHit.Side, ptr.hoverHit.Index, ptr.hoverHit.Region, start, d.Trigger > 0, now)
+				}
+				ax0, ax1, okA := lay.ActiveSpanPx(r.Hit.Side, r.Hit.Index, cw)
+				var mA, mH bool
+				actRect, hasAct, mA = springs.step(springKey{side: r.Hit.Side, idx: r.Hit.Index}, [4]int{ax0, 0, ax1, 0}, okA, false, now)
+				hx0, hx1, okH := lay.ModuleHoverSpanPx(r.Hit.Side, r.Hit.Index, ptr.hoverHit, ptr.hovering, cw)
+				hovRect, hasHov, mH = springs.step(springKey{side: r.Hit.Side, idx: r.Hit.Index, isHover: true}, [4]int{hx0, 0, hx1, 0}, okH, hv > 0, now)
+				moving = moving || mA || mH
+			}
 			entries = append(entries, effects.Entry{
 				X0: x0, X1: x1, PadL: r.PadL, PadR: r.PadR,
 				State: state, Hover: hv, Press: pr, Eased: true,
-				ClipID: clipFor(hitKey(r.Hit)),
+				ClipID: clipFor(hitKey(r.Hit)), FallbackClipID: fallbackClipFor(r.Hit.Group),
+				HasActive: hasAct, ActiveRect: actRect,
+				HasHover: hasHov, HoverRect: hovRect,
 				Since: since, Params: p, Content: r.Content,
 			})
 		}
+		entries = append(entries, barFgEntries...)
 		_, wantsBgFromSurface := barBgAlpha(bar.Settings)
 		wantBackdrop := fx.HasBg() && (hasBgEntry || wantsBgFromSurface)
 		if !bgBackdropSynced || wantBackdrop != bgBackdropOn {
@@ -703,7 +885,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				entries = append(entries, effects.Entry{
 					X0: int(x0 + 0.5), X1: int(x1 + 0.5),
 					State: gState | effects.Hover, Hover: ghv, Press: gpr, Eased: true,
-					ClipID: unitClip[hitKey(ptr.hoverHit)],
+					ClipID:         unitClip[hitKey(ptr.hoverHit)],
+					FallbackClipID: fallbackClipFor(ptr.hoverHit.Group),
 					Since: gSince, Params: p, Pointer: true,
 				})
 			}
@@ -804,8 +987,11 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		case vaxis.FocusOut:
 			menus.PointerPresent(false)
 			engine.PointerLeft()
-			changed := ptr.onLeave(time.Now())
-			if fx != nil && changed && mouseShape == vaxis.MouseShapeDefault {
+			now := time.Now()
+			dChanged := drawers.onLeave(lay, bar, now)
+			armDrawerTimer(now)
+			changed := ptr.onLeave(now)
+			if dChanged || (fx != nil && changed && mouseShape == vaxis.MouseShapeDefault) {
 				render()
 			}
 			updateMouseShape(vx, render, vaxis.MouseShapeDefault, &mouseShape)
@@ -814,8 +1000,11 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			if ev.EventType == vaxis.EventLeave {
 				menus.PointerPresent(false)
 				engine.PointerLeft()
-				changed := ptr.onLeave(time.Now())
-				if fx != nil && changed && mouseShape == vaxis.MouseShapeDefault {
+				now := time.Now()
+				dChanged := drawers.onLeave(lay, bar, now)
+				armDrawerTimer(now)
+				changed := ptr.onLeave(now)
+				if dChanged || (fx != nil && changed && mouseShape == vaxis.MouseShapeDefault) {
 					render()
 				}
 				updateMouseShape(vx, render, vaxis.MouseShapeDefault, &mouseShape)
@@ -840,21 +1029,62 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				leftHalf = rem*2 < sz.XPixel
 			}
 			hit, ok := lay.HitAt(ev.Col, leftHalf)
-			// Motion carries nothing downstream but the slot it landed on:
-			// engine.Mouse only reads the pixels on a press. So a move that
-			// resolves to the same slot has nothing left to tell anyone.
-			st := hitState{hit: hit, ok: ok}
+			colGroup := lay.GroupAt(ev.Col)
+			if colGroup == 0 && ok {
+				colGroup = hit.Group
+			}
+			// Motion carries nothing downstream but the slot/group it landed on:
+			// engine.Mouse only reads the pixels on a press.
+			st := hitState{hit: hit, ok: ok, group: colGroup}
 			if ev.EventType == vaxis.EventMotion && haveLastHit && st == lastHit {
 				return false
 			}
+			prevGroups := lay.GroupAncestors(lastHit.group)
 			lastHit, haveLastHit = st, true
+			groups := lay.GroupAncestors(colGroup)
+			now := time.Now()
+			dChanged := drawers.onHoverGroups(groups, lay, bar, now)
+			armDrawerTimer(now)
 			engine.Mouse(core.Side(hit.Side), hit.Index, hit.Region, ev, ok)
+			if ev.EventType == vaxis.EventMotion {
+				for _, gid := range groups {
+					if slices.Contains(prevGroups, gid) {
+						continue
+					}
+					if g := bar.GroupByID(gid); g != nil && len(g.On["hover"]) > 0 {
+						core.RunGroupActions(g.On["hover"], log, func() {
+							if lay.SetDrawerOpen(g.ID, !lay.DrawerOpen(g.ID)) {
+								dChanged = true
+							}
+						})
+					}
+				}
+			}
+			if ev.EventType == vaxis.EventPress {
+				if ev.Button == vaxis.MouseLeftButton && drawers.onClick(hit, ok, colGroup, lay, bar) {
+					dChanged = true
+				}
+				if btn := mouseButtonName(ev); btn != "" && (!ok || !engine.SlotHandlesButton(core.Side(hit.Side), hit.Index, btn)) {
+					for i := len(groups) - 1; i >= 0; i-- {
+						if g := bar.GroupByID(groups[i]); g != nil && len(g.On[btn]) > 0 {
+							core.RunGroupActions(g.On[btn], log, func() {
+								if lay.SetDrawerOpen(g.ID, !lay.DrawerOpen(g.ID)) {
+									dChanged = true
+								}
+							})
+							break
+						}
+					}
+				}
+			}
 			shape := vaxis.MouseShapeDefault
 			if ok && hit.Shape != "" {
 				shape = hit.Shape
+			} else if colGroup != 0 {
+				shape = lay.GroupCursor(colGroup)
 			}
-			changed := ptr.onMouse(ev, hit, ok, time.Now())
-			if fx != nil && changed && shape == mouseShape {
+			changed := ptr.onMouseWithGroups(ev, hit, ok, groups, now)
+			if dChanged || (fx != nil && changed && shape == mouseShape) {
 				render()
 			}
 			updateMouseShape(vx, render, shape, &mouseShape)
@@ -936,6 +1166,20 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	synthHitPos := func(modName, region string) (col, xPx, yPx int, ok bool) {
 		side, idx, found := engine.FindSlot(modName)
 		if !found {
+			// also allow targeting a group by its configured id:
+			sz := vx.Size()
+			cw := 1
+			if sz.Cols > 0 {
+				cw = max(sz.XPixel/sz.Cols, 1)
+			}
+			for _, g := range bar.Groups {
+				if g.Name != "" && g.Name == modName {
+					if gx0, gx1, gok := lay.GroupSpanPx(g.ID, cw); gok {
+						midX := (gx0 + gx1) / 2
+						return midX / cw, midX, max(sz.YPixel/2, 1), true
+					}
+				}
+			}
 			return 0, 0, 0, false
 		}
 		c0, c1, ok := lay.Span(tui.Hit{Side: int(side), Index: idx, Region: region})
@@ -1022,6 +1266,15 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			applyBarSurface(kitty, bar.Settings)
 			applyBarSpacing(kitty, bar.Settings, vx.Size(), &lastVertPad)
 			ptr.configure(*bar.Settings.HoverInMs, *bar.Settings.HoverOutMs, *bar.Settings.PressMs)
+			springs.configure(*bar.Settings.SpringStiffness, *bar.Settings.SpringDamping)
+			springs.reset()
+			drawers.reset()
+			if drawerTimer != nil {
+				drawerTimer.Stop()
+				drawerTimer, drawerTick = nil, nil
+			}
+			barFx = map[string]*staticFxInst{}
+			groupFx = map[int]map[string]*staticFxInst{}
 			bgBackdropSynced = false
 			menus.SetTheme(compileMenuTheme(bar.Settings.Menus))
 			menus.SetBarGeometry(bar.Settings.Edge, bar.Settings.Margin.Top, bar.Settings.Margin.Bottom, bar.Settings.Margin.Left, bar.Settings.Margin.Right, barThicknessPx(bar.Settings))
@@ -1042,6 +1295,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			lay.SetSlotCounts(engine.SlotCounts())
 			lay.SetSpacerSlots(engine.SpacerSlots())
 			lay.SetSlotPriorities(engine.SlotPriorities())
+			lay.SetGroups(bar.Groups, engine.SlotGroups())
 			// Reseed the fresh slot tables with every runner's last
 			// output: kept modules must not blank out until their next
 			// event.
@@ -1148,6 +1402,14 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				waitRep = nil
 			}
 
+		case <-drawerTick:
+			drawerTimer, drawerTick = nil, nil
+			now := time.Now()
+			if drawers.expire(lay, now) {
+				render()
+			}
+			armDrawerTimer(now)
+
 		case <-frameTick:
 			if revAnim.SuppressRender() {
 				moving = false
@@ -1170,6 +1432,27 @@ func setTextCell(sh *textrun.Shaper, size vaxis.Resize) {
 		return
 	}
 	sh.SetCellSize(size.XPixel/size.Cols, size.YPixel/size.Rows)
+}
+
+func mouseButtonName(ev vaxis.Mouse) string {
+	switch ev.Button {
+	case vaxis.MouseLeftButton:
+		return "left"
+	case vaxis.MouseRightButton:
+		return "right"
+	case vaxis.MouseMiddleButton:
+		return "middle"
+	case vaxis.MouseWheelUp:
+		return "scroll-up"
+	case vaxis.MouseWheelDown:
+		return "scroll-down"
+	case 66:
+		return "scroll-left"
+	case 67:
+		return "scroll-right"
+	default:
+		return ""
+	}
 }
 
 func updateMouseShape(vx *vaxis.Vaxis, render func(), target vaxis.MouseShape, old *vaxis.MouseShape) {

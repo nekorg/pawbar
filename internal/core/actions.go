@@ -11,7 +11,40 @@ import (
 	"slices"
 
 	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/rs/zerolog"
 )
+
+// RunGroupActions executes group-level actions (run, notify, toggle-drawer).
+func RunGroupActions(acts []module.Action, log zerolog.Logger, toggleDrawer func()) {
+	for _, a := range acts {
+		switch {
+		case a.Verb == "toggle-drawer":
+			if toggleDrawer != nil {
+				toggleDrawer()
+			}
+		case len(a.Run) > 0:
+			argv := a.Run
+			go func() {
+				cmd := exec.Command(argv[0], argv[1:]...)
+				if err := cmd.Start(); err != nil {
+					log.Error().Msgf("group run %v: %v", argv, err)
+					return
+				}
+				_ = cmd.Wait()
+			}()
+		case a.Notify != "":
+			msg := a.Notify
+			go func() {
+				cmd := exec.Command("notify-send", msg)
+				if err := cmd.Start(); err != nil {
+					log.Error().Msgf("group notify: %v", err)
+					return
+				}
+				_ = cmd.Wait()
+			}()
+		}
+	}
+}
 
 // runActions executes the config `on:` bindings for a button (or "hover")
 // on the target runner. x/y are the pointer position in pixels, zero for

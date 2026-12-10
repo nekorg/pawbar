@@ -403,6 +403,68 @@ var templateFuncs = template.FuncMap{
 	"strftime": func(layout string, t time.Time) string {
 		return timefmt.Format(t, layout)
 	},
+	"addf": func(a, b any) (float64, error) {
+		fa, ok := toFloat(a)
+		if !ok {
+			return 0, fmt.Errorf("addf: unsupported type %T", a)
+		}
+		fb, ok := toFloat(b)
+		if !ok {
+			return 0, fmt.Errorf("addf: unsupported type %T", b)
+		}
+		return fa + fb, nil
+	},
+	"subf": func(a, b any) (float64, error) {
+		fa, ok := toFloat(a)
+		if !ok {
+			return 0, fmt.Errorf("subf: unsupported type %T", a)
+		}
+		fb, ok := toFloat(b)
+		if !ok {
+			return 0, fmt.Errorf("subf: unsupported type %T", b)
+		}
+		return fa - fb, nil
+	},
+	"mulf": func(a, b any) (float64, error) {
+		fa, ok := toFloat(a)
+		if !ok {
+			return 0, fmt.Errorf("mulf: unsupported type %T", a)
+		}
+		fb, ok := toFloat(b)
+		if !ok {
+			return 0, fmt.Errorf("mulf: unsupported type %T", b)
+		}
+		return fa * fb, nil
+	},
+	"divf": func(a, b any) (float64, error) {
+		fa, ok := toFloat(a)
+		if !ok {
+			return 0, fmt.Errorf("divf: unsupported type %T", a)
+		}
+		fb, ok := toFloat(b)
+		if !ok {
+			return 0, fmt.Errorf("divf: unsupported type %T", b)
+		}
+		if fb == 0 {
+			return 0, nil
+		}
+		return fa / fb, nil
+	},
+	"clamp": func(v, lo, hi any) (float64, error) {
+		fv, ok := toFloat(v)
+		if !ok {
+			return 0, fmt.Errorf("clamp: unsupported type %T", v)
+		}
+		flo, ok := toFloat(lo)
+		if !ok {
+			return 0, fmt.Errorf("clamp: unsupported type %T", lo)
+		}
+		fhi, ok := toFloat(hi)
+		if !ok {
+			return 0, fmt.Errorf("clamp: unsupported type %T", hi)
+		}
+		return min(max(fv, flo), fhi), nil
+	},
 }
 
 // CompileTemplate parses a Go text/template format.
@@ -568,6 +630,40 @@ func toInt(v any) (int, bool) {
 		return int(n), true
 	case float64:
 		return int(n), n == math.Trunc(n)
+	default:
+		return 0, false
+	}
+}
+
+func toFloat(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int8:
+		return float64(n), true
+	case int16:
+		return float64(n), true
+	case int32:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case uint:
+		return float64(n), true
+	case uint8:
+		return float64(n), true
+	case uint16:
+		return float64(n), true
+	case uint32:
+		return float64(n), true
+	case uint64:
+		return float64(n), true
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+		return f, err == nil
 	default:
 		return 0, false
 	}

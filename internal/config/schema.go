@@ -9,6 +9,7 @@ package config
 import (
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,16 +89,22 @@ type BarSettings struct {
 	Opacity *float64 `yaml:"opacity"`
 	// Bg sets the bar window background color, "#rrggbb[aa]", "@var", or "transparent".
 	Bg string `yaml:"bg"`
+	// Effects are bar-wide shader effects covering the entire bar panel.
+	Effects *module.Effects `yaml:"effects"`
 	// HoverInMs, HoverOutMs, PressMs set CPU half-life easing for shader c.hover / c.press.
 	HoverInMs  *int `yaml:"hover_in_ms"`
 	HoverOutMs *int `yaml:"hover_out_ms"`
 	PressMs    *int `yaml:"press_ms"`
+	// SpringStiffness and SpringDamping tune active_rect / hover_rect spring motion.
+	SpringStiffness *float64 `yaml:"spring_stiffness"`
+	SpringDamping   *float64 `yaml:"spring_damping"`
 }
 
 const (
-	DefaultHoverInMs  = 45
-	DefaultHoverOutMs = 90
-	DefaultPressMs    = 30
+	DefaultHoverInMs       = 45
+	DefaultHoverOutMs      = 90
+	DefaultPressMs         = 30
+	DefaultSpringStiffness = 260.0
 )
 
 const (
@@ -499,6 +506,18 @@ func (b *BarSettings) fillDefaults() {
 		v := DefaultPressMs
 		b.PressMs = &v
 	}
+	if b.SpringStiffness == nil {
+		v := DefaultSpringStiffness
+		b.SpringStiffness = &v
+	}
+	if b.SpringDamping == nil {
+		k := *b.SpringStiffness
+		if k <= 0 {
+			k = DefaultSpringStiffness
+		}
+		v := 2.0 * math.Sqrt(k)
+		b.SpringDamping = &v
+	}
 	b.Height.fillDefaults()
 	b.ExclusiveZone.fillDefaults()
 	b.Outputs.fillDefaults()
@@ -533,6 +552,12 @@ func (b *BarSettings) validate(n *yaml.Node, issues *Issues) {
 	}
 	if b.PressMs != nil && *b.PressMs < 0 {
 		issues.add("bar.press_ms", subNodeOr(n, "press_ms", n), "cannot be negative, got %d", *b.PressMs)
+	}
+	if b.SpringStiffness != nil && *b.SpringStiffness <= 0 {
+		issues.add("bar.spring_stiffness", subNodeOr(n, "spring_stiffness", n), "must be positive, got %v", *b.SpringStiffness)
+	}
+	if b.SpringDamping != nil && *b.SpringDamping <= 0 {
+		issues.add("bar.spring_damping", subNodeOr(n, "spring_damping", n), "must be positive, got %v", *b.SpringDamping)
 	}
 	if b.Text.BaselineNudge < -64 || b.Text.BaselineNudge > 64 {
 		issues.add("bar.text.baseline_nudge", n,

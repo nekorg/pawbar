@@ -168,7 +168,7 @@ func TestShaderStartupFastPathSkipsProbeAndInstall(t *testing.T) {
 		if err := os.WriteFile(pl, []byte("startgroup\nendgroup\n"), 0o644); err != nil {
 			return effects.Result{}, err
 		}
-		if err := os.WriteFile(filepath.Join(o.Dir, "effects.json"), []byte(`{"version":4,"persist":true,"effects":[]}`), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(o.Dir, "effects.json"), []byte(`{"version":5,"persist":true,"effects":[]}`), 0o644); err != nil {
 			return effects.Result{}, err
 		}
 		return effects.Result{Override: "custom_shaders=" + pl}, nil

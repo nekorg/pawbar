@@ -121,3 +121,110 @@ func effectNames(list []module.Applied) []string {
 	}
 	return out
 }
+
+type dynMod struct {
+	ch  chan int
+	pct int
+}
+
+func (m *dynMod) Init(ctx *module.Ctx) error {
+	src := module.NewSource(func(emit func(int)) (module.Conn, error) {
+		done := make(chan struct{})
+		go func() {
+			for {
+				select {
+				case v := <-m.ch:
+					emit(v)
+				case <-done:
+					return
+				}
+			}
+		}()
+		return module.ConnFuncs{StopFn: func() { close(done) }}, nil
+	})
+	module.On(ctx, src, func(v int) { m.pct = v })
+	return nil
+}
+
+func (m *dynMod) Render(w *module.Writer) {
+	w.Text(module.P{"pct": m.pct})
+}
+
+func TestDynamicEffectTemplateBinding(t *testing.T) {
+	ch := make(chan int, 4)
+	if _, ok := module.Lookup("coredynfx"); !ok {
+		module.Register(module.Def{
+			Name: "coredynfx",
+			New:  func() module.Module { return &dynMod{ch: ch, pct: 75} },
+		})
+	}
+	res, err := effects.Install(effects.Options{
+		Dir:     filepath.Join(t.TempDir(), "fx"),
+		Cache:   filepath.Join(t.TempDir(), "cache"),
+		Persist: false,
+	}, effects.Builtins())
+	if err != nil {
+		t.Skipf("effects install unavailable: %v", err)
+	}
+	res.Set.Theme = func(name string) (float64, float64, float64, bool) {
+		switch name {
+		case "red":
+			return 1, 0, 0, true
+		case "green":
+			return 0, 1, 0, true
+		}
+		return 0, 0, 0, false
+	}
+
+	src := `
+left:
+  - coredynfx:
+      format: "{pct}%"
+      effects:
+        meter:
+          strength: 0.5
+          level: "{{ divf .pct 100 }}"
+          tint: '{{ if lt .pct 20 }}@red{{ else }}@green{{ end }}'
+`
+	f, issues := config.Load([]byte(src), "test.yaml")
+	if len(issues) != 0 {
+		t.Fatalf("load: %v", issues)
+	}
+	bar, ci := config.Compile(f)
+	if len(ci) != 0 {
+		t.Fatalf("compile: %v", ci)
+	}
+
+	eng := New(bar, zerolog.New(io.Discard))
+	eng.SetEffects(res.Set)
+	eng.Start()
+	t.Cleanup(eng.Stop)
+
+	readUpdate := func() []module.Segment {
+		t.Helper()
+		select {
+		case u := <-eng.Updates():
+			return u.Widest()
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for update")
+			return nil
+		}
+	}
+
+	first := readUpdate()
+	if len(first) == 0 || len(first[0].Effects) != 1 || first[0].Effects[0].Params().Name() != "meter" {
+		t.Fatalf("first update effects = %+v", first)
+	}
+	p1 := first[0].Effects[0].Params()
+
+	// push low pct -> both level (State) and tint (@green -> @red) change
+	ch <- 10
+	second := readUpdate()
+	if len(second) == 0 || len(second[0].Effects) != 1 {
+		t.Fatalf("second update effects = %+v", second)
+	}
+	p2 := second[0].Effects[0].Params()
+	if p1.Equal(p2) {
+		t.Fatal("expected dynamic template update to change meter params and state")
+	}
+}
