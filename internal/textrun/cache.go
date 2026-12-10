@@ -49,20 +49,25 @@ func (r *Run) Image(cells int, dropStart, dropEnd bool, fg color.NRGBA) (*image.
 		}
 		return r.iconImage(fg)
 	}
+	if r.rich {
+		lo, hi := r.fit(cells, dropStart, dropEnd)
+		return r.richImage(lo, hi, cells, dropStart, dropEnd, fg)
+	}
 	lo, hi := r.fit(cells, dropStart, dropEnd)
 	return r.image(lo, hi, cells, dropStart, dropEnd, fg)
 }
 
 func (r *Run) iconImage(fg color.NRGBA) (*image.NRGBA, string) {
 	s := r.s
-	key := "icon\x00" + r.text + ":" + strconv.Itoa(r.cells)
+	rows := r.Rows()
+	key := "icon\x00" + r.text + ":" + strconv.Itoa(r.cells) + ":" + strconv.Itoa(rows)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, ok := s.images[key]
 	if !ok {
 		c = &cached{
-			mask: s.iconMask(r.iconFace, r.iconGID, r.cells),
+			mask: s.iconMask(r.iconFace, r.iconGID, r.cells, rows),
 			imgs: map[color.NRGBA]*image.NRGBA{},
 		}
 		sweep(s.images, cacheCap, func(v *cached) *bool { return &v.used })
@@ -83,6 +88,9 @@ func (r *Run) iconImage(fg color.NRGBA) (*image.NRGBA, string) {
 func (r *Run) Ellipsis(cells int, fg color.NRGBA) (*image.NRGBA, string) {
 	if r == nil || cells < 1 {
 		return nil, ""
+	}
+	if r.rich {
+		return r.richImage(0, 0, cells, false, true, fg)
 	}
 	return r.image(0, 0, cells, false, true, fg)
 }

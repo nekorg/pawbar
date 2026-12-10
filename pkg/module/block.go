@@ -29,6 +29,9 @@ type Block struct {
 	Template      *Template    `yaml:"template"`
 	Effects       *Effects     `yaml:"effects"`
 	Tooltip       *TooltipSpec `yaml:"tooltip"`
+	TextSize      *TextSize    `yaml:"text_size"`
+	VAlign        *VAlign      `yaml:"valign"`
+	Font          *FontSpec    `yaml:"font"`
 }
 
 // Over returns b layered on top of base: every field b sets wins, every
@@ -86,6 +89,15 @@ func (b Block) Over(base Block) Block {
 		} else {
 			out.Tooltip = b.Tooltip
 		}
+	}
+	if b.TextSize != nil {
+		out.TextSize = b.TextSize
+	}
+	if b.VAlign != nil {
+		out.VAlign = b.VAlign
+	}
+	if b.Font != nil {
+		out.Font = b.Font
 	}
 	return out
 }

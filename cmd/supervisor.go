@@ -157,7 +157,7 @@ func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.Out
 		cfgFile:          f,
 		shadersAsked:     bar.Shaders,
 		effectsDir:       bar.ResolveEffectsDir(configPath()),
-		font:             bar.Font,
+		font:             kittyFontFamily(bar.Font),
 		menus:            menus.PoolSettings{Target: bar.Menus.Target, Max: bar.Menus.PoolMax()},
 		fullscreenReveal: bar.FullscreenReveal,
 		running:          make(map[string]*barPanel),

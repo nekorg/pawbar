@@ -69,9 +69,10 @@ type BarSettings struct {
 	// EffectsDir overrides where user .slang files are loaded from. Empty
 	// defaults to an effects/ directory next to pawbar.yaml.
 	EffectsDir string `yaml:"effects_dir"`
-	// Font is the family the panels draw with. Unset (the default) takes
-	// whatever the inherited kitty.conf says.
-	Font string `yaml:"font"`
+	// Font is the family (or proportional font spec) the panels draw with.
+	Font module.FontSpec `yaml:"font"`
+	// Rows is the number of logical cell rows in the bar (default 1).
+	Rows int `yaml:"rows"`
 	// Text tunes how text that a cell grid cannot hold is drawn.
 	Text TextSettings `yaml:"text"`
 	// FullscreenReveal promotes the bar over fullscreen windows when the
@@ -494,6 +495,12 @@ func (b *BarSettings) fillDefaults() {
 	if b.Edge == "" {
 		b.Edge = "top"
 	}
+	if b.Rows == 0 {
+		b.Rows = 1
+	}
+	if !b.Height.IsSet() && b.Rows > 1 {
+		b.Height.Value = b.Rows
+	}
 	if b.HoverInMs == nil {
 		v := DefaultHoverInMs
 		b.HoverInMs = &v
@@ -535,6 +542,9 @@ func (b *BarSettings) validate(n *yaml.Node, issues *Issues) {
 	}
 	b.Margin.validate(subNodeOr(n, "margin", n), issues)
 	b.Height.validate(subNodeOr(n, "height", n), issues)
+	if b.Rows < 1 || b.Rows > 8 {
+		issues.add("bar.rows", subNodeOr(n, "rows", n), "must be between 1 and 8, got %d", b.Rows)
+	}
 	if b.Opacity != nil && (*b.Opacity < 0 || *b.Opacity > 1) {
 		issues.add("bar.opacity", subNodeOr(n, "opacity", n),
 			"must be between 0 and 1, got %v", *b.Opacity)

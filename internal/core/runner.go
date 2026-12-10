@@ -276,6 +276,18 @@ func (r *runner) render() {
 				return r.applyBlockEffects(fx, segFx, data, seenCfgFx)
 			}
 		}
+		var ts vaxis.TextSize
+		if b.TextSize != nil {
+			ts = b.TextSize.Go()
+		}
+		var va module.VAlign
+		if b.VAlign != nil {
+			va = *b.VAlign
+		}
+		fnt := b.Font
+		if fnt == nil {
+			fnt = r.eng.DefaultFont()
+		}
 		return module.Resolved{
 			Style:        b.Style(),
 			Shape:        b.Shape(),
@@ -285,6 +297,9 @@ func (r *runner) render() {
 			Glow:         b.Effects.GlowSpec(),
 			Tooltip:      b.Tooltip,
 			Vars:         r.eng.Vars(),
+			TextSize:     ts,
+			VAlign:       va,
+			Font:         fnt,
 		}
 	})
 	r.mod.Render(w)

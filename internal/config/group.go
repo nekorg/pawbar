@@ -149,7 +149,7 @@ type Group struct {
 var groupAllowedKeys = []string{
 	"id", "modules", "gap", "padding",
 	"fg", "bg", "bold", "dim", "italic", "underline", "blink", "reverse", "strikethrough",
-	"cursor", "effects", "tooltip", "priority", "on", "drawer",
+	"cursor", "effects", "tooltip", "text_size", "valign", "font", "priority", "on", "drawer",
 }
 
 // groupStyleOnly keeps only visual/cursor fields that cascade to child modules.
@@ -165,6 +165,9 @@ func groupStyleOnly(b module.Block) module.Block {
 		Reverse:       b.Reverse,
 		Strikethrough: b.Strikethrough,
 		Cursor:        b.Cursor,
+		TextSize:      b.TextSize,
+		VAlign:        b.VAlign,
+		Font:          b.Font,
 	}
 }
 

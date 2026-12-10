@@ -213,7 +213,7 @@ func TestLayoutFillsTheRowWithoutAWindow(t *testing.T) {
 
 	row := ""
 	for col := range 20 {
-		row += lay.state[col].c.Grapheme
+		row += lay.state[0][col].c.Grapheme
 	}
 	if want := "cpu            12:00"; row != want {
 		t.Errorf("row = %q, want %q", row, want)

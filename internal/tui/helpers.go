@@ -37,21 +37,75 @@ func anchorOf(s string) anchor {
 	}
 }
 
-// buildBlocks flattens the snapshots into one cell run per side, ordered
+// buildBlocks flattens the snapshots into one cell grid per side, ordered
 // by truncation priority, with elastic segments already shrunk to fit.
 func (lay *Layout) buildBlocks() []block {
 	runs := lay.fit()
+	nrows := lay.rowCount()
 
 	sides := map[string]int{"left": 0, "middle": 1, "right": 2}
 	blocks := make([]block, 0, 3)
 	for _, name := range lay.truncOrder {
-		var cells []cell
+		rows := make([][]cell, nrows)
 		for _, r := range runs[sides[name]] {
-			cells = append(cells, r.cells...)
+			if len(r.grid) == nrows {
+				for row := range nrows {
+					rows[row] = append(rows[row], r.grid[row]...)
+				}
+				continue
+			}
+			rows[0] = append(rows[0], r.cells...)
+			for row := 1; row < nrows; row++ {
+				rows[row] = append(rows[row], blankRowLike(r.cells)...)
+			}
 		}
-		blocks = append(blocks, block{cells: cells, side: anchorOf(name)})
+		blocks = append(blocks, block{rows: rows, side: anchorOf(name)})
 	}
 	return blocks
+}
+
+func blankCellFrom(src cell) cell {
+	st := vaxis.Style{Background: src.c.Style.Background}
+	return cell{
+		c:        vaxis.Cell{Character: blankChar, Style: st},
+		hit:      src.hit,
+		hasMod:   src.hasMod,
+		isSpacer: src.isSpacer,
+		fx:       src.fx,
+		glow:     src.glow,
+		groups:   src.groups,
+		active:   src.active,
+		tooltip:  src.tooltip,
+	}
+}
+
+// builds a 1-row blank filler strip matching the column width and metadata of src.
+func blankRowLike(src []cell) []cell {
+	if len(src) == 0 {
+		return nil
+	}
+	w := totalWidth(src)
+	out := make([]cell, 0, w)
+	for _, c := range src {
+		cols := cellCols(c)
+		if cols <= 0 {
+			continue
+		}
+		b := blankCellFrom(c)
+		for k := 0; k < cols; k++ {
+			bc := b
+			if k == 0 {
+				bc.insetL = c.insetL
+				bc.padL = c.padL
+			}
+			if k == cols-1 {
+				bc.insetR = c.insetR
+				bc.padR = c.padR
+			}
+			out = append(out, bc)
+		}
+	}
+	return out
 }
 
 // flatten lays a side's slots out as runs — one per segment, so the fitting
@@ -232,24 +286,361 @@ func (lay *Layout) slotRuns(side, idx int, spacer bool) []run {
 		innerGroup = groups[len(groups)-1]
 	}
 
+	segs := lay.slotSegments(side, idx)
 	var out []run
-	for _, seg := range lay.slotSegments(side, idx) {
-		hit := Hit{Side: side, Index: idx, Region: seg.Region, Shape: seg.Shape, Group: innerGroup}
-		switch c := seg.Content.(type) {
-		case module.Image:
-			if c.Img == nil || c.Cells <= 0 {
-				continue
-			}
-			out = append(out, run{cells: tagCells(lay.padImageCells(imageCells(c, seg.Style, hit, spacer), seg, hit, spacer), seg.Effects, seg.HoverGlow, groups, seg.Active, seg.Tooltip)})
-		case module.Text:
-			out = append(out, run{
-				cells:  tagCells(lay.textSegCells(c.S, seg, hit, true, spacer), seg.Effects, seg.HoverGlow, groups, seg.Active, seg.Tooltip),
-				shrink: c.Shrink,
-			})
+	if len(segs) > 0 {
+		nrows := lay.rowCount()
+		if nrows <= 1 {
+			out = lay.rowRuns(side, idx, spacer, groups, innerGroup, segs, 0, 1)
+		} else {
+			out = lay.multiRowSlotRuns(side, idx, spacer, groups, innerGroup, segs, nrows)
 		}
 	}
 	if lvl < len(levelCache) {
 		levelCache[lvl] = cachedRuns{runs: out, ok: true}
+	}
+	return out
+}
+
+func (lay *Layout) multiRowSlotRuns(side, idx int, spacer bool, groups []int, innerGroup int, segs []module.Segment, nrows int) []run {
+	segRows := splitSegmentRows(segs, nrows)
+	if len(segRows) > 1 {
+		// lift module-level pixel padding off outer segments so it wraps all rows symmetrically
+		var slotPadL, slotPadR int
+		if len(segRows[0]) > 0 && segRows[0][0].PadLeftPx > 0 {
+			slotPadL = segRows[0][0].PadLeftPx
+			segRows[0][0].PadLeftPx = 0
+		}
+		lastRow := segRows[len(segRows)-1]
+		if len(lastRow) > 0 && lastRow[len(lastRow)-1].PadRightPx > 0 {
+			slotPadR = lastRow[len(lastRow)-1].PadRightPx
+			lastRow[len(lastRow)-1].PadRightPx = 0
+		}
+
+		rowCells := make([][]cell, len(segRows))
+		maxW := 0
+		maxShrink := 0
+		for r, rs := range segRows {
+			runs := lay.rowRuns(side, idx, spacer, groups, innerGroup, rs, 0, 1)
+			var flat []cell
+			for _, rn := range runs {
+				flat = append(flat, rn.cells...)
+				if rn.shrink > maxShrink {
+					maxShrink = rn.shrink
+				}
+			}
+			rowCells[r] = flat
+			if w := totalWidth(flat); w > maxW {
+				maxW = w
+			}
+		}
+		if maxW == 0 {
+			return nil
+		}
+		// template filler cell from first non-empty row
+		var tmpl cell
+		for _, rc := range rowCells {
+			if len(rc) > 0 {
+				tmpl = blankCellFrom(rc[0])
+				break
+			}
+		}
+		grid := make([][]cell, nrows)
+		for r := range nrows {
+			if r >= len(rowCells) || len(rowCells[r]) == 0 {
+				grid[r] = repeatCell(tmpl, maxW)
+				continue
+			}
+			rc := rowCells[r]
+			w := totalWidth(rc)
+			if w < maxW {
+				diff := maxW - w
+				var padL, padR int
+				switch anchor(side) {
+				case middle:
+					padL = diff / 2
+					padR = diff - padL
+				case right:
+					padL = diff
+				default:
+					padR = diff
+				}
+				fillL := blankCellFrom(rc[0])
+				fillR := blankCellFrom(rc[len(rc)-1])
+				padded := make([]cell, 0, len(rc)+diff)
+				if padL > 0 {
+					padded = append(padded, repeatCell(fillL, padL)...)
+				}
+				padded = append(padded, rc...)
+				if padR > 0 {
+					padded = append(padded, repeatCell(fillR, padR)...)
+				}
+				rc = padded
+			}
+			grid[r] = rc
+		}
+		if slotPadL > 0 || slotPadR > 0 {
+			padLPx, padRPx := lay.padPxPhys(slotPadL), lay.padPxPhys(slotPadR)
+			cw := 8
+			if lay.shaper != nil {
+				if w, _ := lay.shaper.CellSize(); w > 0 {
+					cw = w
+				}
+			}
+			for r := range nrows {
+				if padLPx > 0 {
+					n := (padLPx + cw - 1) / cw
+					fill := blankCellFrom(grid[r][0])
+					p := repeatCell(fill, n)
+					p[0].insetL = max(n*cw-padLPx, 0)
+					p[0].padL = padLPx
+					grid[r] = append(p, grid[r]...)
+				}
+				if padRPx > 0 {
+					n := (padRPx + cw - 1) / cw
+					fill := blankCellFrom(grid[r][len(grid[r])-1])
+					p := repeatCell(fill, n)
+					p[len(p)-1].insetR = max(n*cw-padRPx, 0)
+					p[len(p)-1].padR = padRPx
+					grid[r] = append(grid[r], p...)
+				}
+			}
+		}
+		return []run{{cells: grid[0], grid: grid, shrink: maxShrink}}
+	}
+
+	// single-row content on a multi-row bar: apply valign
+	va := module.VAlignAuto
+	hasMultiRowScale := false
+	for _, seg := range segs {
+		if va == module.VAlignAuto && seg.VAlign != module.VAlignAuto {
+			va = seg.VAlign
+		}
+		if seg.TextSize != 0 && seg.TextSize.Scale() > 1 {
+			hasMultiRowScale = true
+		}
+	}
+	if va == module.VAlignAuto {
+		va = module.VAlignCenter
+	}
+
+	targetRow := 0
+	yOffPx := 0
+	runRows := 1
+	workSegs := segs
+
+	if !hasMultiRowScale {
+		switch va {
+		case module.VAlignTop:
+			targetRow = 0
+		case module.VAlignBottom:
+			targetRow = nrows - 1
+		case module.VAlignScale:
+			targetRow = 0
+			scaleN := min(nrows, vaxis.MaxTextScale)
+			workSegs = make([]module.Segment, len(segs))
+			copy(workSegs, segs)
+			for i := range workSegs {
+				if _, ok := workSegs[i].Content.(module.Text); ok && workSegs[i].TextSize == 0 {
+					workSegs[i].TextSize = vaxis.Scaled(scaleN, 0)
+				}
+			}
+		default: // VAlignCenter
+			if nrows%2 == 1 {
+				targetRow = nrows / 2
+			} else {
+				targetRow = 0
+				if lay.shaper != nil {
+					if _, ch := lay.shaper.CellSize(); ch > 0 {
+						yOffPx = (nrows - 1) * ch / 2
+						runRows = nrows
+					}
+				}
+			}
+		}
+	}
+
+	baseRuns := lay.rowRuns(side, idx, spacer, groups, innerGroup, workSegs, yOffPx, runRows)
+	out := make([]run, 0, len(baseRuns))
+	for _, r := range baseRuns {
+		grid := make([][]cell, nrows)
+		for row := range nrows {
+			if row == targetRow {
+				grid[row] = r.cells
+			} else {
+				grid[row] = blankRowLike(r.cells)
+			}
+		}
+		out = append(out, run{cells: grid[0], grid: grid, shrink: r.shrink})
+	}
+	return out
+}
+
+func repeatCell(c cell, n int) []cell {
+	if n <= 0 {
+		return nil
+	}
+	out := make([]cell, n)
+	for i := range n {
+		out[i] = c
+	}
+	return out
+}
+
+func splitSegmentRows(segs []module.Segment, maxRows int) [][]module.Segment {
+	rows := [][]module.Segment{{}}
+	for _, seg := range segs {
+		txt, ok := seg.Content.(module.Text)
+		if !ok || !strings.ContainsRune(txt.S, '\n') {
+			rows[len(rows)-1] = append(rows[len(rows)-1], seg)
+			continue
+		}
+		parts := strings.Split(txt.S, "\n")
+		for pi, p := range parts {
+			if pi > 0 {
+				if len(rows) >= maxRows {
+					break
+				}
+				rows = append(rows, nil)
+			}
+			if p == "" {
+				continue
+			}
+			sub := seg
+			sub.Content = module.Text{S: p, Shrink: txt.Shrink}
+			rows[len(rows)-1] = append(rows[len(rows)-1], sub)
+		}
+	}
+	return rows
+}
+
+func fontStyleOf(f *module.FontSpec) textrun.FontStyle {
+	if f == nil {
+		return textrun.FontStyle{}
+	}
+	return textrun.FontStyle{
+		Family:       f.Family,
+		SizePt:       f.Size,
+		Weight:       f.Weight,
+		Proportional: f.Proportional,
+	}
+}
+
+func isSingleIconText(s string) bool {
+	return isIcon(s)
+}
+
+func sameEffects(a, b []module.Applied) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !a[i].Same(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func canCoalesceRich(a, b module.Segment) bool {
+	bt, ok := b.Content.(module.Text)
+	if !ok || bt.Shrink != 0 || b.TextSize != 0 {
+		return false
+	}
+	if a.Region != b.Region || a.Shape != b.Shape || a.Active != b.Active {
+		return false
+	}
+	if a.Style.Background != b.Style.Background {
+		return false
+	}
+	if a.HoverGlow != b.HoverGlow || a.Tooltip != b.Tooltip {
+		return false
+	}
+	if a.PadRightPx != 0 || b.PadLeftPx != 0 {
+		return false
+	}
+	if !sameEffects(a.Effects, b.Effects) {
+		return false
+	}
+	if a.Font == nil && b.Font == nil {
+		return true
+	}
+	if a.Font == nil || b.Font == nil {
+		return false
+	}
+	return a.Font.Equal(b.Font)
+}
+
+func (lay *Layout) wantsRich(seg module.Segment, txt string, yOffPx int) bool {
+	if lay.shaper == nil || seg.TextSize != 0 {
+		return false
+	}
+	if seg.Font != nil && seg.Font.Active() {
+		return true
+	}
+	if yOffPx > 0 && !isSingleIconText(txt) {
+		return true
+	}
+	return false
+}
+
+func (lay *Layout) rowRuns(side, idx int, spacer bool, groups []int, innerGroup int, segs []module.Segment, yOffPx, runRows int) []run {
+	var out []run
+	for i := 0; i < len(segs); {
+		seg := segs[i]
+		hit := Hit{Side: side, Index: idx, Region: seg.Region, Shape: seg.Shape, Group: innerGroup}
+		switch c := seg.Content.(type) {
+		case module.Image:
+			i++
+			if c.Img == nil || c.Cells <= 0 {
+				continue
+			}
+			out = append(out, run{cells: tagCells(lay.padImageCells(imageCells(c, seg.Style, hit, spacer, runRows), seg, hit, spacer), seg.Effects, seg.HoverGlow, groups, seg.Active, seg.Tooltip)})
+		case module.Text:
+			if lay.wantsRich(seg, c.S, yOffPx) {
+				j := i + 1
+				if c.Shrink == 0 {
+					for j < len(segs) && canCoalesceRich(segs[j-1], segs[j]) {
+						j++
+					}
+				}
+				spans := make([]textrun.StyledSpan, 0, j-i)
+				for k := i; k < j; k++ {
+					kt := segs[k].Content.(module.Text)
+					spans = append(spans, textrun.StyledSpan{
+						Text:   kt.S,
+						Fg:     lay.fgOf(segs[k].Style),
+						Bold:   segs[k].Style.Attribute&vaxis.AttrBold != 0,
+						Italic: segs[k].Style.Attribute&vaxis.AttrItalic != 0,
+					})
+				}
+				padL := lay.padPxPhys(segs[i].PadLeftPx)
+				padR := lay.padPxPhys(segs[j-1].PadRightPx)
+				if r := lay.shaper.ShapeRich(spans, fontStyleOf(seg.Font), padL, padR, yOffPx, runRows); r != nil {
+					cells := runCells(r, seg.Style, hit, true, spacer)
+					if len(cells) > 0 {
+						il, ir := r.Insets()
+						cells[0].insetL = il
+						cells[0].padL = padL
+						cells[len(cells)-1].insetR = ir
+						cells[len(cells)-1].padR = padR
+					}
+					out = append(out, run{
+						cells:  tagCells(cells, seg.Effects, seg.HoverGlow, groups, seg.Active, seg.Tooltip),
+						shrink: c.Shrink,
+					})
+					i = j
+					continue
+				}
+			}
+			i++
+			out = append(out, run{
+				cells:  tagCells(lay.textSegCells(c.S, seg, hit, true, spacer, runRows), seg.Effects, seg.HoverGlow, groups, seg.Active, seg.Tooltip),
+				shrink: c.Shrink,
+			})
+		default:
+			i++
+		}
 	}
 	return out
 }
@@ -335,13 +726,13 @@ func (lay *Layout) visibleSlots(side int) []int {
 // imageCells reserves img.Cells blank columns for an icon segment, tagging
 // the first with the image so the renderer draws it spanning those columns.
 // The reserved cells share one Hit so clicks route to the segment's region.
-func imageCells(img module.Image, style vaxis.Style, hit Hit, spacer bool) []cell {
+func imageCells(img module.Image, style vaxis.Style, hit Hit, spacer bool, rows int) []cell {
 	out := make([]cell, 0, img.Cells)
 	blank := vaxis.Cell{Character: blankChar, Style: style}
 	for i := 0; i < img.Cells; i++ {
 		c := cell{c: blank, hit: hit, hasMod: true, isSpacer: spacer}
 		if i == 0 {
-			c.img = &imgCell{img: img.Img, key: img.Key, span: img.Cells}
+			c.img = &imgCell{img: img.Img, key: img.Key, span: img.Cells, rows: max(rows, 1)}
 		}
 		out = append(out, c)
 	}
@@ -390,9 +781,37 @@ func (lay *Layout) padImageCells(cells []cell, seg module.Segment, hit Hit, spac
 	return cells
 }
 
-func (lay *Layout) textSegCells(s string, seg module.Segment, hit Hit, hasMod, spacer bool) []cell {
+func (lay *Layout) textSegCells(s string, seg module.Segment, hit Hit, hasMod, spacer bool, runRows int) []cell {
+	if seg.TextSize != 0 {
+		cells := lay.plainCellsWithSize(s, seg.Style, seg.TextSize, hit, hasMod, spacer, runRows)
+		if seg.PadLeftPx <= 0 && seg.PadRightPx <= 0 {
+			return cells
+		}
+		padL, padR := lay.padPxPhys(seg.PadLeftPx), lay.padPxPhys(seg.PadRightPx)
+		cw := 8
+		if lay.shaper != nil {
+			if w, _ := lay.shaper.CellSize(); w > 0 {
+				cw = w
+			}
+		}
+		if padL > 0 {
+			n := (padL + cw - 1) / cw
+			p := lay.plainCells(strings.Repeat(" ", n), seg.Style, hit, hasMod, spacer)
+			p[0].insetL = max(n*cw-padL, 0)
+			p[0].padL = padL
+			cells = append(p, cells...)
+		}
+		if padR > 0 {
+			n := (padR + cw - 1) / cw
+			p := lay.plainCells(strings.Repeat(" ", n), seg.Style, hit, hasMod, spacer)
+			p[len(p)-1].insetR = max(n*cw-padR, 0)
+			p[len(p)-1].padR = padR
+			cells = append(cells, p...)
+		}
+		return cells
+	}
 	if seg.PadLeftPx <= 0 && seg.PadRightPx <= 0 {
-		return lay.textToCells(s, seg.Style, hit, hasMod, spacer)
+		return lay.textToCellsRows(s, seg.Style, hit, hasMod, spacer, runRows)
 	}
 	padL, padR := lay.padPxPhys(seg.PadLeftPx), lay.padPxPhys(seg.PadRightPx)
 	bold := seg.Style.Attribute&vaxis.AttrBold != 0
@@ -415,7 +834,7 @@ func (lay *Layout) textSegCells(s string, seg module.Segment, hit Hit, hasMod, s
 			cw = w
 		}
 	}
-	cells := lay.textToCells(s, seg.Style, hit, hasMod, spacer)
+	cells := lay.textToCellsRows(s, seg.Style, hit, hasMod, spacer, runRows)
 	if padL > 0 {
 		n := (padL + cw - 1) / cw
 		p := lay.plainCells(strings.Repeat(" ", n), seg.Style, hit, hasMod, spacer)
@@ -437,9 +856,13 @@ func (lay *Layout) textSegCells(s string, seg module.Segment, hit Hit, hasMod, s
 // a cell grid cannot hold are split off first and laid out as rasterised
 // runs; everything else stays real terminal text.
 func (lay *Layout) textToCells(s string, style vaxis.Style, hit Hit, hasMod, spacer bool) []cell {
+	return lay.textToCellsRows(s, style, hit, hasMod, spacer, 1)
+}
+
+func (lay *Layout) textToCellsRows(s string, style vaxis.Style, hit Hit, hasMod, spacer bool, runRows int) []cell {
 	parts := textrun.Split(s)
 	if parts == nil {
-		return lay.plainCells(s, style, hit, hasMod, spacer)
+		return lay.plainCellsWithSize(s, style, 0, hit, hasMod, spacer, runRows)
 	}
 	var out []cell
 	bold := style.Attribute&vaxis.AttrBold != 0
@@ -453,24 +876,28 @@ func (lay *Layout) textToCells(s string, style vaxis.Style, hit Hit, hasMod, spa
 				continue
 			}
 		}
-		out = append(out, lay.plainCells(p.Text, style, hit, hasMod, spacer)...)
+		out = append(out, lay.plainCellsWithSize(p.Text, style, 0, hit, hasMod, spacer, runRows)...)
 	}
 	return out
 }
 
 func (lay *Layout) plainCells(s string, style vaxis.Style, hit Hit, hasMod, spacer bool) []cell {
+	return lay.plainCellsWithSize(s, style, 0, hit, hasMod, spacer, 1)
+}
+
+func (lay *Layout) plainCellsWithSize(s string, style vaxis.Style, ts vaxis.TextSize, hit Hit, hasMod, spacer bool, runRows int) []cell {
 	chars := lay.characters(s)
 	out := make([]cell, 0, len(chars))
 	for _, ch := range chars {
-		if ch.Width == 2 && lay.shaper != nil && isIcon(ch.Grapheme) {
+		if ts == 0 && ch.Width == 2 && lay.shaper != nil && isIcon(ch.Grapheme) {
 			r, _ := utf8.DecodeRuneInString(ch.Grapheme)
-			if run := lay.shaper.Icon(r, 2); run != nil {
+			if run := lay.shaper.IconRows(r, 2, runRows); run != nil {
 				out = append(out, runCells(run, style, hit, hasMod, spacer)...)
 				continue
 			}
 		}
 		out = append(out, cell{
-			c:        vaxis.Cell{Character: ch, Style: style},
+			c:        vaxis.Cell{Character: ch, Style: style, Size: ts},
 			hit:      hit,
 			hasMod:   hasMod,
 			isSpacer: spacer,
@@ -547,31 +974,92 @@ func isIcon(g string) bool {
 	return r >= 0xe000 && r <= 0xf8ff || r >= 0xf0000 && r <= 0xffffd || r >= 0x100000 && r <= 0x10fffd
 }
 
-// placeCell puts one cell in the bar row at x, padding a wide grapheme
-// across the columns it covers so the hit table answers for all of them.
-// Returns x + grapheme width.
-func (lay *Layout) placeCell(x int, c cell) int {
-	if c.c.Width == 0 {
+func cellCols(c cell) int {
+	if c.c.Size != 0 {
+		cols, _ := c.c.Size.Cells(max(c.c.Width, 1))
+		return max(cols, 1)
+	}
+	return c.c.Width
+}
+
+func cellRows(c cell) int {
+	if c.c.Size != 0 {
+		_, rows := c.c.Size.Cells(max(c.c.Width, 1))
+		return max(rows, 1)
+	}
+	return 1
+}
+
+// placeCell puts one cell in the bar row at (row, x), padding wide or multicell
+// graphemes across the cells they cover so hit/effect tables answer for all of them.
+// Returns x + claimed column width.
+func (lay *Layout) placeCell(row, x int, c cell) int {
+	cols := cellCols(c)
+	if cols == 0 {
 		// Layout budgeted no column for this, but vaxis spends one on any
 		// cell it holds. Drop it instead of letting it push the row over.
 		return x
 	}
-	if x+c.c.Width > lay.width {
-		return x + c.c.Width
+	if x+cols > lay.width {
+		return x + cols
 	}
-	lay.state[x] = c
-
-	for w := 1; w < c.c.Width; w++ {
-		empty := vaxis.Cell{Style: c.c.Style}
-		lay.state[x+w] = cell{c: empty, hit: c.hit, hasMod: c.hasMod, isSpacer: c.isSpacer, fx: c.fx, glow: c.glow, groups: c.groups, active: c.active}
+	if row < 0 || row >= len(lay.state) {
+		return x + cols
 	}
-	return x + c.c.Width
+	if c.c.Size != 0 {
+		rows := cellRows(c)
+		if row+rows > len(lay.state) {
+			// multicell doesn't fit vertically; fall back to normal cell
+			c.c.Size = 0
+			cols = c.c.Width
+			if cols <= 0 || x+cols > lay.width {
+				return x + max(cols, 0)
+			}
+		} else {
+			lay.state[row][x] = c
+			for dy := 0; dy < rows; dy++ {
+				for dx := 0; dx < cols; dx++ {
+					if dx == 0 && dy == 0 {
+						continue
+					}
+					cont := cell{
+						c:        vaxis.Cell{Style: c.c.Style},
+						hit:      c.hit,
+						hasMod:   c.hasMod,
+						isSpacer: c.isSpacer,
+						fx:       c.fx,
+						glow:     c.glow,
+						groups:   c.groups,
+						active:   c.active,
+						tooltip:  c.tooltip,
+						mcCont:   true,
+					}
+					if dx == cols-1 {
+						cont.insetR = c.insetR
+						cont.padR = c.padR
+					}
+					lay.state[row+dy][x+dx] = cont
+				}
+			}
+			return x + cols
+		}
+	}
+	if !lay.state[row][x].mcCont {
+		lay.state[row][x] = c
+	}
+	for w := 1; w < cols; w++ {
+		if !lay.state[row][x+w].mcCont {
+			empty := vaxis.Cell{Style: c.c.Style}
+			lay.state[row][x+w] = cell{c: empty, hit: c.hit, hasMod: c.hasMod, isSpacer: c.isSpacer, fx: c.fx, glow: c.glow, groups: c.groups, active: c.active, tooltip: c.tooltip}
+		}
+	}
+	return x + cols
 }
 
 func totalWidth(cells []cell) int {
 	w := 0
 	for _, c := range cells {
-		w += c.c.Width
+		w += cellCols(c)
 	}
 	return w
 }
@@ -593,12 +1081,35 @@ func (lay *Layout) trimStart(cells []cell, w int, ellipsis bool) []cell {
 	}
 	acc := 0
 	end := 0
-	for ; end < len(cells) && acc < w; end++ {
-		acc += cells[end].c.Width
+	for ; end < len(cells) && acc+cellCols(cells[end]) <= w; end++ {
+		acc += cellCols(cells[end])
 	}
 	trim := cells[:end]
 	if ellipsis {
 		trim = lay.withEllipsisAfter(trim)
+	}
+	return trim
+}
+
+// trims one row to w columns and pads any short remainder so multi-row strips stay rectangular.
+func (lay *Layout) trimRowToWidth(cells []cell, w int, ellipsis bool) []cell {
+	if w <= 0 {
+		return nil
+	}
+	trim := lay.trimStart(cells, w, ellipsis)
+	tw := totalWidth(trim)
+	if tw < w {
+		var fill cell
+		if len(trim) > 0 {
+			fill = blankCellFrom(trim[len(trim)-1])
+		} else if len(cells) > 0 {
+			fill = blankCellFrom(cells[0])
+		} else {
+			fill = cell{c: vaxis.Cell{Character: blankChar}}
+		}
+		out := clone(trim)
+		out = append(out, repeatCell(fill, w-tw)...)
+		return out
 	}
 	return trim
 }
@@ -620,9 +1131,9 @@ func (lay *Layout) trimEnd(cells []cell, w int, ellipsis bool) []cell {
 	}
 	acc := 0
 	start := len(cells)
-	for start > 0 && acc < w {
+	for start > 0 && acc+cellCols(cells[start-1]) <= w {
 		start--
-		acc += cells[start].c.Width
+		acc += cellCols(cells[start])
 	}
 	trim := cells[start:]
 	if ellipsis {

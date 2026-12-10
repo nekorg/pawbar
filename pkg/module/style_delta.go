@@ -31,10 +31,12 @@ const (
 // StyleDelta carries inline style overrides parsed from Rich tags or template
 // style calls. zero fields inherit from the enclosing style.
 type StyleDelta struct {
-	Fg      string
-	Bg      string
-	AttrSet AttrMask
-	AttrVal AttrMask
+	Fg          string
+	Bg          string
+	AttrSet     AttrMask
+	AttrVal     AttrMask
+	TextSize    vaxis.TextSize
+	HasTextSize bool
 }
 
 // IsZero reports whether no style field is overridden.
@@ -52,6 +54,10 @@ func (d StyleDelta) Over(base StyleDelta) StyleDelta {
 	if d.AttrSet != 0 {
 		out.AttrSet |= d.AttrSet
 		out.AttrVal = (out.AttrVal &^ d.AttrSet) | (d.AttrVal & d.AttrSet)
+	}
+	if d.HasTextSize {
+		out.TextSize = d.TextSize
+		out.HasTextSize = true
 	}
 	return out
 }
@@ -147,6 +153,11 @@ func ParseStyleDelta(spec string) (StyleDelta, error) {
 		return StyleDelta{}, fmt.Errorf("empty style tag")
 	}
 	var d StyleDelta
+	tsScale := 1
+	tsWidth := 0
+	tsNum, tsDen := 0, 0
+	tsVA, tsHA := vaxis.VAlignTop, vaxis.HAlignLeft
+	tsHasAlign := false
 	setAttr := func(mask AttrMask, on bool) {
 		d.AttrSet |= mask
 		if on {
@@ -214,12 +225,56 @@ func ParseStyleDelta(spec string) (StyleDelta, error) {
 				d.Fg = col
 				continue
 			}
+			if strings.HasPrefix(low, "size:") {
+				n, den, err := parseFraction(low[5:])
+				if err != nil {
+					return StyleDelta{}, fmt.Errorf("style %q: %w", spec, err)
+				}
+				tsNum, tsDen = n, den
+				d.HasTextSize = true
+				continue
+			}
+			if strings.HasPrefix(low, "scale:") {
+				ts, err := ParseTextSizeString(low)
+				if err != nil {
+					return StyleDelta{}, fmt.Errorf("style %q: %w", spec, err)
+				}
+				tsScale = ts.Scale()
+				d.HasTextSize = true
+				continue
+			}
+			if strings.HasPrefix(low, "valign:") {
+				v, err := parseTextVAlign(low[7:])
+				if err != nil {
+					return StyleDelta{}, fmt.Errorf("style %q: %w", spec, err)
+				}
+				tsVA, tsHasAlign, d.HasTextSize = v, true, true
+				continue
+			}
+			if strings.HasPrefix(low, "halign:") {
+				h, err := parseTextHAlign(low[7:])
+				if err != nil {
+					return StyleDelta{}, fmt.Errorf("style %q: %w", spec, err)
+				}
+				tsHA, tsHasAlign, d.HasTextSize = h, true, true
+				continue
+			}
 			if isValidColorToken(raw) {
 				d.Fg = raw
 				continue
 			}
 			return StyleDelta{}, fmt.Errorf("style %q: unknown token %q", spec, raw)
 		}
+	}
+	if d.HasTextSize {
+		ts := vaxis.Scaled(tsScale, tsWidth)
+		if tsNum > 0 && tsDen > tsNum {
+			ts = ts.Fraction(tsNum, tsDen)
+		}
+		if tsHasAlign {
+			ts = ts.Align(tsVA, tsHA)
+		}
+		d.TextSize = ts
 	}
 	return d, nil
 }

@@ -7,6 +7,7 @@
 package textrun
 
 import (
+	"image/color"
 	stdlog "log"
 	"math"
 	"os"
@@ -63,20 +64,23 @@ var scriptFamilies = []struct {
 // Everything on it is read-only once built except the caches, which have
 // their own lock.
 type fontset struct {
-	fm      *fontscan.FontMap
-	met     metrics
-	cellW   int
-	cellH   int
-	size    fixed.Int26_6
-	ellipse string
+	fm         *fontscan.FontMap
+	met        metrics
+	cellW      int
+	cellH      int
+	baseFontPt float64
+	size       fixed.Int26_6
+	ellipse    string
 
-	mu     sync.Mutex
-	seg    shaping.Segmenter
-	hb     shaping.HarfbuzzShaper
-	wrap   shaping.LineWrapper
-	runs   map[runKey]*Run
-	icons  map[iconKey]*Run
-	images map[string]*cached
+	mu         sync.Mutex
+	seg        shaping.Segmenter
+	hb         shaping.HarfbuzzShaper
+	wrap       shaping.LineWrapper
+	runs       map[runKey]*Run
+	richRuns   map[string]*Run
+	icons      map[iconKey]*Run
+	images     map[string]*cached
+	richImages map[string]*richCached
 }
 
 type runKey struct {
@@ -88,6 +92,7 @@ type runKey struct {
 type iconKey struct {
 	r     rune
 	cells int
+	rows  int
 }
 
 // newShaper builds the font index and measures the cell. It runs off the
@@ -105,8 +110,9 @@ func newFontset(o Options, cw, ch int) *fontset {
 		return nil
 	}
 
-	s := &fontset{fm: fm, cellW: cw, cellH: ch, ellipse: "…",
-		runs: map[runKey]*Run{}, icons: map[iconKey]*Run{}, images: map[string]*cached{}}
+	s := &fontset{fm: fm, cellW: cw, cellH: ch, baseFontPt: o.FontSize, ellipse: "…",
+		runs: map[runKey]*Run{}, richRuns: map[string]*Run{}, icons: map[iconKey]*Run{},
+		images: map[string]*cached{}, richImages: map[string]*richCached{}}
 
 	if m, err := probe(o, ch); err == nil {
 		s.met = *m
@@ -238,12 +244,27 @@ type Run struct {
 	icon     bool
 	iconFace *font.Face
 	iconGID  font.GID
+	// multi-row vertical span (0 or 1 means single row)
+	rows int
+	// rich multi-color / proportional run metadata
+	rich       bool
+	richKey    string
+	em         float64
+	emSize     fixed.Int26_6
+	baseline   float32
+	runeColor  []color.NRGBA
+	runeAspect []font.Aspect
 }
 
 // Icon resolves a lone symbol glyph for ink-centered rasterization across
 // cells columns. Returns nil while the shaper is loading or when no outline
 // exists for r, so callers fall back to terminal text.
 func (sh *Shaper) Icon(r rune, cells int) *Run {
+	return sh.IconRows(r, cells, 1)
+}
+
+// resolves a lone symbol glyph vertically centered across rows*cellH.
+func (sh *Shaper) IconRows(r rune, cells, rows int) *Run {
 	if sh == nil || cells < 1 {
 		return nil
 	}
@@ -251,7 +272,8 @@ func (sh *Shaper) Icon(r rune, cells int) *Run {
 	if !ok {
 		return nil
 	}
-	key := iconKey{r: r, cells: cells}
+	rows = max(rows, 1)
+	key := iconKey{r: r, cells: cells, rows: rows}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -261,7 +283,7 @@ func (sh *Shaper) Icon(r rune, cells int) *Run {
 		}
 		return run
 	}
-	run := s.resolveIcon(r, cells)
+	run := s.resolveIcon(r, cells, rows)
 	if run != nil {
 		run.used = true
 	}
@@ -276,7 +298,7 @@ func (sh *Shaper) Icon(r rune, cells int) *Run {
 	return run
 }
 
-func (s *fontset) resolveIcon(r rune, cells int) *Run {
+func (s *fontset) resolveIcon(r rune, cells, rows int) *Run {
 	var fams []string
 	if fam := s.met.familyFor(r); fam != "" {
 		fams = append(fams, fam)
@@ -306,6 +328,7 @@ func (s *fontset) resolveIcon(r rune, cells int) *Run {
 		text:     string(r),
 		runes:    []rune{r},
 		cells:    cells,
+		rows:     rows,
 		icon:     true,
 		iconFace: face,
 		iconGID:  gid,
@@ -353,6 +376,14 @@ func (r *Run) Cells() int {
 		return 0
 	}
 	return r.cells
+}
+
+// returns how many terminal rows the rasterized graphic spans.
+func (r *Run) Rows() int {
+	if r == nil || r.rows <= 1 {
+		return 1
+	}
+	return r.rows
 }
 
 // returns pixel insets inside the allocated cell span for shader alignment.
@@ -427,6 +458,10 @@ func (s *fontset) measure(text string, aspect font.Aspect, padL, padR int) *Run 
 // shapeLine shapes runes into visually ordered runs, one per script, face and
 // bidi level. Callers hold s.mu.
 func (s *fontset) shapeLine(runes []rune, families []string, aspect font.Aspect) shaping.Line {
+	return s.shapeLineAtSize(runes, families, aspect, s.size)
+}
+
+func (s *fontset) shapeLineAtSize(runes []rune, families []string, aspect font.Aspect, size fixed.Int26_6) shaping.Line {
 	if len(runes) == 0 {
 		return nil
 	}
@@ -435,7 +470,7 @@ func (s *fontset) shapeLine(runes []rune, families []string, aspect font.Aspect)
 		Text:     runes,
 		RunStart: 0,
 		RunEnd:   len(runes),
-		Size:     s.size,
+		Size:     size,
 	}
 	inputs := s.seg.Split(in, s.fm)
 	if len(inputs) == 0 {

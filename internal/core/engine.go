@@ -63,6 +63,7 @@ type Engine struct {
 	effects *effects.Set
 	factory func(*config.Instance) module.Module
 	vars    atomic.Pointer[map[string]string]
+	barFont atomic.Pointer[module.FontSpec]
 }
 
 // Vars returns the active theme variable map (without leading @).
@@ -71,6 +72,15 @@ func (e *Engine) Vars() map[string]string {
 		return *p
 	}
 	return nil
+}
+
+// DefaultFont returns the bar-wide proportional/custom font if active, or nil.
+func (e *Engine) DefaultFont() *module.FontSpec {
+	p := e.barFont.Load()
+	if p == nil || !p.Proportional {
+		return nil
+	}
+	return p
 }
 
 // SetEffects gives modules the effects the bar's pipeline holds. Call it
@@ -125,6 +135,10 @@ func New(bar *config.Bar, log zerolog.Logger) *Engine {
 	if bar.Vars != nil {
 		v := bar.Vars
 		e.vars.Store(&v)
+	}
+	if bar.Settings.Font.Proportional {
+		f := bar.Settings.Font
+		e.barFont.Store(&f)
 	}
 	build := func(side Side, insts []*config.Instance) []*runner {
 		rs := make([]*runner, len(insts))

@@ -1,0 +1,444 @@
+// Copyright (c) 2025 Nekorg All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// SPDX-License-Identifier: bsd
+
+package textrun
+
+import (
+	"image"
+	"image/color"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/go-text/typesetting/font"
+	"github.com/go-text/typesetting/fontscan"
+	"github.com/go-text/typesetting/shaping"
+	"golang.org/x/image/math/fixed"
+	"golang.org/x/image/vector"
+)
+
+// font style for proportional or custom-family shaping.
+type FontStyle struct {
+	Family       string
+	SizePt       float64
+	Weight       int
+	Proportional bool
+}
+
+// one styled text span inside a single-pass multi-color run.
+type StyledSpan struct {
+	Text   string
+	Fg     color.NRGBA
+	Bold   bool
+	Italic bool
+}
+
+type richCached struct {
+	img  *image.NRGBA
+	used bool
+}
+
+type richChunk struct {
+	start int
+	line  shaping.Line
+}
+
+// shapes multi-color styled spans continuously along one subpixel pen.
+func (sh *Shaper) ShapeRich(spans []StyledSpan, fs FontStyle, padL, padR, yOffPx, rows int) *Run {
+	if sh == nil || len(spans) == 0 {
+		return nil
+	}
+	s, ok := sh.ready()
+	if !ok {
+		return nil
+	}
+	padL = max(padL, 0)
+	padR = max(padR, 0)
+	rows = max(rows, 1)
+
+	key := richRunKey(spans, fs, padL, padR, yOffPx, rows)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.richRuns[key]; ok {
+		r.used = true
+		return r
+	}
+	r := s.measureRich(key, spans, fs, padL, padR, yOffPx, rows)
+	if r == nil {
+		return nil
+	}
+	r.used = true
+	sweep(s.richRuns, cacheCap, func(v *Run) *bool { return &v.used })
+	s.richRuns[key] = r
+	return r
+}
+
+func richRunKey(spans []StyledSpan, fs FontStyle, padL, padR, yOffPx, rows int) string {
+	var b strings.Builder
+	b.WriteString(fs.Family)
+	b.WriteByte(0)
+	b.WriteString(strconv.FormatFloat(fs.SizePt, 'f', 2, 64))
+	b.WriteByte(':')
+	b.WriteString(strconv.Itoa(fs.Weight))
+	b.WriteByte(':')
+	b.WriteString(boolKey(fs.Proportional))
+	b.WriteByte(':')
+	b.WriteString(strconv.Itoa(padL))
+	b.WriteByte(':')
+	b.WriteString(strconv.Itoa(padR))
+	b.WriteByte(':')
+	b.WriteString(strconv.Itoa(yOffPx))
+	b.WriteByte(':')
+	b.WriteString(strconv.Itoa(rows))
+	for _, sp := range spans {
+		b.WriteByte(1)
+		b.WriteString(sp.Text)
+		b.WriteByte(2)
+		b.WriteString(strconv.Itoa(int(sp.Fg.R)))
+		b.WriteByte(',')
+		b.WriteString(strconv.Itoa(int(sp.Fg.G)))
+		b.WriteByte(',')
+		b.WriteString(strconv.Itoa(int(sp.Fg.B)))
+		b.WriteByte(',')
+		b.WriteString(strconv.Itoa(int(sp.Fg.A)))
+		b.WriteByte(',')
+		b.WriteString(boolKey(sp.Bold))
+		b.WriteString(boolKey(sp.Italic))
+	}
+	return b.String()
+}
+
+func (s *fontset) familiesForFont(text string, fs FontStyle) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(fam string) {
+		if fam == "" || seen[fam] {
+			return
+		}
+		seen[fam] = true
+		out = append(out, fam)
+	}
+
+	if fs.Family != "" {
+		add(fs.Family)
+	} else if fs.Proportional {
+		add(fontscan.SansSerif)
+	}
+	add(termFamily)
+	add(s.met.family)
+	if s.met.symbolsPath != "" {
+		add(symbolsFamily)
+	}
+	add("Symbols Nerd Font Mono")
+	add("Symbols Nerd Font")
+
+	for _, r := range text {
+		if fam := s.met.familyFor(r); fam != "" {
+			add(fam)
+		}
+		if !isHostile(r) {
+			continue
+		}
+		for _, sf := range scriptFamilies {
+			if unicode.Is(sf.tbl, r) {
+				for _, fam := range sf.fams {
+					add(fam)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func richAspect(bold, italic bool, fs FontStyle) font.Aspect {
+	a := font.Aspect{Weight: font.WeightNormal, Style: font.StyleNormal}
+	if fs.Weight > 0 {
+		a.Weight = font.Weight(fs.Weight)
+	}
+	if bold && a.Weight < font.WeightBold {
+		a.Weight = font.WeightBold
+	}
+	if italic {
+		a.Style = font.StyleItalic
+	}
+	return a
+}
+
+func isPUAIcon(r rune) bool {
+	switch {
+	case r >= 0xe0b0 && r <= 0xe0bf, r >= 0xe0d6 && r <= 0xe0d7,
+		r >= 0xee00 && r <= 0xee0b, r >= 0xf5d0 && r <= 0xf60d:
+		return false
+	}
+	return r >= 0xe000 && r <= 0xf8ff || r >= 0xf0000 && r <= 0xffffd || r >= 0x100000 && r <= 0x10fffd
+}
+
+// guards pua nerd font icons against colliding with adjacent proportional text.
+func (s *fontset) puaAdjust(face *font.Face, gid font.GID, scale float32, xAdv fixed.Int26_6) (float32, fixed.Int26_6) {
+	outline, ok := face.GlyphData(gid).(font.GlyphOutline)
+	if !ok || len(outline.Segments) == 0 {
+		return 0, xAdv
+	}
+	minX := float32(1 << 30)
+	maxX := float32(-(1 << 30))
+	for i := range outline.Segments {
+		for _, pt := range outline.Segments[i].ArgsSlice() {
+			minX = min(minX, pt.X)
+			maxX = max(maxX, pt.X)
+		}
+	}
+	left := minX * scale
+	inkW := (maxX - minX) * scale
+	if inkW <= 0 || inkW > float32(s.cellW*4) {
+		return 0, xAdv
+	}
+	shiftX := float32(0)
+	if left < 0 {
+		shiftX = -left
+	}
+	minAdv := fixed.Int26_6(math.Ceil(float64(inkW+shiftX+2) * 64))
+	if minAdv > xAdv {
+		return shiftX, minAdv
+	}
+	return shiftX, xAdv
+}
+
+func (s *fontset) richMetrics(fs FontStyle, yOffPx int) (float64, fixed.Int26_6, float32) {
+	em := s.met.em
+	if fs.SizePt > 0 {
+		if s.baseFontPt > 0 {
+			em = s.met.em * (fs.SizePt / s.baseFontPt)
+		} else {
+			em = fs.SizePt * (96.0 / 72.0)
+		}
+	}
+	if em <= 0 {
+		em = float64(s.cellH) * 0.8
+	}
+	ratio := 1.0
+	if s.met.em > 0 {
+		ratio = em / s.met.em
+	}
+	halfCell := float64(s.cellH) * 0.5
+	baseline := float32((float64(s.met.baseline)-halfCell)*ratio + halfCell + float64(yOffPx))
+	return em, fixed.I(int(math.Round(em))), baseline
+}
+
+func (s *fontset) shapeRichChunks(runes []rune, aspects []font.Aspect, fams []string, emSize fixed.Int26_6) []richChunk {
+	if len(runes) == 0 {
+		return nil
+	}
+	var chunks []richChunk
+	for start := 0; start < len(runes); {
+		end := start + 1
+		for end < len(runes) && aspects[end] == aspects[start] {
+			end++
+		}
+		line := s.shapeLineAtSize(runes[start:end], fams, aspects[start], emSize)
+		chunks = append(chunks, richChunk{start: start, line: line})
+		start = end
+	}
+	return chunks
+}
+
+func (s *fontset) measureRich(key string, spans []StyledSpan, fs FontStyle, padL, padR, yOffPx, rows int) *Run {
+	var textBuf strings.Builder
+	var runes []rune
+	var colors []color.NRGBA
+	var aspects []font.Aspect
+
+	for _, sp := range spans {
+		if sp.Text == "" {
+			continue
+		}
+		textBuf.WriteString(sp.Text)
+		asp := richAspect(sp.Bold, sp.Italic, fs)
+		for _, rn := range sp.Text {
+			runes = append(runes, rn)
+			colors = append(colors, sp.Fg)
+			aspects = append(aspects, asp)
+		}
+	}
+	if len(runes) == 0 {
+		return nil
+	}
+
+	em, emSize, baseline := s.richMetrics(fs, yOffPx)
+	text := textBuf.String()
+	r := &Run{
+		s:          s,
+		text:       text,
+		runes:      runes,
+		aspect:     aspects[0],
+		fams:       s.familiesForFont(text, fs),
+		padL:       padL,
+		padR:       padR,
+		rows:       rows,
+		rich:       true,
+		richKey:    key,
+		em:         em,
+		emSize:     emSize,
+		baseline:   baseline,
+		runeColor:  colors,
+		runeAspect: aspects,
+	}
+
+	chunks := s.shapeRichChunks(runes, aspects, r.fams, emSize)
+	adv := map[int]fixed.Int26_6{}
+	for _, ch := range chunks {
+		for _, out := range ch.line {
+			scale := float32(em) / float32(out.Face.Upem())
+			for _, g := range out.Glyphs {
+				ri := ch.start + g.ClusterIndex
+				xAdv := g.XAdvance
+				if ri >= 0 && ri < len(runes) && isPUAIcon(runes[ri]) {
+					_, xAdv = s.puaAdjust(out.Face, g.GlyphID, scale, xAdv)
+				}
+				adv[ri] += xAdv
+				r.width += xAdv
+			}
+		}
+	}
+	for idx := range adv {
+		r.cuts = append(r.cuts, idx)
+	}
+	sort.Ints(r.cuts)
+	for _, idx := range r.cuts {
+		r.adv = append(r.adv, adv[idx])
+	}
+	r.cuts = append(r.cuts, len(runes))
+
+	ell := s.shapeLineAtSize([]rune(s.ellipse), r.fams, aspects[0], emSize)
+	for _, out := range ell {
+		r.ellipse += out.Advance
+	}
+
+	totalPx := padL + r.width.Ceil() + padR
+	r.cells = (totalPx + s.cellW - 1) / s.cellW
+	if r.cells < 1 {
+		r.cells = 1
+	}
+	if padL > 0 || padR > 0 {
+		slack := max(r.cells*s.cellW-totalPx, 0)
+		switch {
+		case padL > 0 && padR > 0:
+			r.insetL = slack / 2
+			r.insetR = slack - r.insetL
+			r.originX = r.insetL + padL
+		case padL > 0:
+			r.insetL = slack
+			r.originX = slack + padL
+		default:
+			r.insetR = slack
+		}
+	}
+	return r
+}
+
+func (r *Run) richImage(lo, hi, cells int, dropStart, dropEnd bool, fallbackFg color.NRGBA) (*image.NRGBA, string) {
+	s := r.s
+	ox := r.originX
+	if dropStart || (lo == 0 && hi == 0 && dropEnd) {
+		ox = 0
+	}
+	key := "rich\x00" + r.richKey + "\x00" + strconv.Itoa(lo) + ":" + strconv.Itoa(hi) +
+		":" + strconv.Itoa(cells) + ":" + boolKey(dropStart) + boolKey(dropEnd) + ":" + strconv.Itoa(ox)
+	if lo == hi {
+		key += ":" + strconv.Itoa(int(fallbackFg.R)) + "," + strconv.Itoa(int(fallbackFg.G)) +
+			"," + strconv.Itoa(int(fallbackFg.B)) + "," + strconv.Itoa(int(fallbackFg.A))
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.richImages[key]; ok {
+		c.used = true
+		return c.img, key
+	}
+
+	ellRunes := []rune(s.ellipse)
+	var runes []rune
+	var colors []color.NRGBA
+	var aspects []font.Aspect
+
+	if dropStart {
+		fg := fallbackFg
+		asp := r.aspect
+		if len(r.runeColor) > 0 {
+			idx := min(r.cuts[lo], len(r.runeColor)-1)
+			fg = r.runeColor[idx]
+			asp = r.runeAspect[idx]
+		}
+		for _, rn := range ellRunes {
+			runes = append(runes, rn)
+			colors = append(colors, fg)
+			aspects = append(aspects, asp)
+		}
+	}
+	if lo < hi && lo < len(r.cuts) && hi < len(r.cuts) {
+		c0, c1 := r.cuts[lo], r.cuts[hi]
+		runes = append(runes, r.runes[c0:c1]...)
+		colors = append(colors, r.runeColor[c0:c1]...)
+		aspects = append(aspects, r.runeAspect[c0:c1]...)
+	}
+	if dropEnd {
+		fg := fallbackFg
+		asp := r.aspect
+		if len(r.runeColor) > 0 {
+			idx := len(r.runeColor) - 1
+			if hi > 0 && hi < len(r.cuts) && r.cuts[hi] > 0 {
+				idx = min(r.cuts[hi]-1, len(r.runeColor)-1)
+			}
+			fg = r.runeColor[idx]
+			asp = r.runeAspect[idx]
+		}
+		for _, rn := range ellRunes {
+			runes = append(runes, rn)
+			colors = append(colors, fg)
+			aspects = append(aspects, asp)
+		}
+	}
+
+	chunks := s.shapeRichChunks(runes, aspects, r.fams, r.emSize)
+	img := s.rasterRich(chunks, runes, colors, cells, r.Rows(), ox, r.em, r.baseline)
+	c := &richCached{img: img, used: true}
+	sweep(s.richImages, cacheCap, func(v *richCached) *bool { return &v.used })
+	s.richImages[key] = c
+	return img, key
+}
+
+func (s *fontset) rasterRich(chunks []richChunk, runes []rune, colors []color.NRGBA, cells, rows, originX int, em float64, baseline float32) *image.NRGBA {
+	out := image.NewNRGBA(image.Rect(0, 0, cells*s.cellW, max(rows, 1)*s.cellH))
+	var z vector.Rasterizer
+	x := float32(originX)
+	y := baseline
+	for _, ch := range chunks {
+		for _, outRun := range ch.line {
+			scale := float32(em) / float32(outRun.Face.Upem())
+			for _, g := range outRun.Glyphs {
+				ri := ch.start + g.ClusterIndex
+				fg := color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+				if ri >= 0 && ri < len(colors) {
+					fg = colors[ri]
+				}
+				shiftX := float32(0)
+				xAdv := g.XAdvance
+				if ri >= 0 && ri < len(runes) && isPUAIcon(runes[ri]) {
+					shiftX, xAdv = s.puaAdjust(outRun.Face, g.GlyphID, scale, xAdv)
+				}
+				gx := x + shiftX + fixedToFloat(g.XOffset)
+				gy := y - fixedToFloat(g.YOffset)
+				if outline, ok := outRun.Face.GlyphData(g.GlyphID).(font.GlyphOutline); ok {
+					drawOutlineColor(&z, out, outline, scale, gx, gy, fg)
+				}
+				x += fixedToFloat(xAdv)
+			}
+		}
+	}
+	return out
+}

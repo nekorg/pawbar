@@ -218,12 +218,24 @@ func syncBarBackdrop(k *katnip.Kitty, bar config.BarSettings, painter *effects.P
 	applyBarSurface(k, bar)
 }
 
+// returns the kitty terminal grid font family; empty for proportional fonts so kitty keeps a monospace grid.
+func kittyFontFamily(f module.FontSpec) string {
+	if f.Proportional {
+		return ""
+	}
+	return f.Family
+}
+
 func applyBarSpacing(k *katnip.Kitty, bar config.BarSettings, sz vaxis.Resize, lastPad *float64) {
 	padPt := 0.0
 	if bar.Height.Px && bar.Height.Value > 0 && (bar.Edge == "top" || bar.Edge == "bottom" || bar.Edge == "") && sz.Rows > 0 && sz.YPixel > 0 {
 		f := scale.Factor()
 		cellHLog := float64(sz.YPixel) / float64(sz.Rows) / f
-		padLog := (float64(bar.Height.Value) - float64(sz.Rows)*cellHLog) / 2.0
+		targetRows := max(bar.Rows, 1)
+		if float64(targetRows)*cellHLog > float64(bar.Height.Value) {
+			targetRows = sz.Rows
+		}
+		padLog := (float64(bar.Height.Value) - float64(targetRows)*cellHLog) / 2.0
 		if padLog > 0.5 {
 			// kitty set-spacing takes points (96 dpi -> 0.75 pt per logical px)
 			padPt = padLog * 0.75
@@ -238,7 +250,8 @@ func applyBarSpacing(k *katnip.Kitty, bar config.BarSettings, sz vaxis.Resize, l
 
 func applyBarPanelGeometry(k *katnip.Kitty, prev, next config.BarSettings) {
 	if prev.Edge == next.Edge && prev.Margin == next.Margin &&
-		prev.Height.Equal(next.Height) && prev.ExclusiveZone.Equal(next.ExclusiveZone) {
+		prev.Height.Equal(next.Height) && prev.ExclusiveZone.Equal(next.ExclusiveZone) &&
+		prev.Rows == next.Rows {
 		return
 	}
 	hVal := next.Height.Value
@@ -513,7 +526,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			KittyCmd:      bar.Settings.Kitty.Command,
 			KittyConfig:   bar.Settings.Kitty.ConfigFile(),
 			FontSize:      menus.PanelFontSize,
-			Family:        bar.Settings.Font,
+			Family:        kittyFontFamily(bar.Settings.Font),
 			BaselineNudge: bar.Settings.Text.BaselineNudge,
 			// The shaper comes up in the background, so this fires off
 			// the main goroutine. It only asks for a repaint; the Redraw
@@ -831,6 +844,11 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			return barMaskClip
 		}
 
+		ch := 0
+		if sz := vx.Size(); sz.Rows > 0 && sz.YPixel > 0 {
+			ch = max(sz.YPixel/sz.Rows, 1)
+		}
+		padTopPx := int(math.Round(lastVertPad / 0.75 * scale.Factor()))
 		for _, r := range lay.EffectRuns() {
 			p, start := r.Effect.Params(), r.Effect.Start()
 			d := p.Decl()
@@ -851,6 +869,11 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			if x1 < x0 {
 				x1 = x0
 			}
+			y0, y1 := 0, 0
+			if ch > 0 && (r.R0 > 0 || r.R1 < lay.Rows()) {
+				y0 = padTopPx + r.R0*ch
+				y1 = padTopPx + r.R1*ch
+			}
 			hv, pr := ptr.easeFor(r.Hit.Side, r.Hit.Index, r.Hit.Region)
 			var actRect, hovRect [4]int
 			var hasAct, hasHov bool
@@ -868,7 +891,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				moving = moving || mA || mH
 			}
 			entries = append(entries, effects.Entry{
-				X0: x0, X1: x1, PadL: r.PadL, PadR: r.PadR,
+				X0: x0, X1: x1, Y0: y0, Y1: y1, PadL: r.PadL, PadR: r.PadR,
 				State: state, Hover: hv, Press: pr, Eased: true,
 				ClipID: clipFor(hitKey(r.Hit)), FallbackClipID: fallbackClipFor(r.Hit.Group),
 				HasActive: hasAct, ActiveRect: actRect,
@@ -1063,8 +1086,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				rem := (ev.XPixel * sz.Cols) % sz.XPixel
 				leftHalf = rem*2 < sz.XPixel
 			}
-			hit, ok := lay.HitAt(ev.Col, leftHalf)
-			colGroup := lay.GroupAt(ev.Col)
+			hit, ok := lay.HitAtRow(ev.Col, ev.Row, leftHalf)
+			colGroup := lay.GroupAtRow(ev.Col, ev.Row)
 			if colGroup == 0 && ok {
 				colGroup = hit.Group
 			}
@@ -1082,7 +1105,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			armDrawerTimer(now)
 			engine.Mouse(core.Side(hit.Side), hit.Index, hit.Region, ev, ok)
 			if ev.EventType == vaxis.EventMotion {
-				tooltips.onHover(ev.Col, ev.YPixel, cellWidthPx(), lay, bar, now)
+				tooltips.onHover(ev.Col, ev.Row, ev.YPixel, cellWidthPx(), lay, bar, now)
 				armTooltipTimer(now)
 				for _, gid := range groups {
 					if slices.Contains(prevGroups, gid) {
@@ -1330,7 +1353,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				KittyCmd:      bar.Settings.Kitty.Command,
 				KittyConfig:   bar.Settings.Kitty.ConfigFile(),
 				FontSize:      menus.PanelFontSize,
-				Family:        bar.Settings.Font,
+				Family:        kittyFontFamily(bar.Settings.Font),
 				BaselineNudge: bar.Settings.Text.BaselineNudge,
 				Notify:        func() { vx.PostEvent(vaxis.Redraw{}) },
 			})

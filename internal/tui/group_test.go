@@ -142,7 +142,7 @@ func TestActiveAndHoverSpanPx(t *testing.T) {
 func rowString(lay *Layout, n int) string {
 	out := make([]byte, 0, n)
 	for i := range n {
-		g := lay.state[i].c.Character.Grapheme
+		g := lay.state[0][i].c.Character.Grapheme
 		if g == "" {
 			g = " "
 		}

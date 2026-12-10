@@ -216,10 +216,10 @@ func TestFlattenGap(t *testing.T) {
 func TestGapDonatesHitArea(t *testing.T) {
 	t.Parallel()
 	lay := setup(t, " ", []slot{{text: "cpu"}, {text: "ram"}})
-	copy(lay.state, runsCells(lay.flatten(0)))
+	copy(lay.state[0], runsCells(lay.flatten(0)))
 
 	const gapCol = 3 // "cpu" then the gap
-	if lay.state[gapCol].hasMod {
+	if lay.state[0][gapCol].hasMod {
 		t.Fatalf("gap cell should carry no module")
 	}
 	hit, ok := lay.HitAt(gapCol, true)

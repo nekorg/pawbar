@@ -120,6 +120,12 @@ func (e *Engine) Reload(bar *config.Bar) {
 	e.PointerLeft()
 	v := bar.Vars
 	e.vars.Store(&v)
+	if bar.Settings.Font.Proportional {
+		f := bar.Settings.Font
+		e.barFont.Store(&f)
+	} else {
+		e.barFont.Store(nil)
+	}
 	newInsts := [3][]*config.Instance{bar.Left, bar.Middle, bar.Right}
 	var starts []*runner
 

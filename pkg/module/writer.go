@@ -35,6 +35,12 @@ type Segment struct {
 	Active bool
 	// Tooltip is the resolved hover tooltip payload for this segment, or nil.
 	Tooltip *TooltipContent
+	// TextSize is optional OSC 66 sizing for text in this segment.
+	TextSize vaxis.TextSize
+	// VAlign controls vertical placement in multi-row bars.
+	VAlign VAlign
+	// Font requests opt-in proportional or custom HarfBuzz shaping.
+	Font *FontSpec
 }
 
 // Equal reports whether two segments would draw identically. The runtime
@@ -42,6 +48,7 @@ type Segment struct {
 func (s Segment) Equal(o Segment) bool {
 	if s.Style != o.Style || s.Region != o.Region || s.Shape != o.Shape ||
 		s.PadLeftPx != o.PadLeftPx || s.PadRightPx != o.PadRightPx || s.Active != o.Active ||
+		s.TextSize != o.TextSize || s.VAlign != o.VAlign || !s.Font.Equal(o.Font) ||
 		!sameEffects(s.Effects, o.Effects) || !sameEffectSpec(s.HoverGlow, o.HoverGlow) ||
 		!s.Tooltip.Equal(o.Tooltip) {
 		return false
@@ -124,6 +131,9 @@ type Resolved struct {
 	Glow         *EffectSpec
 	Tooltip      *TooltipSpec
 	Vars         map[string]string
+	TextSize     vaxis.TextSize
+	VAlign       VAlign
+	Font         *FontSpec
 }
 
 // StyleResolver resolves the module's style cascade with extra per-segment
@@ -200,7 +210,11 @@ func (w *Writer) Text(data P, opts ...SegOpt) {
 		var segs []Segment
 		for _, p := range parts {
 			st := p.Style.Apply(r.Style, r.Vars)
-			if seg, ok := w.segmentStyled(p.Text, p.Shrink, st, o, r, data, tip); ok {
+			ts := r.TextSize
+			if p.Style.HasTextSize {
+				ts = p.Style.TextSize
+			}
+			if seg, ok := w.segmentStyled(p.Text, p.Shrink, st, ts, o, r, data, tip); ok {
 				segs = append(segs, seg)
 			}
 		}
@@ -215,7 +229,7 @@ func (w *Writer) Raw(s string, opts ...SegOpt) {
 	o := applyOpts(opts)
 	r := w.resolve(o.states)
 	tip := w.renderTooltip(r, nil)
-	if seg, ok := w.segmentStyled(s, 0, r.Style, o, r, nil, tip); ok {
+	if seg, ok := w.segmentStyled(s, 0, r.Style, r.TextSize, o, r, nil, tip); ok {
 		w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil, tip)}})
 	}
 }
@@ -250,6 +264,7 @@ func (w *Writer) Icon(img image.Image, key string, cells int, opts ...SegOpt) {
 		HoverGlow: r.Glow,
 		Active:    isActiveStates(o.states),
 		Tooltip:   tip,
+		VAlign:    r.VAlign,
 	}
 	w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil, tip)}})
 }
@@ -274,19 +289,77 @@ func (w *Writer) padSegments(segs []Segment, o segOpts, r Resolved, data P, tip 
 		return segs
 	}
 	pad := r.Padding
-	if pad.Left.Value > 0 {
-		if pad.Left.Px {
-			segs[0].PadLeftPx += pad.Left.Value
-		} else if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Left.Value), 0, r.Style, o, r, data, tip); ok {
-			segs = append([]Segment{pseg}, segs...)
+	hasNL := false
+	for _, s := range segs {
+		if t, ok := s.Content.(Text); ok && strings.ContainsRune(t.S, '\n') {
+			hasNL = true
+			break
 		}
 	}
-	if pad.Right.Value > 0 {
-		if pad.Right.Px {
-			segs[len(segs)-1].PadRightPx += pad.Right.Value
-		} else if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Right.Value), 0, r.Style, o, r, data, tip); ok {
-			segs = append(segs, pseg)
+	if hasNL && ((!pad.Left.Px && pad.Left.Value > 0) || (!pad.Right.Px && pad.Right.Value > 0)) {
+		// wrap each newline-separated row symmetrically with cell padding
+		var pL, pR Segment
+		var hasL, hasR bool
+		if !pad.Left.Px && pad.Left.Value > 0 {
+			pL, hasL = w.segmentStyled(strings.Repeat(" ", pad.Left.Value), 0, r.Style, 0, o, r, data, tip)
 		}
+		if !pad.Right.Px && pad.Right.Value > 0 {
+			pR, hasR = w.segmentStyled(strings.Repeat(" ", pad.Right.Value), 0, r.Style, 0, o, r, data, tip)
+		}
+		var rows [][]Segment
+		cur := []Segment{}
+		for _, s := range segs {
+			t, ok := s.Content.(Text)
+			if !ok || !strings.ContainsRune(t.S, '\n') {
+				cur = append(cur, s)
+				continue
+			}
+			parts := strings.Split(t.S, "\n")
+			for pi, p := range parts {
+				if pi > 0 {
+					rows = append(rows, cur)
+					cur = []Segment{}
+				}
+				if p != "" {
+					sub := s
+					sub.Content = Text{S: p, Shrink: t.Shrink}
+					cur = append(cur, sub)
+				}
+			}
+		}
+		rows = append(rows, cur)
+		nlSeg := Segment{Content: Text{S: "\n"}}
+		var out []Segment
+		for ri, row := range rows {
+			if ri > 0 {
+				out = append(out, nlSeg)
+			}
+			if hasL {
+				out = append(out, pL)
+			}
+			out = append(out, row...)
+			if hasR {
+				out = append(out, pR)
+			}
+		}
+		segs = out
+	} else {
+		if !pad.Left.Px && pad.Left.Value > 0 {
+			if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Left.Value), 0, r.Style, 0, o, r, data, tip); ok {
+				segs = append([]Segment{pseg}, segs...)
+			}
+		}
+		if !pad.Right.Px && pad.Right.Value > 0 {
+			if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Right.Value), 0, r.Style, 0, o, r, data, tip); ok {
+				segs = append(segs, pseg)
+			}
+		}
+	}
+	if pad.Left.Px && pad.Left.Value > 0 {
+		segs[0].PadLeftPx += pad.Left.Value
+	}
+	if pad.Right.Px && pad.Right.Value > 0 {
+		segs[len(segs)-1].PadRightPx += pad.Right.Value
 	}
 	return segs
 }
@@ -323,7 +396,7 @@ func applyOpts(opts []SegOpt) segOpts {
 }
 
 // segmentStyled builds one text segment; empty text emits nothing.
-func (w *Writer) segmentStyled(text string, shrink int, style vaxis.Style, o segOpts, r Resolved, data P, tip *TooltipContent) (Segment, bool) {
+func (w *Writer) segmentStyled(text string, shrink int, style vaxis.Style, ts vaxis.TextSize, o segOpts, r Resolved, data P, tip *TooltipContent) (Segment, bool) {
 	if text == "" {
 		return Segment{}, false
 	}
@@ -344,6 +417,9 @@ func (w *Writer) segmentStyled(text string, shrink int, style vaxis.Style, o seg
 		HoverGlow: r.Glow,
 		Active:    isActiveStates(o.states),
 		Tooltip:   tip,
+		TextSize:  ts,
+		VAlign:    r.VAlign,
+		Font:      r.Font,
 	}, true
 }
 
@@ -353,7 +429,7 @@ func (w *Writer) fixed(seg Segment) {
 }
 
 func (w *Writer) emit(text string, shrink int, o segOpts, r Resolved) {
-	if seg, ok := w.segmentStyled(text, shrink, r.Style, o, r, nil, nil); ok {
+	if seg, ok := w.segmentStyled(text, shrink, r.Style, r.TextSize, o, r, nil, nil); ok {
 		w.fixed(seg)
 	}
 }

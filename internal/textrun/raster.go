@@ -47,9 +47,10 @@ func (s *fontset) mask(line shaping.Line, cells, originX int) *image.Alpha {
 }
 
 // iconMask rasterizes one glyph centered by its exact ink bounds inside a
-// cells*cellW by cellH box.
-func (s *fontset) iconMask(face *font.Face, gid font.GID, cells int) *image.Alpha {
-	w, h := cells*s.cellW, s.cellH
+// cells*cellW by rows*cellH box.
+func (s *fontset) iconMask(face *font.Face, gid font.GID, cells, rows int) *image.Alpha {
+	rows = max(rows, 1)
+	w, h := cells*s.cellW, rows*s.cellH
 	m := image.NewAlpha(image.Rect(0, 0, w, h))
 	outline, ok := face.GlyphData(gid).(font.GlyphOutline)
 	if !ok || len(outline.Segments) == 0 {
@@ -70,7 +71,8 @@ func (s *fontset) iconMask(face *font.Face, gid font.GID, cells int) *image.Alph
 		scale *= maxW / inkW
 		inkW, inkH = (maxX-minX)*scale, (maxY-minY)*scale
 	}
-	if maxH := float32(h - 2); maxH > 0 && inkH > maxH {
+	// keep single-row icon sizing even when vertically centered across rows
+	if maxH := float32(s.cellH - 2); maxH > 0 && inkH > maxH {
 		scale *= maxH / inkH
 	}
 	gx := float32(w)*0.5 - 0.5*(minX+maxX)*scale
@@ -154,6 +156,86 @@ func colourise(m *image.Alpha, fg color.NRGBA) *image.NRGBA {
 		}
 	}
 	return out
+}
+
+// draws one glyph outline into straight-alpha nrgba with per-glyph src-over blending.
+func drawOutlineColor(z *vector.Rasterizer, dst *image.NRGBA, o font.GlyphOutline, scale, x, y float32, fg color.NRGBA) {
+	if len(o.Segments) == 0 || fg.A == 0 {
+		return
+	}
+	minX, minY := float32(1<<30), float32(1<<30)
+	maxX, maxY := float32(-(1 << 30)), float32(-(1 << 30))
+	for i := range o.Segments {
+		for _, pt := range o.Segments[i].ArgsSlice() {
+			px := pt.X*scale + x
+			py := -pt.Y*scale + y
+			minX, maxX = min(minX, px), max(maxX, px)
+			minY, maxY = min(minY, py), max(maxY, py)
+		}
+	}
+	box := image.Rect(int(minX)-1, int(minY)-1, int(maxX)+2, int(maxY)+2).Intersect(dst.Bounds())
+	if box.Empty() {
+		return
+	}
+	ox, oy := float32(box.Min.X), float32(box.Min.Y)
+	bw, bh := box.Dx(), box.Dy()
+
+	z.Reset(bw, bh)
+	for _, seg := range o.Segments {
+		p := func(i int) (float32, float32) {
+			return seg.Args[i].X*scale + x - ox, -seg.Args[i].Y*scale + y - oy
+		}
+		switch seg.Op {
+		case opentype.SegmentOpMoveTo:
+			z.MoveTo(p(0))
+		case opentype.SegmentOpLineTo:
+			z.LineTo(p(0))
+		case opentype.SegmentOpQuadTo:
+			x1, y1 := p(0)
+			x2, y2 := p(1)
+			z.QuadTo(x1, y1, x2, y2)
+		case opentype.SegmentOpCubeTo:
+			x1, y1 := p(0)
+			x2, y2 := p(1)
+			x3, y3 := p(2)
+			z.CubeTo(x1, y1, x2, y2, x3, y3)
+		}
+	}
+
+	cov := image.NewAlpha(image.Rect(0, 0, bw, bh))
+	z.Draw(cov, cov.Bounds(), image.Opaque, image.Point{})
+
+	for row := 0; row < bh; row++ {
+		srcRow := cov.Pix[row*cov.Stride : row*cov.Stride+bw]
+		dstOff := (box.Min.Y+row)*dst.Stride + box.Min.X*4
+		for col, a := range srcRow {
+			if a == 0 {
+				continue
+			}
+			sa := uint32(a) * uint32(fg.A) / 255
+			if sa == 0 {
+				continue
+			}
+			i := dstOff + col*4
+			da := uint32(dst.Pix[i+3])
+			if da == 0 {
+				dst.Pix[i+0] = fg.R
+				dst.Pix[i+1] = fg.G
+				dst.Pix[i+2] = fg.B
+				dst.Pix[i+3] = uint8(sa)
+				continue
+			}
+			invSa := 255 - sa
+			outA := sa + da*invSa/255
+			if outA == 0 {
+				continue
+			}
+			dst.Pix[i+0] = uint8((uint32(fg.R)*sa + uint32(dst.Pix[i+0])*da*invSa/255) / outA)
+			dst.Pix[i+1] = uint8((uint32(fg.G)*sa + uint32(dst.Pix[i+1])*da*invSa/255) / outA)
+			dst.Pix[i+2] = uint8((uint32(fg.B)*sa + uint32(dst.Pix[i+2])*da*invSa/255) / outA)
+			dst.Pix[i+3] = uint8(outA)
+		}
+	}
 }
 
 func fixedToFloat(i fixed.Int26_6) float32 { return float32(i) / 64 }

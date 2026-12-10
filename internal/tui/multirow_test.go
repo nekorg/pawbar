@@ -1,0 +1,200 @@
+package tui
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/textrun"
+	"github.com/nekorg/pawbar/pkg/module"
+	"go.rockorager.dev/vaxis"
+)
+
+func gridRowString(lay *Layout, row, n int) string {
+	out := make([]byte, 0, n)
+	for i := range n {
+		g := lay.state[row][i].c.Character.Grapheme
+		if g == "" {
+			g = " "
+		}
+		out = append(out, g...)
+	}
+	return string(out)
+}
+
+func TestMultiRowNewlineAndAlignment(t *testing.T) {
+	settings := config.BarSettings{
+		Rows:             2,
+		TruncatePriority: []string{"left", "middle", "right"},
+		Ellipsis:         "…",
+	}
+	lay := New(nil, nil, 30, settings, vaxis.Style{})
+	lay.SetSlotCounts(1, 1, 1)
+
+	// left: left-aligned 2-row stack
+	lay.SetSnapshot(0, 0, [][]module.Segment{{module.Txt("CPU\n42%")}})
+	// middle: centered 2-row stack ("14:32" centered over "Thu 10 Dec")
+	lay.SetSnapshot(1, 0, [][]module.Segment{{module.Txt("14:32\nThu 10 Dec")}})
+	// right: right-aligned 2-row stack
+	lay.SetSnapshot(2, 0, [][]module.Segment{{module.Txt("99\n100%")}})
+
+	lay.layout()
+
+	r0 := gridRowString(lay, 0, 30)
+	r1 := gridRowString(lay, 1, 30)
+	t.Logf("row0: %q", r0)
+	t.Logf("row1: %q", r1)
+
+	if r0[:3] != "CPU" || r1[:3] != "42%" {
+		t.Fatalf("left stack wrong: r0=%q r1=%q", r0[:3], r1[:3])
+	}
+	// middle block width is 10 ("Thu 10 Dec"), starts at (30-10)/2 = 10
+	if r1[10:20] != "Thu 10 Dec" {
+		t.Fatalf("middle row1 = %q, want %q", r1[10:20], "Thu 10 Dec")
+	}
+	// "14:32" (len 5) centered inside 10 cols => padL=2, so cols 12..17
+	if r0[12:17] != "14:32" {
+		t.Fatalf("middle row0[10:20] = %q, want centered 14:32", r0[10:20])
+	}
+	// right block width is 4 ("100%"), cols 26..30; "99" right-aligned at cols 28..30
+	if r0[26:30] != "  99" || r1[26:30] != "100%" {
+		t.Fatalf("right stack wrong: r0=%q r1=%q", r0[26:30], r1[26:30])
+	}
+
+	// 2D hit testing works on both rows
+	if h, ok := lay.HitAtRow(12, 0, true); !ok || h.Side != 1 || h.Index != 0 {
+		t.Fatalf("HitAtRow(12,0) = %+v, %v", h, ok)
+	}
+	if h, ok := lay.HitAtRow(10, 1, true); !ok || h.Side != 1 || h.Index != 0 {
+		t.Fatalf("HitAtRow(10,1) = %+v, %v", h, ok)
+	}
+}
+
+func TestVAlignTopBottomAndScale(t *testing.T) {
+	settings := config.BarSettings{
+		Rows:             2,
+		TruncatePriority: []string{"left", "middle", "right"},
+		Ellipsis:         "…",
+	}
+	lay := New(nil, nil, 30, settings, vaxis.Style{})
+	lay.SetSlotCounts(3, 0, 0)
+
+	topSeg := module.Txt("TOP")
+	topSeg.VAlign = module.VAlignTop
+	botSeg := module.Txt("BOT")
+	botSeg.VAlign = module.VAlignBottom
+	scaleSeg := module.Txt("AB")
+	scaleSeg.VAlign = module.VAlignScale
+
+	lay.SetSnapshot(0, 0, [][]module.Segment{{topSeg}})
+	lay.SetSnapshot(0, 1, [][]module.Segment{{botSeg}})
+	lay.SetSnapshot(0, 2, [][]module.Segment{{scaleSeg}})
+
+	lay.layout()
+
+	r0 := gridRowString(lay, 0, 12)
+	r1 := gridRowString(lay, 1, 12)
+	if r0[:3] != "TOP" || r1[:3] != "   " {
+		t.Fatalf("VAlignTop failed: r0=%q r1=%q", r0[:3], r1[:3])
+	}
+	if r0[3:6] != "   " || r1[3:6] != "BOT" {
+		t.Fatalf("VAlignBottom failed: r0=%q r1=%q", r0[3:6], r1[3:6])
+	}
+	// scaleSeg "AB" at scale 2 claims 2 cols per char (4 cols total: 6..10) and 2 rows!
+	if lay.state[0][6].c.Grapheme != "A" || lay.state[0][6].c.Size.Scale() != 2 {
+		t.Fatalf("scale col 6 = %+v, want A scale=2", lay.state[0][6].c)
+	}
+	if !lay.state[0][7].mcCont || !lay.state[1][6].mcCont || !lay.state[1][7].mcCont {
+		t.Fatalf("expected mcCont on cells covered by A: (0,7)=%v (1,6)=%v (1,7)=%v",
+			lay.state[0][7].mcCont, lay.state[1][6].mcCont, lay.state[1][7].mcCont)
+	}
+	if lay.state[0][8].c.Grapheme != "B" || lay.state[0][8].c.Size.Scale() != 2 {
+		t.Fatalf("scale col 8 = %+v, want B scale=2", lay.state[0][8].c)
+	}
+	if h, ok := lay.HitAtRow(9, 1, true); !ok || h.Index != 2 {
+		t.Fatalf("HitAtRow on multicell continuation (9,1) = %+v, %v", h, ok)
+	}
+}
+
+func TestMultiRowEffectRunsMergeVertically(t *testing.T) {
+	settings := config.BarSettings{
+		Rows:             2,
+		TruncatePriority: []string{"left", "middle", "right"},
+		Ellipsis:         "…",
+	}
+	lay := New(nil, nil, 20, settings, vaxis.Style{})
+	lay.SetSlotCounts(1, 0, 0)
+
+	seg := module.Txt("14:32\nThu")
+	seg.Effects = []module.Applied{{}}
+	lay.SetSnapshot(0, 0, [][]module.Segment{{seg}})
+	lay.layout()
+
+	runs := lay.EffectRuns()
+	if len(runs) != 1 {
+		t.Fatalf("got %d EffectRuns, want 1 merged 2-row run: %+v", len(runs), runs)
+	}
+	if runs[0].C0 != 0 || runs[0].C1 != 5 || runs[0].R0 != 0 || runs[0].R1 != 2 {
+		t.Fatalf("EffectRun bounds = C[%d,%d) R[%d,%d), want C[0,5) R[0,2)",
+			runs[0].C0, runs[0].C1, runs[0].R0, runs[0].R1)
+	}
+}
+
+func TestProportionalCoalescingAndEvenRowCentering(t *testing.T) {
+	done := make(chan struct{}, 1)
+	sh := textrun.New(textrun.Options{
+		FontSize: 12,
+		Notify: func() {
+			select {
+			case done <- struct{}{}:
+			default:
+			}
+		},
+	})
+	sh.SetCellSize(9, 20)
+	_ = sh.Shape("a", false, false)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("shaper did not become ready")
+	}
+
+	settings := config.BarSettings{
+		Rows:             2,
+		TruncatePriority: []string{"left", "middle", "right"},
+		Ellipsis:         "…",
+	}
+	lay := New(nil, sh, 40, settings, vaxis.Style{})
+	lay.SetSlotCounts(1, 0, 0)
+
+	font := &module.FontSpec{Proportional: true}
+	s1 := module.Txt("CPU ")
+	s1.Font = font
+	s1.Style = vaxis.Style{Foreground: vaxis.RGBColor(200, 200, 200)}
+	s2 := module.Txt("42%")
+	s2.Font = font
+	s2.Style = vaxis.Style{Foreground: vaxis.RGBColor(100, 220, 140), Attribute: vaxis.AttrBold}
+
+	lay.SetSnapshot(0, 0, [][]module.Segment{{s1, s2}})
+	lay.layout()
+
+	// both adjacent rigid spans should coalesce into ONE textrun spanning 2 rows (valign: center on even bar)
+	first := lay.state[0][0].txt
+	if first == nil || first.run == nil {
+		t.Fatal("expected coalesced rich textrun on col 0")
+	}
+	if first.run.Rows() != 2 {
+		t.Fatalf("expected 2-row centered run, got Rows()=%d", first.run.Rows())
+	}
+	// every column of the coalesced run shares the same *textrun.Run pointer
+	span := first.run.Cells()
+	for col := 1; col < span; col++ {
+		if lay.state[0][col].txt == nil || lay.state[0][col].txt.run != first.run {
+			t.Fatalf("col %d did not share coalesced run", col)
+		}
+	}
+	// row 1 carries hit metadata beneath the 2-row graphic
+	if h, ok := lay.HitAtRow(0, 1, true); !ok || h.Side != 0 || h.Index != 0 {
+		t.Fatalf("HitAtRow(0,1) = %+v, %v", h, ok)
+	}
+}

@@ -90,12 +90,12 @@ func (lay *Layout) ellipsisFor(from cell) []cell {
 }
 
 // drawTextRun places one run's columns as a kitty graphic. The image is
-// exactly the group's columns wide and one row tall, rasterised at the
+// exactly the group's columns wide and run.Rows() rows tall, rasterised at the
 // terminal's own em and baseline, so it lands on integer pixels with nothing
 // to resample and nothing to centre.
-func (lay *Layout) drawTextRun(win vaxis.Window, col int, group []cell) {
+func (lay *Layout) drawTextRun(win vaxis.Window, col, row int, group []cell) {
 	cellW, cellH := lay.shaper.CellSize()
-	if cellW <= 0 || cellH <= 0 || col < 0 {
+	if cellW <= 0 || cellH <= 0 || col < 0 || row < 0 {
 		return
 	}
 	span := min(len(group), lay.width-col)
@@ -104,6 +104,10 @@ func (lay *Layout) drawTextRun(win vaxis.Window, col int, group []cell) {
 	}
 
 	run := group[0].txt.run
+	runRows := run.Rows()
+	if row+runRows > lay.rowCount() {
+		runRows = max(lay.rowCount()-row, 1)
+	}
 	lo, hi := -1, -1
 	for _, c := range group[:span] {
 		if c.txt.idx < 0 {
@@ -128,14 +132,14 @@ func (lay *Layout) drawTextRun(win vaxis.Window, col int, group []cell) {
 		return
 	}
 
-	cacheKey := imgKey{key: key, w: cellW, h: cellH}
+	cacheKey := imgKey{key: key, w: cellW, h: cellH * runRows}
 	lay.seen[cacheKey] = true
 	kimg, cached := lay.icons[cacheKey]
 	if !cached {
 		kimg = win.Vx.NewKittyPixels(img)
 		lay.icons[cacheKey] = kimg
 	}
-	kimg.Draw(win.New(col, 0, span, 1))
+	kimg.Draw(win.New(col, row, span, runRows))
 }
 
 // fgOf is the colour a run's ink takes. A rasterised run needs real rgb where

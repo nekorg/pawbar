@@ -11,7 +11,15 @@ package tui
 // the literal text around a placeholder.
 type run struct {
 	cells  []cell
+	grid   [][]cell
 	shrink int
+}
+
+func (r run) width() int {
+	if len(r.grid) > 0 {
+		return totalWidth(r.grid[0])
+	}
+	return totalWidth(r.cells)
 }
 
 // shrink fits every side into the room its anchor actually has, by
@@ -101,7 +109,7 @@ func (lay *Layout) shrinkSide(runs []run, budget int) bool {
 	total := 0
 	var elastic []*run
 	for i := range runs {
-		total += totalWidth(runs[i].cells)
+		total += runs[i].width()
 		if runs[i].shrink > 0 {
 			elastic = append(elastic, &runs[i])
 		}
@@ -118,7 +126,7 @@ func (lay *Layout) shrinkSide(runs []run, budget int) bool {
 	weights := make([]int, len(elastic))
 	elasticTotal := 0
 	for i, r := range elastic {
-		naturals[i] = totalWidth(r.cells)
+		naturals[i] = r.width()
 		floors[i] = min(naturals[i], lay.shrinkMin)
 		weights[i] = r.shrink
 		elasticTotal += naturals[i]
@@ -128,7 +136,16 @@ func (lay *Layout) shrinkSide(runs []run, budget int) bool {
 	fitted := 0
 	for i, r := range elastic {
 		if alloc[i] < naturals[i] {
-			r.cells = lay.trimStart(r.cells, alloc[i], lay.useEllipsis)
+			if len(r.grid) > 0 {
+				ng := make([][]cell, len(r.grid))
+				for row := range r.grid {
+					ng[row] = lay.trimRowToWidth(r.grid[row], alloc[i], lay.useEllipsis)
+				}
+				r.grid = ng
+				r.cells = ng[0]
+			} else {
+				r.cells = lay.trimStart(r.cells, alloc[i], lay.useEllipsis)
+			}
 		}
 		fitted += alloc[i]
 	}
@@ -139,7 +156,7 @@ func (lay *Layout) shrinkSide(runs []run, budget int) bool {
 func runsWidth(runs []run) int {
 	w := 0
 	for _, r := range runs {
-		w += totalWidth(r.cells)
+		w += r.width()
 	}
 	return w
 }
