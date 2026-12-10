@@ -25,9 +25,10 @@ type Block struct {
 	Strikethrough *bool     `yaml:"strikethrough"`
 	Cursor        *Cursor   `yaml:"cursor"`
 	Padding       *Padding  `yaml:"padding"`
-	Format        *Format   `yaml:"format"`
-	Template      *Template `yaml:"template"`
-	Effects       *Effects  `yaml:"effects"`
+	Format        *Format      `yaml:"format"`
+	Template      *Template    `yaml:"template"`
+	Effects       *Effects     `yaml:"effects"`
+	Tooltip       *TooltipSpec `yaml:"tooltip"`
 }
 
 // Over returns b layered on top of base: every field b sets wins, every
@@ -78,6 +79,13 @@ func (b Block) Over(base Block) Block {
 	}
 	if b.Effects != nil {
 		out.Effects = b.Effects.Over(base.Effects)
+	}
+	if b.Tooltip != nil {
+		if b.Tooltip.Clear {
+			out.Tooltip = nil
+		} else {
+			out.Tooltip = b.Tooltip
+		}
 	}
 	return out
 }

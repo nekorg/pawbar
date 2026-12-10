@@ -104,7 +104,9 @@ type Session struct {
 	geoMu sync.Mutex
 	geo   wire.Geometry
 
+	themeMu sync.Mutex
 	theme   wire.MenuTheme
+	passive bool
 	fx      *effects.Set
 	painter *effects.Painter
 
@@ -145,8 +147,18 @@ func (s *Session) Window() vaxis.Window { return s.vx.Window() }
 // during warm-up so apps don't pay the OSC round-trip on the open path.
 func (s *Session) Foreground() color.RGBA { return s.fg }
 
-// Theme returns the visual theme sent on MsgOpen.
-func (s *Session) Theme() wire.MenuTheme { return s.theme }
+// Theme returns the visual theme sent on MsgOpen or updated via MsgUpdate.
+func (s *Session) Theme() wire.MenuTheme {
+	s.themeMu.Lock()
+	defer s.themeMu.Unlock()
+	return s.theme
+}
+
+func (s *Session) setTheme(t wire.MenuTheme) {
+	s.themeMu.Lock()
+	s.theme = t
+	s.themeMu.Unlock()
+}
 
 // Effects returns the loaded shader set for this menu host, or nil when shaders are off.
 func (s *Session) Effects() *effects.Set { return s.fx }
@@ -158,6 +170,16 @@ func (s *Session) DrawEffects(entries []effects.Entry) bool {
 		return false
 	}
 	return s.painter.Draw(entries)
+}
+
+// SetBackdrop toggles per-pixel shader background alpha on this panel.
+func (s *Session) SetBackdrop(active bool, alpha float64) {
+	if s.painter != nil {
+		s.painter.SetBackdrop(active, alpha)
+	}
+	if active {
+		_ = s.k.SetOpacity(0.0)
+	}
 }
 
 // Render flushes the current frame. The first call also reveals the
@@ -186,6 +208,10 @@ func (s *Session) Render() {
 // spawned exclusive. Uses kitty's resize-os-window os-panel action
 // directly (katnip exposes no focus-policy helper yet).
 func (s *Session) reveal(x, y int) {
+	focus := "focus-policy=exclusive"
+	if s.passive {
+		focus = "focus-policy=not-allowed"
+	}
 	err := s.k.Dispatch("resize-os-window", map[string]any{
 		"action":      "os-panel",
 		"incremental": true,
@@ -193,7 +219,7 @@ func (s *Session) reveal(x, y int) {
 			fmt.Sprintf("margin-left=%d", x),
 			fmt.Sprintf("margin-top=%d", y),
 			"layer=overlay",
-			"focus-policy=exclusive",
+			focus,
 		},
 	})
 	if err != nil {
@@ -234,6 +260,7 @@ func (s *Session) park() {
 	// Only now is it safe to blank the screen: the panel is off it, so the
 	// last frame the user saw was the menu rather than an empty box.
 	if s.painter != nil {
+		s.painter.SetBackdrop(false, 1.0)
 		s.painter.Draw(nil)
 	}
 	s.vx.Window().Clear()
@@ -445,6 +472,7 @@ func runHost(k *katnip.Kitty, rw io.ReadWriter) int {
 			fx:       fx,
 			painter:  painter,
 			enc:      enc,
+			passive:  open.Passive,
 			events:   make(chan vaxis.Event, 32),
 			msgs:     make(chan wire.Msg, 16),
 			stop:     make(chan struct{}),
@@ -454,9 +482,9 @@ func runHost(k *katnip.Kitty, rw io.ReadWriter) int {
 			s.geo = *open.Geo
 		}
 		if open.Theme != nil {
-			s.theme = *open.Theme
+			s.setTheme(*open.Theme)
 		}
-		applyMenuSurface(k, s.theme)
+		applyMenuSurface(k, s.Theme())
 		// Seed the panel's measured cell metrics from the settled size. The
 		// spare is pinned to its output, so it is already at the on-screen
 		// scale even while parked; revealing it fires no resize event, so
@@ -563,7 +591,16 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 				return
 			}
 			if m.Geo != nil {
+				oldGeo := s.Geometry()
 				s.setGeometry(*m.Geo)
+				if m.Type == wire.MsgUpdate && s.revealed.Load() &&
+					(m.Geo.PanelX != oldGeo.PanelX || m.Geo.PanelY != oldGeo.PanelY) {
+					s.k.Move(m.Geo.PanelX, m.Geo.PanelY)
+				}
+			}
+			if m.Theme != nil && m.Type == wire.MsgUpdate {
+				s.setTheme(*m.Theme)
+				applyMenuSurface(s.k, *m.Theme)
 			}
 			if m.Type == wire.MsgPlace {
 				// What this panel hangs off moved or changed width, so the

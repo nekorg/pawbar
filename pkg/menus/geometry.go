@@ -160,6 +160,68 @@ func clampRoot(at Anchor, wCells, hCells int) (int, int, wire.Geometry) {
 	return x, y, geo
 }
 
+const tooltipGap = 4
+
+// clampTooltip positions a floating tooltip centered on at (horizontally for
+// top/bottom bars) with a small gap away from the bar edge, clamped onto the monitor.
+func clampTooltip(at Anchor, wCells, hCells int) (int, int, wire.Geometry) {
+	f := scale.Factor()
+	x, y := scale.Logical(at.XPixel, at.YPixel)
+	ppcX, ppcY := cellMetrics()
+	edge, mT, mB, mL, mR, thickPx, bx, by := barGeom()
+
+	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad}
+	mon, hasMon := output()
+	if hasMon {
+		geo.MonW, geo.MonH = mon.ScaledWidth, mon.ScaledHeight
+	}
+	barWLog := int(math.Ceil(float64(bx) / f))
+	barHLog := int(math.Ceil(float64(by) / f))
+	switch edge {
+	case "bottom":
+		if thickPx > barHLog {
+			barHLog = thickPx
+		}
+		x += mL
+		geo.OpenUp = true
+		geo.Centered = true
+		geo.Gap = tooltipGap
+		if hasMon {
+			y = mon.ScaledHeight - barHLog - mB
+		}
+	case "left":
+		if thickPx > barWLog {
+			barWLog = thickPx
+		}
+		x = mL + barWLog + tooltipGap
+		y += mT
+	case "right":
+		if thickPx > barWLog {
+			barWLog = thickPx
+		}
+		geo.OpenLeft = true
+		geo.Gap = tooltipGap
+		if hasMon {
+			x = mon.ScaledWidth - barWLog - mR
+		}
+		y += mT
+	default:
+		if thickPx > barHLog {
+			barHLog = thickPx
+		}
+		x += mL
+		y = mT + barHLog
+		geo.Centered = true
+		geo.Gap = tooltipGap
+	}
+	geo.AnchorX, geo.AnchorY = x, y
+	if hasMon {
+		x, y = clampAt(x, y, wCells, hCells, geo)
+	}
+	geo.PanelX, geo.PanelY = x, y
+	return x, y, geo
+}
+
 // clampAt clamps a logical position for a wCells x hCells panel onto geo's
 // monitor. Shared by the bar (placing a root) and the panel (re-placing
 // itself once its content changed size), so the two cannot disagree.
@@ -167,13 +229,20 @@ func clampAt(x, y, wCells, hCells int, geo wire.Geometry) (int, int) {
 	if geo.MonW <= 0 || geo.Scale <= 0 {
 		return x, y
 	}
-	w := cellsToLogical(wCells, geo.PPCX, geo.Scale) + 2*geo.Pad
-	h := cellsToLogical(hCells, geo.PPCY, geo.Scale) + 2*geo.Pad
+	wLog := cellsToLogical(wCells, geo.PPCX, geo.Scale)
+	hLog := cellsToLogical(hCells, geo.PPCY, geo.Scale)
+	w := wLog + 2*geo.Pad
+	h := hLog + 2*geo.Pad
+	if geo.Centered {
+		x -= wLog / 2
+	}
 	if geo.OpenUp {
-		y -= cellsToLogical(hCells, geo.PPCY, geo.Scale)
+		y -= hLog + geo.Gap
+	} else if !geo.OpenLeft && geo.Gap > 0 {
+		y += geo.Gap
 	}
 	if geo.OpenLeft {
-		x -= cellsToLogical(wCells, geo.PPCX, geo.Scale)
+		x -= wLog + geo.Gap
 	}
 	return clamp(x, 0, geo.MonW-w), clamp(y, 0, geo.MonH-h)
 }

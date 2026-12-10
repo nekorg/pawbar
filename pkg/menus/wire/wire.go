@@ -87,6 +87,10 @@ type Geometry struct {
 	// bar anchor direction for root re-clamping on resize
 	OpenUp   bool `cbor:",omitempty"`
 	OpenLeft bool `cbor:",omitempty"`
+	// Centered centers the panel horizontally on AnchorX (used by tooltips).
+	Centered bool `cbor:",omitempty"`
+	// Gap offsets the panel away from the bar edge in logical px.
+	Gap int `cbor:",omitempty"`
 }
 
 // MenuEffectVal is one serialized shader parameter value sent to a menu host.
@@ -132,15 +136,34 @@ type MenuTheme struct {
 // than a root menu against a click.
 func (g Geometry) IsSub() bool { return g.ParentW > 0 }
 
+// TooltipSpan is one styled run on a tooltip line. Fg/Bg encode vaxis.Color directly.
+type TooltipSpan struct {
+	Text      string `cbor:",omitempty"`
+	Fg        uint32 `cbor:",omitempty"`
+	Bg        uint32 `cbor:",omitempty"`
+	Attr      uint8  `cbor:",omitempty"`
+	Underline bool   `cbor:",omitempty"`
+}
+
+// TooltipData carries styled tooltip lines and layout parameters over the wire.
+type TooltipData struct {
+	Lines    [][]TooltipSpan `cbor:",omitempty"`
+	MaxWidth int             `cbor:",omitempty"`
+	PadX     int             `cbor:",omitempty"`
+	PadY     int             `cbor:",omitempty"`
+}
+
 type Msg struct {
 	Type       MsgType
-	Kind       string    `cbor:",omitempty"` // menu renderer to run (MsgOpen)
-	Items      []Item    `cbor:",omitempty"`
-	ItemID     int32     `cbor:",omitempty"`
-	Row        int       `cbor:",omitempty"`
-	Cols, Rows int       `cbor:",omitempty"` // panel size in cells (MsgOpen, MsgResized)
-	Geo        *Geometry  `cbor:",omitempty"`
-	Theme      *MenuTheme `cbor:",omitempty"`
-	Edge       string     `cbor:",omitempty"` // bar edge for MsgStrip ("top" or "bottom")
-	Origin     float64    `cbor:",omitempty"` // normalized 0..1 x along top strip (MsgStripHover)
+	Kind       string       `cbor:",omitempty"` // menu renderer to run (MsgOpen)
+	Passive    bool         `cbor:",omitempty"` // reveal with focus-policy=not-allowed (tooltips)
+	Items      []Item       `cbor:",omitempty"`
+	Tooltip    *TooltipData `cbor:",omitempty"`
+	ItemID     int32        `cbor:",omitempty"`
+	Row        int          `cbor:",omitempty"`
+	Cols, Rows int          `cbor:",omitempty"` // panel size in cells (MsgOpen, MsgResized)
+	Geo        *Geometry    `cbor:",omitempty"`
+	Theme      *MenuTheme   `cbor:",omitempty"`
+	Edge       string       `cbor:",omitempty"` // bar edge for MsgStrip ("top" or "bottom")
+	Origin     float64      `cbor:",omitempty"` // normalized 0..1 x along top strip (MsgStripHover)
 }

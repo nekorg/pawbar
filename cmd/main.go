@@ -599,6 +599,9 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		drawers          drawerCtrl
 		drawerTimer      *time.Timer
 		drawerTick       <-chan time.Time
+		tooltips         tooltipCtrl
+		tooltipTimer     *time.Timer
+		tooltipTick      <-chan time.Time
 		barFx            = map[string]*staticFxInst{}
 		groupFx          = map[int]map[string]*staticFxInst{}
 		moving           bool
@@ -625,6 +628,30 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		} else {
 			drawerTimer.Reset(d)
 		}
+	}
+	armTooltipTimer := func(now time.Time) {
+		at, ok := tooltips.nextDeadline()
+		if !ok {
+			if tooltipTimer != nil {
+				tooltipTimer.Stop()
+				tooltipTimer, tooltipTick = nil, nil
+			}
+			return
+		}
+		d := max(at.Sub(now), time.Millisecond)
+		if tooltipTimer == nil {
+			tooltipTimer = time.NewTimer(d)
+			tooltipTick = tooltipTimer.C
+		} else {
+			tooltipTimer.Reset(d)
+		}
+	}
+	cellWidthPx := func() int {
+		sz := vx.Size()
+		if sz.Cols <= 0 || sz.XPixel <= 0 {
+			return 0
+		}
+		return max(sz.XPixel/sz.Cols, 1)
 	}
 	evalStaticFx := func(cache map[string]*staticFxInst, specSet *module.Effects) []staticFxInst {
 		if fx == nil || specSet == nil {
@@ -988,6 +1015,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			menus.PointerPresent(false)
 			engine.PointerLeft()
 			now := time.Now()
+			tooltips.hide()
+			armTooltipTimer(now)
 			dChanged := drawers.onLeave(lay, bar, now)
 			armDrawerTimer(now)
 			changed := ptr.onLeave(now)
@@ -1001,6 +1030,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				menus.PointerPresent(false)
 				engine.PointerLeft()
 				now := time.Now()
+				tooltips.hide()
+				armTooltipTimer(now)
 				dChanged := drawers.onLeave(lay, bar, now)
 				armDrawerTimer(now)
 				changed := ptr.onLeave(now)
@@ -1017,8 +1048,12 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			// The pointer is on this bar, so this is the bar whose menus
 			// can be opened next: the warm panels belong on this monitor.
 			menus.PointerPresent(true)
-			if ev.EventType == vaxis.EventPress && menus.DismissButton(ev.Button) {
-				menus.BarPressed()
+			if ev.EventType == vaxis.EventPress {
+				tooltips.hide()
+				armTooltipTimer(time.Now())
+				if menus.DismissButton(ev.Button) {
+					menus.BarPressed()
+				}
 			}
 			leftHalf := true
 			if sz := vx.Size(); sz.XPixel > 0 && sz.Cols > 0 {
@@ -1047,6 +1082,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			armDrawerTimer(now)
 			engine.Mouse(core.Side(hit.Side), hit.Index, hit.Region, ev, ok)
 			if ev.EventType == vaxis.EventMotion {
+				tooltips.onHover(ev.Col, ev.YPixel, cellWidthPx(), lay, bar, now)
+				armTooltipTimer(now)
 				for _, gid := range groups {
 					if slices.Contains(prevGroups, gid) {
 						continue
@@ -1235,6 +1272,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				break
 			}
 			render()
+			tooltips.onRefresh(max(vx.Size().YPixel/2, 1), cellWidthPx(), lay, bar, time.Now())
+			armTooltipTimer(time.Now())
 			maybeReplyReady()
 
 		case s := <-userSignals:
@@ -1272,6 +1311,11 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			if drawerTimer != nil {
 				drawerTimer.Stop()
 				drawerTimer, drawerTick = nil, nil
+			}
+			tooltips.reset()
+			if tooltipTimer != nil {
+				tooltipTimer.Stop()
+				tooltipTimer, tooltipTick = nil, nil
 			}
 			barFx = map[string]*staticFxInst{}
 			groupFx = map[int]map[string]*staticFxInst{}
@@ -1409,6 +1453,12 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				render()
 			}
 			armDrawerTimer(now)
+
+		case <-tooltipTick:
+			tooltipTimer, tooltipTick = nil, nil
+			now := time.Now()
+			tooltips.onTick(now, bar)
+			armTooltipTimer(now)
 
 		case <-frameTick:
 			if revAnim.SuppressRender() {

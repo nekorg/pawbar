@@ -133,6 +133,7 @@ type Group struct {
 	Style    vaxis.Style
 	Cursor   vaxis.MouseShape
 	Effects  *module.Effects
+	Tooltip  *module.TooltipSpec
 	On       map[string][]module.Action
 	Priority int
 	Drawer   *DrawerConfig
@@ -148,7 +149,7 @@ type Group struct {
 var groupAllowedKeys = []string{
 	"id", "modules", "gap", "padding",
 	"fg", "bg", "bold", "dim", "italic", "underline", "blink", "reverse", "strikethrough",
-	"cursor", "effects", "priority", "on", "drawer",
+	"cursor", "effects", "tooltip", "priority", "on", "drawer",
 }
 
 // groupStyleOnly keeps only visual/cursor fields that cascade to child modules.
@@ -265,6 +266,9 @@ func compileGroup(
 	blk := decodeBlock(n, path, issues)
 	g.Padding = blk.Pad()
 	g.Effects = blk.Effects
+	if blk.Tooltip != nil && !blk.Tooltip.Clear {
+		g.Tooltip = blk.Tooltip
+	}
 
 	ownStyle := groupStyleOnly(blk)
 	inheritedStyle := ownStyle.Over(scope.style)

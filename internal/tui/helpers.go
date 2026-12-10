@@ -240,10 +240,10 @@ func (lay *Layout) slotRuns(side, idx int, spacer bool) []run {
 			if c.Img == nil || c.Cells <= 0 {
 				continue
 			}
-			out = append(out, run{cells: tagCells(lay.padImageCells(imageCells(c, seg.Style, hit, spacer), seg, hit, spacer), seg.Effects, seg.HoverGlow, groups, seg.Active)})
+			out = append(out, run{cells: tagCells(lay.padImageCells(imageCells(c, seg.Style, hit, spacer), seg, hit, spacer), seg.Effects, seg.HoverGlow, groups, seg.Active, seg.Tooltip)})
 		case module.Text:
 			out = append(out, run{
-				cells:  tagCells(lay.textSegCells(c.S, seg, hit, true, spacer), seg.Effects, seg.HoverGlow, groups, seg.Active),
+				cells:  tagCells(lay.textSegCells(c.S, seg, hit, true, spacer), seg.Effects, seg.HoverGlow, groups, seg.Active, seg.Tooltip),
 				shrink: c.Shrink,
 			})
 		}
@@ -254,13 +254,14 @@ func (lay *Layout) slotRuns(side, idx int, spacer bool) []run {
 	return out
 }
 
-func tagCells(cells []cell, fx []module.Applied, glow *module.EffectSpec, groups []int, active bool) []cell {
-	if len(fx) > 0 || glow != nil || len(groups) > 0 || active {
+func tagCells(cells []cell, fx []module.Applied, glow *module.EffectSpec, groups []int, active bool, tip *module.TooltipContent) []cell {
+	if len(fx) > 0 || glow != nil || len(groups) > 0 || active || tip != nil {
 		for i := range cells {
 			cells[i].fx = fx
 			cells[i].glow = glow
 			cells[i].groups = groups
 			cells[i].active = active
+			cells[i].tooltip = tip
 		}
 	}
 	return cells

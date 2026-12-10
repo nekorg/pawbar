@@ -62,6 +62,7 @@ var mgr manager
 // or nil when the request toggled the open menu closed (or was
 // debounced against a just-closed one).
 func openRoot(o owner, name string, at Anchor, wCells, hCells int, autoClose bool) (*Handle, error) {
+	CloseTooltip()
 	mgr.mu.Lock()
 	cur := mgr.current
 	same := cur != nil && cur.owner == o
@@ -130,6 +131,13 @@ func dismissLocal() {
 	if t != nil && t.dismissable() {
 		t.close()
 	}
+}
+
+// HasOpenMenu reports whether an interactive popup menu is currently open.
+func HasOpenMenu() bool {
+	mgr.mu.Lock()
+	defer mgr.mu.Unlock()
+	return mgr.current != nil
 }
 
 // BarPressed handles a button press anywhere on the bar. to an open menu that

@@ -60,6 +60,8 @@ type cell struct {
 	groups []int
 	// active marks cells from segments with "active" or "focused" state
 	active bool
+	// tooltip is the hover tooltip payload attached to this segment, or nil
+	tooltip *module.TooltipContent
 }
 
 // iconInset leaves a pixel of breathing room around a drawn tray icon.
@@ -580,6 +582,37 @@ func (lay *Layout) GroupSpanPx(groupID, cw int) (x0, x1 int, ok bool) {
 		x1 = x0
 	}
 	return x0, x1, true
+}
+
+// TooltipAt returns the segment tooltip at col along with the hovered region/slot
+// pixel bounds [x0, x1) for horizontal centering.
+func (lay *Layout) TooltipAt(col, cw int) (*module.TooltipContent, int, int, bool) {
+	if col < 0 || col >= len(lay.state) || cw <= 0 {
+		return nil, 0, 0, false
+	}
+	c := lay.state[col]
+	if c.tooltip == nil || c.tooltip.Empty() || !c.hasMod || c.isSpacer {
+		return nil, 0, 0, false
+	}
+	c0, c1 := -1, 0
+	for i, cell := range lay.state {
+		if cell.hasMod && !cell.isSpacer &&
+			cell.hit.Side == c.hit.Side && cell.hit.Index == c.hit.Index && cell.hit.Region == c.hit.Region {
+			if c0 < 0 {
+				c0 = i
+			}
+			c1 = i + 1
+		}
+	}
+	if c0 < 0 {
+		c0, c1 = col, col+1
+	}
+	x0 := c0*cw + lay.state[c0].insetL
+	x1 := c1*cw - lay.state[c1-1].insetR
+	if x1 < x0 {
+		x1 = x0
+	}
+	return c.tooltip, x0, x1, true
 }
 
 // ActiveSpanPx returns the pixel bounds [x0, x1) of active-marked cells in one slot.

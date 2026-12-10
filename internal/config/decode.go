@@ -92,6 +92,9 @@ func decodeBlock(n *yaml.Node, path string, issues *Issues) module.Block {
 	if ev := subNode(n, "effects"); ev != nil && isNull(ev) {
 		b.Effects = &module.Effects{Clear: true}
 	}
+	if tv := subNode(n, "tooltip"); tv != nil && isNull(tv) {
+		b.Tooltip = &module.TooltipSpec{Clear: true}
+	}
 	return b
 }
 

@@ -283,6 +283,8 @@ func (r *runner) render() {
 			Formatter:    b.Formatter(),
 			ApplyEffects: applyFx,
 			Glow:         b.Effects.GlowSpec(),
+			Tooltip:      b.Tooltip,
+			Vars:         r.eng.Vars(),
 		}
 	})
 	r.mod.Render(w)

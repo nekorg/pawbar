@@ -33,6 +33,8 @@ type Segment struct {
 	PadRightPx int
 	// Active marks segments carrying the "active" or "focused" state for active_rect tracking
 	Active bool
+	// Tooltip is the resolved hover tooltip payload for this segment, or nil.
+	Tooltip *TooltipContent
 }
 
 // Equal reports whether two segments would draw identically. The runtime
@@ -40,7 +42,8 @@ type Segment struct {
 func (s Segment) Equal(o Segment) bool {
 	if s.Style != o.Style || s.Region != o.Region || s.Shape != o.Shape ||
 		s.PadLeftPx != o.PadLeftPx || s.PadRightPx != o.PadRightPx || s.Active != o.Active ||
-		!sameEffects(s.Effects, o.Effects) || !sameEffectSpec(s.HoverGlow, o.HoverGlow) {
+		!sameEffects(s.Effects, o.Effects) || !sameEffectSpec(s.HoverGlow, o.HoverGlow) ||
+		!s.Tooltip.Equal(o.Tooltip) {
 		return false
 	}
 	if s.Content == nil || o.Content == nil {
@@ -119,6 +122,8 @@ type Resolved struct {
 	Formatter    Formatter
 	ApplyEffects func([]Applied, P) []Applied
 	Glow         *EffectSpec
+	Tooltip      *TooltipSpec
+	Vars         map[string]string
 }
 
 // StyleResolver resolves the module's style cascade with extra per-segment
@@ -182,6 +187,7 @@ func (w *Writer) Text(data P, opts ...SegOpt) {
 		w.fail(fmt.Errorf("no format configured"), o, r)
 		return
 	}
+	tip := w.renderTooltip(r, data)
 	levels := make([][]Segment, 0, r.Formatter.Levels())
 	for l := range r.Formatter.Levels() {
 		parts, err := r.Formatter.RenderParts(l, data)
@@ -193,11 +199,12 @@ func (w *Writer) Text(data P, opts ...SegOpt) {
 		// without disturbing the rigid text around them.
 		var segs []Segment
 		for _, p := range parts {
-			if seg, ok := w.segment(p.Text, p.Shrink, o, r, data); ok {
+			st := p.Style.Apply(r.Style, r.Vars)
+			if seg, ok := w.segmentStyled(p.Text, p.Shrink, st, o, r, data, tip); ok {
 				segs = append(segs, seg)
 			}
 		}
-		segs = w.padSegments(segs, o, r, data)
+		segs = w.padSegments(segs, o, r, data, tip)
 		levels = append(levels, segs)
 	}
 	w.ops = append(w.ops, op{levels: levels})
@@ -207,8 +214,9 @@ func (w *Writer) Text(data P, opts ...SegOpt) {
 func (w *Writer) Raw(s string, opts ...SegOpt) {
 	o := applyOpts(opts)
 	r := w.resolve(o.states)
-	if seg, ok := w.segment(s, 0, o, r, nil); ok {
-		w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil)}})
+	tip := w.renderTooltip(r, nil)
+	if seg, ok := w.segmentStyled(s, 0, r.Style, o, r, nil, tip); ok {
+		w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil, tip)}})
 	}
 }
 
@@ -232,6 +240,7 @@ func (w *Writer) Icon(img image.Image, key string, cells int, opts ...SegOpt) {
 	if r.ApplyEffects != nil {
 		fx = r.ApplyEffects(fx, nil)
 	}
+	tip := w.renderTooltip(r, nil)
 	seg := Segment{
 		Style:     r.Style,
 		Region:    o.region,
@@ -240,15 +249,27 @@ func (w *Writer) Icon(img image.Image, key string, cells int, opts ...SegOpt) {
 		Effects:   fx,
 		HoverGlow: r.Glow,
 		Active:    isActiveStates(o.states),
+		Tooltip:   tip,
 	}
-	w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil)}})
+	w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil, tip)}})
+}
+
+func (w *Writer) renderTooltip(r Resolved, data P) *TooltipContent {
+	if r.Tooltip == nil || r.Tooltip.Clear {
+		return nil
+	}
+	tip, err := RenderTooltip(r.Tooltip, data, r.Vars)
+	if err != nil && w.err == nil {
+		w.err = err
+	}
+	return tip
 }
 
 func isActiveStates(states []string) bool {
 	return slices.Contains(states, "active") || slices.Contains(states, "focused")
 }
 
-func (w *Writer) padSegments(segs []Segment, o segOpts, r Resolved, data P) []Segment {
+func (w *Writer) padSegments(segs []Segment, o segOpts, r Resolved, data P, tip *TooltipContent) []Segment {
 	if len(segs) == 0 || r.Padding.IsZero() {
 		return segs
 	}
@@ -256,14 +277,14 @@ func (w *Writer) padSegments(segs []Segment, o segOpts, r Resolved, data P) []Se
 	if pad.Left.Value > 0 {
 		if pad.Left.Px {
 			segs[0].PadLeftPx += pad.Left.Value
-		} else if pseg, ok := w.segment(strings.Repeat(" ", pad.Left.Value), 0, o, r, data); ok {
+		} else if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Left.Value), 0, r.Style, o, r, data, tip); ok {
 			segs = append([]Segment{pseg}, segs...)
 		}
 	}
 	if pad.Right.Value > 0 {
 		if pad.Right.Px {
 			segs[len(segs)-1].PadRightPx += pad.Right.Value
-		} else if pseg, ok := w.segment(strings.Repeat(" ", pad.Right.Value), 0, o, r, data); ok {
+		} else if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Right.Value), 0, r.Style, o, r, data, tip); ok {
 			segs = append(segs, pseg)
 		}
 	}
@@ -301,8 +322,8 @@ func applyOpts(opts []SegOpt) segOpts {
 	return o
 }
 
-// segment builds one text segment; empty text emits nothing.
-func (w *Writer) segment(text string, shrink int, o segOpts, r Resolved, data P) (Segment, bool) {
+// segmentStyled builds one text segment; empty text emits nothing.
+func (w *Writer) segmentStyled(text string, shrink int, style vaxis.Style, o segOpts, r Resolved, data P, tip *TooltipContent) (Segment, bool) {
 	if text == "" {
 		return Segment{}, false
 	}
@@ -315,13 +336,14 @@ func (w *Writer) segment(text string, shrink int, o segOpts, r Resolved, data P)
 		fx = r.ApplyEffects(fx, data)
 	}
 	return Segment{
-		Style:     r.Style,
+		Style:     style,
 		Region:    o.region,
 		Shape:     shape,
 		Content:   Text{S: text, Shrink: shrink},
 		Effects:   fx,
 		HoverGlow: r.Glow,
 		Active:    isActiveStates(o.states),
+		Tooltip:   tip,
 	}, true
 }
 
@@ -331,7 +353,7 @@ func (w *Writer) fixed(seg Segment) {
 }
 
 func (w *Writer) emit(text string, shrink int, o segOpts, r Resolved) {
-	if seg, ok := w.segment(text, shrink, o, r, nil); ok {
+	if seg, ok := w.segmentStyled(text, shrink, r.Style, o, r, nil, nil); ok {
 		w.fixed(seg)
 	}
 }

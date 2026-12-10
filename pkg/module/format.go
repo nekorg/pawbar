@@ -14,6 +14,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-sprout/sprout"
+	sproutconversion "github.com/go-sprout/sprout/registry/conversion"
+	sproutmaps "github.com/go-sprout/sprout/registry/maps"
+	sproutnumeric "github.com/go-sprout/sprout/registry/numeric"
+	sproutregex "github.com/go-sprout/sprout/registry/regex"
+	sproutslices "github.com/go-sprout/sprout/registry/slices"
+	sproutstd "github.com/go-sprout/sprout/registry/std"
+	sproutstrings "github.com/go-sprout/sprout/registry/strings"
+	sprouttime "github.com/go-sprout/sprout/registry/time"
 	"github.com/itchyny/timefmt-go"
 	"github.com/nekorg/pawbar/internal/template"
 	"gopkg.in/yaml.v3"
@@ -30,6 +39,7 @@ type P map[string]any
 type Part struct {
 	Text   string
 	Shrink int
+	Style  StyleDelta
 }
 
 // Formatter renders placeholder data to the text shown in the bar. Format
@@ -74,6 +84,7 @@ type ftok struct {
 	name   string
 	spec   string
 	shrink int // flex weight; 0 for rigid pieces and literals
+	style  StyleDelta
 }
 
 // CompileFormat parses a placeholder format string.
@@ -106,10 +117,17 @@ func CompileFormatList(ss []string) (*Format, error) {
 func compileTokens(s string) ([]ftok, error) {
 	var toks []ftok
 	var lit strings.Builder
+	var stack []StyleDelta
+	curStyle := func() StyleDelta {
+		if len(stack) == 0 {
+			return StyleDelta{}
+		}
+		return stack[len(stack)-1]
+	}
 	i := 0
 	flushLit := func() {
 		if lit.Len() > 0 {
-			toks = append(toks, ftok{lit: lit.String()})
+			toks = append(toks, ftok{lit: lit.String(), style: curStyle()})
 			lit.Reset()
 		}
 	}
@@ -121,6 +139,36 @@ func compileTokens(s string) ([]ftok, error) {
 		case strings.HasPrefix(s[i:], "}}"):
 			lit.WriteByte('}')
 			i += 2
+		case strings.HasPrefix(s[i:], "[["):
+			lit.WriteByte('[')
+			i += 2
+		case strings.HasPrefix(s[i:], "]]"):
+			lit.WriteByte(']')
+			i += 2
+		case s[i] == ']':
+			return nil, fmt.Errorf("format %q: unmatched ']' at column %d (use ']]' for a literal)", s, i+1)
+		case s[i] == '[':
+			body, rest, ok := strings.Cut(s[i+1:], "]")
+			if !ok {
+				return nil, fmt.Errorf("format %q: unclosed '[' at column %d (use '[[' for a literal)", s, i+1)
+			}
+			flushLit()
+			trimmed := strings.TrimSpace(body)
+			switch trimmed {
+			case "/":
+				if len(stack) > 0 {
+					stack = stack[:len(stack)-1]
+				}
+			case "/all":
+				stack = stack[:0]
+			default:
+				delta, err := ParseStyleDelta(trimmed)
+				if err != nil {
+					return nil, fmt.Errorf("format %q: at column %d: %w", s, i+1, err)
+				}
+				stack = append(stack, delta.Over(curStyle()))
+			}
+			i = len(s) - len(rest)
 		case s[i] == '}':
 			return nil, fmt.Errorf("format %q: unmatched '}' at column %d (use '}}' for a literal)", s, i+1)
 		case s[i] == '{':
@@ -147,7 +195,7 @@ func compileTokens(s string) ([]ftok, error) {
 				return nil, fmt.Errorf("format %q: empty placeholder at column %d", s, i+1)
 			}
 			flushLit()
-			toks = append(toks, ftok{name: name, spec: spec, shrink: shrink})
+			toks = append(toks, ftok{name: name, spec: spec, shrink: shrink, style: curStyle()})
 			i = len(s) - len(rest)
 		default:
 			lit.WriteByte(s[i])
@@ -252,15 +300,28 @@ func (f *Format) RenderParts(level int, data P) ([]Part, error) {
 
 	var out []Part
 	var lit strings.Builder
+	var litStyle StyleDelta
 	flush := func() {
 		if lit.Len() > 0 {
-			out = append(out, Part{Text: lit.String()})
+			out = append(out, Part{Text: lit.String(), Style: litStyle})
 			lit.Reset()
 		}
 	}
+	writeRigid := func(s string, st StyleDelta) {
+		if s == "" {
+			return
+		}
+		if lit.Len() > 0 && st != litStyle {
+			flush()
+		}
+		if lit.Len() == 0 {
+			litStyle = st
+		}
+		lit.WriteString(s)
+	}
 	for _, t := range f.alts[level] {
 		if t.name == "" {
-			lit.WriteString(t.lit)
+			writeRigid(t.lit, t.style)
 			continue
 		}
 		v, ok := data[t.name]
@@ -272,11 +333,11 @@ func (f *Format) RenderParts(level int, data P) ([]Part, error) {
 			return nil, fmt.Errorf("format %q: {%s:%s}: %w", src, t.name, t.spec, err)
 		}
 		if t.shrink == 0 {
-			lit.WriteString(s)
+			writeRigid(s, t.style)
 			continue
 		}
 		flush()
-		out = append(out, Part{Text: s, Shrink: t.shrink})
+		out = append(out, Part{Text: s, Shrink: t.shrink, Style: t.style})
 	}
 	flush()
 	return out, nil
@@ -357,19 +418,34 @@ type Template struct {
 	ts   []*template.Template
 }
 
-// shrinkMark delimits a `shrink` helper's output inside a rendered
-// template. A template renders to one flat string, so marking elastic
-// pieces in-band is the only way to recover their boundaries afterwards.
-// NUL never survives into real bar text, and the helper strips it from
-// values, so it cannot collide.
-const shrinkMark = "\x00"
+// in-band markers for template shrink and style helpers:
+//   \x00W<weight>\x01 ... \x00w
+//   \x00S<spec>\x01   ... \x00s
+const (
+	shrinkMark = "\x00"
+	markEnd    = "\x01"
+)
 
-var templateFuncs = template.FuncMap{
-	// shrink marks its value elastic: shrink .title, or shrink 2 .title
-	// to weight it. Appending after it is fine, but a pipeline stage that
-	// rewrites its output (quoting, case folding) destroys the delimiters
-	// and the value degrades to ordinary rigid text.
-	"shrink": func(args ...any) (string, error) {
+var templateFuncs = buildTemplateFuncs()
+
+func buildTemplateFuncs() template.FuncMap {
+	fm := make(template.FuncMap)
+	h := sprout.New(sprout.WithRegistries(
+		sproutstd.NewRegistry(),
+		sproutstrings.NewRegistry(),
+		sproutnumeric.NewRegistry(),
+		sproutslices.NewRegistry(),
+		sproutconversion.NewRegistry(),
+		sproutmaps.NewRegistry(),
+		sproutregex.NewRegistry(),
+		sprouttime.NewRegistry(),
+	))
+	for k, v := range h.Build() {
+		fm[k] = v
+	}
+
+	// pawbar builtins take precedence over sprout functions
+	fm["shrink"] = func(args ...any) (string, error) {
 		weight, v := 1, any(nil)
 		switch len(args) {
 		case 1:
@@ -383,10 +459,17 @@ var templateFuncs = template.FuncMap{
 		default:
 			return "", fmt.Errorf("shrink: want (value) or (weight, value), got %d arguments", len(args))
 		}
-		text := strings.ReplaceAll(fmt.Sprint(v), shrinkMark, "")
-		return shrinkMark + strconv.Itoa(weight) + shrinkMark + text + shrinkMark, nil
-	},
-	"round": func(v any) (int64, error) {
+		text := fmt.Sprint(v)
+		return shrinkMark + "W" + strconv.Itoa(weight) + markEnd + text + shrinkMark + "w", nil
+	}
+	fm["style"] = func(spec string, v any) (string, error) {
+		if _, err := ParseStyleDelta(spec); err != nil {
+			return "", fmt.Errorf("style: %w", err)
+		}
+		text := fmt.Sprint(v)
+		return shrinkMark + "S" + spec + markEnd + text + shrinkMark + "s", nil
+	}
+	fm["round"] = func(v any) (int64, error) {
 		switch n := v.(type) {
 		case float64:
 			return int64(math.Round(n)), nil
@@ -399,11 +482,11 @@ var templateFuncs = template.FuncMap{
 		default:
 			return 0, fmt.Errorf("round: unsupported type %T", v)
 		}
-	},
-	"strftime": func(layout string, t time.Time) string {
+	}
+	fm["strftime"] = func(layout string, t time.Time) string {
 		return timefmt.Format(t, layout)
-	},
-	"addf": func(a, b any) (float64, error) {
+	}
+	fm["addf"] = func(a, b any) (float64, error) {
 		fa, ok := toFloat(a)
 		if !ok {
 			return 0, fmt.Errorf("addf: unsupported type %T", a)
@@ -413,8 +496,8 @@ var templateFuncs = template.FuncMap{
 			return 0, fmt.Errorf("addf: unsupported type %T", b)
 		}
 		return fa + fb, nil
-	},
-	"subf": func(a, b any) (float64, error) {
+	}
+	fm["subf"] = func(a, b any) (float64, error) {
 		fa, ok := toFloat(a)
 		if !ok {
 			return 0, fmt.Errorf("subf: unsupported type %T", a)
@@ -424,8 +507,8 @@ var templateFuncs = template.FuncMap{
 			return 0, fmt.Errorf("subf: unsupported type %T", b)
 		}
 		return fa - fb, nil
-	},
-	"mulf": func(a, b any) (float64, error) {
+	}
+	fm["mulf"] = func(a, b any) (float64, error) {
 		fa, ok := toFloat(a)
 		if !ok {
 			return 0, fmt.Errorf("mulf: unsupported type %T", a)
@@ -435,8 +518,8 @@ var templateFuncs = template.FuncMap{
 			return 0, fmt.Errorf("mulf: unsupported type %T", b)
 		}
 		return fa * fb, nil
-	},
-	"divf": func(a, b any) (float64, error) {
+	}
+	fm["divf"] = func(a, b any) (float64, error) {
 		fa, ok := toFloat(a)
 		if !ok {
 			return 0, fmt.Errorf("divf: unsupported type %T", a)
@@ -449,8 +532,8 @@ var templateFuncs = template.FuncMap{
 			return 0, nil
 		}
 		return fa / fb, nil
-	},
-	"clamp": func(v, lo, hi any) (float64, error) {
+	}
+	fm["clamp"] = func(v, lo, hi any) (float64, error) {
 		fv, ok := toFloat(v)
 		if !ok {
 			return 0, fmt.Errorf("clamp: unsupported type %T", v)
@@ -464,7 +547,8 @@ var templateFuncs = template.FuncMap{
 			return 0, fmt.Errorf("clamp: unsupported type %T", hi)
 		}
 		return min(max(fv, flo), fhi), nil
-	},
+	}
+	return fm
 }
 
 // CompileTemplate parses a Go text/template format.
@@ -574,9 +658,8 @@ func (t *Template) RenderParts(level int, data P) ([]Part, error) {
 	return splitShrink(b.String()), nil
 }
 
-// splitShrink recovers the parts the shrink helper marked. A marker run
-// that doesn't parse — because something downstream in the pipeline
-// rewrote it — drops the delimiters and keeps the text as rigid.
+// splitShrink recovers parts marked by the shrink and style helpers.
+// stray or mangled markers are dropped so control bytes never leak.
 func splitShrink(s string) []Part {
 	if !strings.Contains(s, shrinkMark) {
 		if s == "" {
@@ -587,34 +670,82 @@ func splitShrink(s string) []Part {
 
 	var out []Part
 	var lit strings.Builder
+	var shrinkStack []int
+	var styleStack []StyleDelta
+
+	curShrink := func() int {
+		if len(shrinkStack) == 0 {
+			return 0
+		}
+		return shrinkStack[len(shrinkStack)-1]
+	}
+	curStyle := func() StyleDelta {
+		if len(styleStack) == 0 {
+			return StyleDelta{}
+		}
+		return styleStack[len(styleStack)-1]
+	}
 	flush := func() {
 		if lit.Len() > 0 {
-			out = append(out, Part{Text: lit.String()})
+			out = append(out, Part{Text: lit.String(), Shrink: curShrink(), Style: curStyle()})
 			lit.Reset()
 		}
 	}
+
 	for i := 0; i < len(s); {
 		if s[i] != shrinkMark[0] {
 			lit.WriteByte(s[i])
 			i++
 			continue
 		}
-		// <NUL> weight <NUL> text <NUL>
-		wEnd := strings.IndexByte(s[i+1:], shrinkMark[0])
-		if wEnd < 0 {
-			i++ // stray delimiter: drop it
-			continue
-		}
-		tStart := i + 1 + wEnd + 1
-		tEnd := strings.IndexByte(s[tStart:], shrinkMark[0])
-		w, err := strconv.Atoi(s[i+1 : i+1+wEnd])
-		if tEnd < 0 || err != nil || w <= 0 {
+		if i+1 >= len(s) {
 			i++
 			continue
 		}
-		flush()
-		out = append(out, Part{Text: s[tStart : tStart+tEnd], Shrink: w})
-		i = tStart + tEnd + 1
+		switch s[i+1] {
+		case 'W':
+			end := strings.IndexByte(s[i+2:], markEnd[0])
+			if end < 0 {
+				i++
+				continue
+			}
+			w, err := strconv.Atoi(s[i+2 : i+2+end])
+			if err != nil || w <= 0 {
+				i++
+				continue
+			}
+			flush()
+			shrinkStack = append(shrinkStack, w)
+			i = i + 2 + end + 1
+		case 'w':
+			if len(shrinkStack) > 0 {
+				flush()
+				shrinkStack = shrinkStack[:len(shrinkStack)-1]
+			}
+			i += 2
+		case 'S':
+			end := strings.IndexByte(s[i+2:], markEnd[0])
+			if end < 0 {
+				i++
+				continue
+			}
+			delta, err := ParseStyleDelta(s[i+2 : i+2+end])
+			if err != nil {
+				i++
+				continue
+			}
+			flush()
+			styleStack = append(styleStack, delta.Over(curStyle()))
+			i = i + 2 + end + 1
+		case 's':
+			if len(styleStack) > 0 {
+				flush()
+				styleStack = styleStack[:len(styleStack)-1]
+			}
+			i += 2
+		default:
+			i++
+		}
 	}
 	flush()
 	return out

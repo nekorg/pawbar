@@ -8,6 +8,7 @@ package core
 
 import (
 	"sync"
+	"sync/atomic"
 
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/effects"
@@ -61,6 +62,15 @@ type Engine struct {
 	// set before Start, read by every runner
 	effects *effects.Set
 	factory func(*config.Instance) module.Module
+	vars    atomic.Pointer[map[string]string]
+}
+
+// Vars returns the active theme variable map (without leading @).
+func (e *Engine) Vars() map[string]string {
+	if p := e.vars.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 // SetEffects gives modules the effects the bar's pipeline holds. Call it
@@ -111,6 +121,10 @@ func New(bar *config.Bar, log zerolog.Logger) *Engine {
 		log:      log,
 		updates:  make(chan Update, 64),
 		restarts: make(chan SlotRef, 16),
+	}
+	if bar.Vars != nil {
+		v := bar.Vars
+		e.vars.Store(&v)
 	}
 	build := func(side Side, insts []*config.Instance) []*runner {
 		rs := make([]*runner, len(insts))

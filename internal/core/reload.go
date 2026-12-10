@@ -118,6 +118,8 @@ func (e *Engine) RestartSlot(s SlotRef) {
 // predictable trade for short bar lists. Main goroutine only.
 func (e *Engine) Reload(bar *config.Bar) {
 	e.PointerLeft()
+	v := bar.Vars
+	e.vars.Store(&v)
 	newInsts := [3][]*config.Instance{bar.Left, bar.Middle, bar.Right}
 	var starts []*runner
 
