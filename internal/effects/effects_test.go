@@ -223,7 +223,7 @@ func TestBuiltinsInstallWithAndWithoutPersist(t *testing.T) {
 	if len(res.Problems) != 0 {
 		t.Fatalf("without persist problems: %v", res.Problems)
 	}
-	for _, name := range []string{"glow", "meter", "fade"} {
+	for _, name := range []string{"glow", "meter", "fade", "reveal.beam", "reveal.drop", "reveal.holo", "reveal.slide"} {
 		if !res.Set.Has(name) {
 			t.Errorf("without persist: missing %s", name)
 		}
@@ -241,7 +241,7 @@ func TestBuiltinsInstallWithAndWithoutPersist(t *testing.T) {
 	if len(res.Problems) != 0 {
 		t.Fatalf("with persist problems: %v", res.Problems)
 	}
-	for _, name := range []string{"glow", "meter", "fade", "spring"} {
+	for _, name := range []string{"glow", "meter", "fade", "spring", "reveal.beam", "reveal.drop", "reveal.holo", "reveal.slide"} {
 		if !res.Set.Has(name) {
 			t.Errorf("with persist: missing %s", name)
 		}

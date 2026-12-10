@@ -51,14 +51,40 @@ type panelSource interface {
 }
 
 var (
-	sourceMu sync.Mutex
-	source   panelSource
+	sourceMu     sync.Mutex
+	source       panelSource
+	onReveal     func(on bool, origin float64, snap bool)
+	onFullscreen func(on bool)
 )
 
 // Connect attaches the bar to the supervisor's panel broker. Call it once
 // the bar is up: menus then open without paying the kitty spawn cost, and
 // the broker learns which monitor this bar is.
 func Connect() { panels() }
+
+// SetRevealHandler installs the callback invoked when the supervisor asks
+// this bar to promote over a fullscreen window or drop back down.
+func SetRevealHandler(fn func(on bool, origin float64, snap bool)) {
+	sourceMu.Lock()
+	onReveal = fn
+	s := source
+	sourceMu.Unlock()
+	if l, ok := s.(*leased); ok {
+		l.client.OnReveal(fn)
+	}
+}
+
+// SetFullscreenHandler installs the callback invoked when the supervisor
+// reports whether this bar's output currently has a fullscreen window.
+func SetFullscreenHandler(fn func(on bool)) {
+	sourceMu.Lock()
+	onFullscreen = fn
+	s := source
+	sourceMu.Unlock()
+	if l, ok := s.(*leased); ok {
+		l.client.OnFullscreen(fn)
+	}
+}
 
 // PointerPresent reports the pointer entering or leaving this bar. The
 // spares live on the output the pointer is on — there is one cursor, so
@@ -80,6 +106,12 @@ func dial() panelSource {
 	if err != nil {
 		logging.Log.Warn().Msgf("menus: no panel broker (%v); spawning menu panels locally", err)
 		return local{}
+	}
+	if onReveal != nil {
+		c.OnReveal(onReveal)
+	}
+	if onFullscreen != nil {
+		c.OnFullscreen(onFullscreen)
 	}
 	return &leased{client: c}
 }

@@ -129,7 +129,8 @@ public struct Ctx {
     // the bar as kitty drew it at content pixel p, premultiplied
     public float4 sample(float2 p) {
         float2 vp = float2(d.viewport_size_pixels);
-        float2 q = s.origin + p;
+        // keep off row 0 where the katnip metadata strip sits
+        float2 q = s.origin + float2(p.x, max(p.y, 1.5));
         return t.backbuffer.Sample(float2(q.x / vp.x, 1.0 - q.y / vp.y));
     }
 

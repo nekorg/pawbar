@@ -10,16 +10,49 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/fxamacker/cbor/v2"
 	"github.com/nekorg/katnip"
+	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/lease"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/rs/zerolog"
 )
+
+const revealSafetyTimeout = time.Second
+
+type outputReveal struct {
+	fullscreen   bool
+	pointerOnBar bool
+	revealed     bool
+	origin       float64
+	hasOrigin    bool
+	hidingUntil  time.Time
+	dwellTimer   *time.Timer
+	hideTimer    *time.Timer
+	dwellGen     uint64
+	hideGen      uint64
+}
+
+func (st *outputReveal) stopDwell() {
+	st.dwellGen++
+	if st.dwellTimer != nil {
+		st.dwellTimer.Stop()
+		st.dwellTimer = nil
+	}
+}
+
+func (st *outputReveal) stopHide() {
+	st.hideGen++
+	if st.hideTimer != nil {
+		st.hideTimer.Stop()
+		st.hideTimer = nil
+	}
+}
 
 // panelBroker serves the menu panels for every bar. Bars do not pool panels
 // themselves: a panel is pinned to one output for its whole life, so the pool
@@ -31,8 +64,17 @@ type panelBroker struct {
 	broker   *menus.Broker
 	catchers *menus.Catchers
 
-	mu   sync.Mutex
-	bars map[*barConn]struct{}
+	// test seams; default to catchers.SetMode and revealSafetyTimeout
+	setCatcherMode func(output string, mode menus.CatcherMode)
+	safetyTimeout  time.Duration
+
+	mu        sync.Mutex
+	closed    bool
+	bars      map[*barConn]struct{}
+	outputs   []string
+	revealCfg config.FullscreenRevealSettings
+	wmAware   bool
+	reveal    map[string]*outputReveal
 }
 
 // barConn is one bar's connection. the session goroutine is not its only
@@ -43,7 +85,8 @@ type barConn struct {
 	output string
 	// menu says the bar has a menu up that outside clicks close. guarded by
 	// panelBroker.mu
-	menu bool
+	menu   bool
+	fsSent bool
 }
 
 func (c *barConn) send(m lease.Msg) error {
@@ -65,8 +108,17 @@ func startBroker(log zerolog.Logger, shared bool, pool menus.PoolSettings) *pane
 		log.Warn().Msgf("menus: cannot serve menu panels (%v); each bar will spawn its own", err)
 		return nil
 	}
-	b := &panelBroker{log: log, listener: l, broker: menus.NewBroker(pool), bars: make(map[*barConn]struct{})}
+	b := &panelBroker{
+		log:           log,
+		listener:      l,
+		broker:        menus.NewBroker(pool),
+		bars:          make(map[*barConn]struct{}),
+		reveal:        make(map[string]*outputReveal),
+		safetyTimeout: revealSafetyTimeout,
+	}
 	b.catchers = menus.NewCatchers(b.caught)
+	b.catchers.SetStripHandler(b.stripHover)
+	b.setCatcherMode = b.catchers.SetMode
 	logging.Go("supervisor.broker", b.serve)
 	if shared {
 		b.broker.Rehost(nil)
@@ -103,13 +155,14 @@ func (b *panelBroker) rehost(host *katnip.Host, persist bool) {
 func (b *panelBroker) setMenu(c *barConn, on bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	was := c.menu
 	c.menu = on
-	up := false
-	for bar := range b.bars {
-		up = up || bar.menu
+	b.recomputeCatchersLocked()
+	if was && !on && c.output != "" {
+		if st := b.reveal[c.output]; st != nil && st.revealed && !st.pointerOnBar && !b.hasMenuOnLocked(c.output) {
+			b.armHideLocked(c.output, st, b.revealCfg.HideDelay)
+		}
 	}
-	// under the lock, or two reports racing could show the older state last
-	b.catchers.Show(up)
 }
 
 // dismiss closes the menus on every bar but from, which closed its own.
@@ -132,8 +185,420 @@ func (b *panelBroker) dismiss(from *barConn) {
 // caught is a click on a catcher. the catchers go now rather than when the
 // bars report back, so a slow bar cannot leave the screen eating clicks.
 func (b *panelBroker) caught() {
-	b.catchers.Show(false)
-	b.dismiss(nil)
+	b.mu.Lock()
+	var to []*barConn
+	for bar := range b.bars {
+		if bar.menu {
+			bar.menu = false
+			to = append(to, bar)
+		}
+	}
+	b.recomputeCatchersLocked()
+	for out, st := range b.reveal {
+		if st.revealed && !st.pointerOnBar && !b.hasMenuOnLocked(out) {
+			b.armHideLocked(out, st, b.revealCfg.HideDelay)
+		}
+	}
+	b.mu.Unlock()
+	for _, bar := range to {
+		if err := bar.send(lease.Msg{Type: lease.MsgDismiss}); err != nil {
+			b.log.Debug().Msgf("menus: dismissing on %s: %v", label(bar.output), err)
+		}
+	}
+}
+
+func (b *panelBroker) revealStateLocked(output string) *outputReveal {
+	if b.reveal == nil {
+		b.reveal = make(map[string]*outputReveal)
+	}
+	st := b.reveal[output]
+	if st == nil {
+		st = &outputReveal{}
+		b.reveal[output] = st
+	}
+	return st
+}
+
+func (b *panelBroker) anyMenuLocked() bool {
+	for bar := range b.bars {
+		if bar.menu {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *panelBroker) hasMenuOnLocked(output string) bool {
+	for bar := range b.bars {
+		if bar.output == output && bar.menu {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *panelBroker) hasBarOnLocked(output string) bool {
+	for bar := range b.bars {
+		if bar.output == output {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *panelBroker) barsForOutputLocked(output string) []*barConn {
+	var out []*barConn
+	for bar := range b.bars {
+		if bar.output == output {
+			out = append(out, bar)
+		}
+	}
+	return out
+}
+
+func (b *panelBroker) sendReveal(targets []*barConn, on bool, origin float64, snap bool) {
+	msg := lease.Msg{Type: lease.MsgReveal, On: on, Origin: origin, Snap: snap}
+	for _, bar := range targets {
+		if err := bar.send(msg); err != nil {
+			b.log.Debug().Msgf("fullscreen: reveal=%v: %v", on, err)
+		}
+	}
+}
+
+func (b *panelBroker) sendFullscreen(targets []*barConn, on bool) {
+	msg := lease.Msg{Type: lease.MsgFullscreen, On: on}
+	for _, bar := range targets {
+		if err := bar.send(msg); err != nil {
+			b.log.Debug().Msgf("fullscreen: state=%v: %v", on, err)
+		}
+	}
+}
+
+func (b *panelBroker) syncFullscreenLocked() (fsOn, fsOff []*barConn) {
+	for bar := range b.bars {
+		if bar.output == "" {
+			continue
+		}
+		st := b.reveal[bar.output]
+		want := b.revealCfg.Enabled && b.wmAware && st != nil && st.fullscreen
+		if want == bar.fsSent {
+			continue
+		}
+		bar.fsSent = want
+		if want {
+			fsOn = append(fsOn, bar)
+		} else {
+			fsOff = append(fsOff, bar)
+		}
+	}
+	return fsOn, fsOff
+}
+
+func (b *panelBroker) desiredModeLocked(output string, anyMenu bool) menus.CatcherMode {
+	st := b.reveal[output]
+	if anyMenu {
+		if st != nil && (st.fullscreen || st.revealed) {
+			return menus.CatcherCoverOverlay
+		}
+		return menus.CatcherCoverTop
+	}
+	if st != nil && st.revealed {
+		return menus.CatcherParkedOverlay
+	}
+	if b.revealCfg.Enabled {
+		if b.wmAware {
+			if st != nil && st.fullscreen {
+				return menus.CatcherStrip
+			}
+			return menus.CatcherParked
+		}
+		if st == nil || !st.pointerOnBar {
+			return menus.CatcherStrip
+		}
+		return menus.CatcherParked
+	}
+	return menus.CatcherParked
+}
+
+func (b *panelBroker) recomputeCatchersLocked() {
+	if b.setCatcherMode == nil {
+		return
+	}
+	anyMenu := b.anyMenuLocked()
+	seen := make(map[string]struct{}, len(b.outputs)+len(b.reveal))
+	for _, out := range b.outputs {
+		if out == "" {
+			continue
+		}
+		seen[out] = struct{}{}
+		b.setCatcherMode(out, b.desiredModeLocked(out, anyMenu))
+	}
+	for out := range b.reveal {
+		if out == "" {
+			continue
+		}
+		if _, ok := seen[out]; ok {
+			continue
+		}
+		seen[out] = struct{}{}
+		b.setCatcherMode(out, b.desiredModeLocked(out, anyMenu))
+	}
+	for bar := range b.bars {
+		out := bar.output
+		if out == "" {
+			continue
+		}
+		if _, ok := seen[out]; ok {
+			continue
+		}
+		seen[out] = struct{}{}
+		b.setCatcherMode(out, b.desiredModeLocked(out, anyMenu))
+	}
+}
+
+func (b *panelBroker) setFullscreenReveal(cfg config.FullscreenRevealSettings, wmAware bool) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	b.revealCfg = cfg
+	b.wmAware = wmAware
+	var demote []*barConn
+	if !cfg.Enabled {
+		for out, st := range b.reveal {
+			st.stopDwell()
+			st.stopHide()
+			st.hidingUntil = time.Time{}
+			if st.revealed {
+				st.revealed = false
+				demote = append(demote, b.barsForOutputLocked(out)...)
+			}
+		}
+	}
+	b.recomputeCatchersLocked()
+	fsOn, fsOff := b.syncFullscreenLocked()
+	b.mu.Unlock()
+	b.sendFullscreen(fsOn, true)
+	b.sendFullscreen(fsOff, false)
+	b.sendReveal(demote, false, 0.5, true)
+}
+
+func (b *panelBroker) setFullscreenOutputs(fs map[string]bool) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	var demote []*barConn
+	// clear outputs not present in the snapshot
+	for out, st := range b.reveal {
+		if !fs[out] && st.fullscreen {
+			st.fullscreen = false
+			st.stopDwell()
+			st.stopHide()
+			st.hidingUntil = time.Time{}
+			if st.revealed {
+				st.revealed = false
+				demote = append(demote, b.barsForOutputLocked(out)...)
+			}
+		}
+	}
+	for out, on := range fs {
+		if out == "" {
+			continue
+		}
+		st := b.revealStateLocked(out)
+		was := st.fullscreen
+		st.fullscreen = on
+		if was && !on {
+			st.stopDwell()
+			st.stopHide()
+			st.hidingUntil = time.Time{}
+			if st.revealed {
+				st.revealed = false
+				demote = append(demote, b.barsForOutputLocked(out)...)
+			}
+		}
+	}
+	b.recomputeCatchersLocked()
+	fsOn, fsOff := b.syncFullscreenLocked()
+	b.mu.Unlock()
+	b.sendFullscreen(fsOn, true)
+	b.sendFullscreen(fsOff, false)
+	b.sendReveal(demote, false, 0.5, true)
+}
+
+func (b *panelBroker) stripHover(output string, on bool, origin float64) {
+	if b == nil || output == "" {
+		return
+	}
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return
+	}
+	st := b.revealStateLocked(output)
+	if !on {
+		st.stopDwell()
+		b.mu.Unlock()
+		return
+	}
+	st.origin = min(max(origin, 0), 1)
+	st.hasOrigin = true
+	if !b.revealCfg.Enabled || st.revealed || b.anyMenuLocked() {
+		b.mu.Unlock()
+		return
+	}
+	if b.wmAware && !st.fullscreen {
+		b.mu.Unlock()
+		return
+	}
+	if !b.wmAware && st.pointerOnBar {
+		b.mu.Unlock()
+		return
+	}
+	if b.revealCfg.Delay <= 0 {
+		targets, orig := b.revealNowLocked(output, st)
+		b.mu.Unlock()
+		b.sendReveal(targets, true, orig, false)
+		return
+	}
+	st.stopDwell()
+	gen := st.dwellGen
+	delay := b.revealCfg.Delay
+	st.dwellTimer = time.AfterFunc(delay, func() {
+		b.dwellFired(output, gen)
+	})
+	b.mu.Unlock()
+}
+
+func (b *panelBroker) dwellFired(output string, gen uint64) {
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return
+	}
+	st := b.reveal[output]
+	if st == nil || st.dwellGen != gen {
+		b.mu.Unlock()
+		return
+	}
+	st.dwellTimer = nil
+	if !b.revealCfg.Enabled || st.revealed || b.anyMenuLocked() {
+		b.mu.Unlock()
+		return
+	}
+	if b.wmAware && !st.fullscreen {
+		b.mu.Unlock()
+		return
+	}
+	if !b.wmAware && st.pointerOnBar {
+		b.mu.Unlock()
+		return
+	}
+	targets, orig := b.revealNowLocked(output, st)
+	b.mu.Unlock()
+	b.sendReveal(targets, true, orig, false)
+}
+
+func (b *panelBroker) revealNowLocked(output string, st *outputReveal) ([]*barConn, float64) {
+	st.stopDwell()
+	st.stopHide()
+	st.hidingUntil = time.Time{}
+	st.revealed = true
+	b.recomputeCatchersLocked()
+	if !st.pointerOnBar && !b.hasMenuOnLocked(output) {
+		timeout := b.safetyTimeout
+		if timeout <= 0 {
+			timeout = revealSafetyTimeout
+		}
+		b.armHideLocked(output, st, timeout)
+	}
+	orig := 0.5
+	if st.hasOrigin {
+		orig = st.origin
+	}
+	return b.barsForOutputLocked(output), orig
+}
+
+func (b *panelBroker) armHideLocked(output string, st *outputReveal, d time.Duration) {
+	st.stopHide()
+	gen := st.hideGen
+	st.hideTimer = time.AfterFunc(d, func() {
+		b.hideFired(output, gen)
+	})
+}
+
+func (b *panelBroker) hideFired(output string, gen uint64) {
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return
+	}
+	st := b.reveal[output]
+	if st == nil || st.hideGen != gen {
+		b.mu.Unlock()
+		return
+	}
+	st.hideTimer = nil
+	if !st.revealed || st.pointerOnBar || b.hasMenuOnLocked(output) {
+		b.mu.Unlock()
+		return
+	}
+	st.revealed = false
+	if b.revealCfg.Duration > 0 && b.revealCfg.Effect.Name != "" {
+		st.hidingUntil = time.Now().Add(b.revealCfg.Duration + 100*time.Millisecond)
+	}
+	b.recomputeCatchersLocked()
+	targets := b.barsForOutputLocked(output)
+	orig := 0.5
+	if st.hasOrigin {
+		orig = st.origin
+	}
+	b.mu.Unlock()
+	b.sendReveal(targets, false, orig, false)
+}
+
+func (b *panelBroker) pointerChanged(output string, on bool) {
+	if output == "" {
+		return
+	}
+	b.mu.Lock()
+	st := b.revealStateLocked(output)
+	st.pointerOnBar = on
+	var (
+		promote []*barConn
+		demote  []*barConn
+		orig    = 0.5
+	)
+	if st.hasOrigin {
+		orig = st.origin
+	}
+	if on {
+		st.stopDwell()
+		st.stopHide()
+		if !st.revealed && b.revealCfg.Enabled && time.Now().Before(st.hidingUntil) {
+			st.hidingUntil = time.Time{}
+			st.revealed = true
+			promote = b.barsForOutputLocked(output)
+		}
+	} else if st.revealed && !b.hasMenuOnLocked(output) {
+		if b.revealCfg.HideDelay <= 0 {
+			st.stopHide()
+			st.revealed = false
+			if b.revealCfg.Duration > 0 && b.revealCfg.Effect.Name != "" {
+				st.hidingUntil = time.Now().Add(b.revealCfg.Duration + 100*time.Millisecond)
+			}
+			demote = b.barsForOutputLocked(output)
+		} else {
+			b.armHideLocked(output, st, b.revealCfg.HideDelay)
+		}
+	}
+	if !b.wmAware || len(demote) > 0 || len(promote) > 0 {
+		b.recomputeCatchersLocked()
+	}
+	b.mu.Unlock()
+	b.sendReveal(promote, true, orig, false)
+	b.sendReveal(demote, false, orig, false)
 }
 
 func (b *panelBroker) serve() {
@@ -156,12 +621,22 @@ func (b *panelBroker) session(conn net.Conn) {
 	b.mu.Unlock()
 	defer func() {
 		conn.Close()
-		b.setMenu(bar, false)
 		b.mu.Lock()
+		bar.menu = false
+		out := bar.output
 		delete(b.bars, bar)
+		if out != "" && !b.hasBarOnLocked(out) {
+			if st := b.reveal[out]; st != nil {
+				st.pointerOnBar = false
+				st.revealed = false
+				st.stopDwell()
+				st.stopHide()
+			}
+		}
+		b.recomputeCatchersLocked()
 		b.mu.Unlock()
 		if len(held) > 0 {
-			b.log.Debug().Msgf("menus: %s went away holding %d panel(s), reclaiming", label(bar.output), len(held))
+			b.log.Debug().Msgf("menus: %s went away holding %d panel(s), reclaiming", label(out), len(held))
 			b.broker.ReleaseAll(held)
 		}
 	}()
@@ -178,10 +653,17 @@ func (b *panelBroker) session(conn net.Conn) {
 
 		switch m.Type {
 		case lease.MsgHello:
+			b.mu.Lock()
 			bar.output = m.Output
+			b.recomputeCatchersLocked()
+			fsOn, fsOff := b.syncFullscreenLocked()
+			b.mu.Unlock()
+			b.sendFullscreen(fsOn, true)
+			b.sendFullscreen(fsOff, false)
 
 		case lease.MsgPointer:
 			b.log.Debug().Msgf("menus: pointer %s %s", map[bool]string{true: "entered", false: "left"}[m.On], label(bar.output))
+			b.pointerChanged(bar.output, m.On)
 			if m.On {
 				b.broker.WarmFor(bar.output)
 			}
@@ -216,16 +698,41 @@ func (b *panelBroker) session(conn net.Conn) {
 // spreads the spares over. Spares anywhere else are reclaimed: the monitor is
 // gone, or nobody can click the bar that would open them.
 func (b *panelBroker) setOutputs(names []string) {
-	if b != nil {
-		b.broker.SetOutputs(names)
-		b.catchers.SetOutputs(names)
+	if b == nil {
+		return
 	}
+	b.mu.Lock()
+	prev := b.outputs
+	b.outputs = slices.Clone(names)
+	for _, out := range prev {
+		if out != "" && !slices.Contains(names, out) {
+			if st := b.reveal[out]; st != nil && !b.hasBarOnLocked(out) {
+				st.stopDwell()
+				st.stopHide()
+				delete(b.reveal, out)
+			}
+			if b.setCatcherMode != nil {
+				b.setCatcherMode(out, menus.CatcherParked)
+			}
+		}
+	}
+	b.recomputeCatchersLocked()
+	b.mu.Unlock()
+	b.broker.SetOutputs(names)
+	b.catchers.SetOutputs(names)
 }
 
 func (b *panelBroker) stop() {
 	if b == nil {
 		return
 	}
+	b.mu.Lock()
+	b.closed = true
+	for _, st := range b.reveal {
+		st.stopDwell()
+		st.stopHide()
+	}
+	b.mu.Unlock()
 	b.listener.Close()
 	b.catchers.Close()
 	b.broker.Close()

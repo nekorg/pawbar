@@ -116,3 +116,22 @@ func TestCatchersKeepTheOldOneWhenTheNewOneFails(t *testing.T) {
 		}
 	}
 }
+
+func TestCatchersStripDoesNotTriggerRecycle(t *testing.T) {
+	f := newFakeSpawner()
+	cs := testCatchers(t, 40*time.Millisecond, f.spawn)
+	cs.snapshot(t)
+
+	cs.SetMode("DP-1", CatcherStrip)
+	cs.SetMode("DP-1", CatcherParkedOverlay)
+	cs.SetMode("DP-1", CatcherStrip)
+	time.Sleep(150 * time.Millisecond)
+	if f.total() != 2 {
+		t.Fatalf("strip transitions recycled catchers: %d spawns", f.total())
+	}
+
+	// cover-overlay does grow the persist texture and recycles once back to strip
+	cs.SetMode("DP-1", CatcherCoverOverlay)
+	cs.SetMode("DP-1", CatcherStrip)
+	waitFor(t, "recycle after overlay cover", func() bool { return f.total() == 4 })
+}

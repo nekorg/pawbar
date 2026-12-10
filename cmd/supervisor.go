@@ -125,8 +125,10 @@ type supervisor struct {
 	// that changes it is reported once.
 	shadersAsked bool
 	// effectsDir is where user .slang files are loaded from.
-	effectsDir string
-	menus        menus.PoolSettings
+	effectsDir       string
+	menus            menus.PoolSettings
+	fullscreenReveal config.FullscreenRevealSettings
+	fsWatcher        *fullscreenWatcher
 	// host is the shared instance every panel lives in, nil when panels
 	// get a process each or when the instance has yet to come up.
 	host *katnip.Host
@@ -150,9 +152,10 @@ func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.Out
 		kitty:        bar.Kitty,
 		shadersAsked: bar.Shaders,
 		effectsDir:   bar.ResolveEffectsDir(configPath()),
-		font:         bar.Font,
-		menus:        menus.PoolSettings{Target: bar.Menus.Target, Max: bar.Menus.PoolMax()},
-		running:      make(map[string]*barPanel),
+		font:             bar.Font,
+		menus:            menus.PoolSettings{Target: bar.Menus.Target, Max: bar.Menus.PoolMax()},
+		fullscreenReveal: bar.FullscreenReveal,
+		running:          make(map[string]*barPanel),
 		fails:        make(map[string]int),
 		retryAt:      make(map[string]time.Time),
 		exits:        make(chan panelExit, 4),
@@ -181,6 +184,7 @@ func (s *supervisor) run() int {
 	// There is no instance yet: the first bar brings it up. Until then the
 	// pool has nowhere to put a spare, which is what a nil spawner means.
 	s.panels = startBroker(s.log, s.kitty.Shared(), s.menus)
+	s.syncFullscreenReveal(s.fullscreenReveal)
 	s.shaders = s.shaderOverrides()
 	var effectsCh <-chan struct{}
 	if s.shaders != nil {
@@ -293,6 +297,9 @@ func (s *supervisor) reloadSelection() bool {
 	if dir := f.Bar.ResolveEffectsDir(configPath()); dir != s.effectsDir {
 		s.effectsDir = dir
 		s.log.Info().Msgf("config: bar.effects_dir is now %s, restart pawbar for it to apply", dir)
+	}
+	if !f.Bar.FullscreenReveal.Equal(s.fullscreenReveal) {
+		s.syncFullscreenReveal(f.Bar.FullscreenReveal)
 	}
 	if s.flagSel != nil {
 		return false // --output pins the selection for this run
@@ -500,9 +507,33 @@ func (s *supervisor) failed(name string) {
 	s.log.Debug().Msgf("%s: retrying in %v", label(name), backoff)
 }
 
+func (s *supervisor) syncFullscreenReveal(cfg config.FullscreenRevealSettings) {
+	s.fullscreenReveal = cfg
+	if !cfg.Enabled {
+		s.fsWatcher.stop()
+		s.fsWatcher = nil
+		s.panels.setFullscreenReveal(cfg, false)
+		return
+	}
+	if s.fsWatcher == nil {
+		w, wmAware := startFullscreenWatcher(s.log, s.panels.setFullscreenOutputs)
+		s.fsWatcher = w
+		s.panels.setFullscreenReveal(cfg, wmAware)
+		if wmAware {
+			s.log.Debug().Msg("fullscreen: reveal enabled (wm ipc)")
+		} else {
+			s.log.Debug().Msg("fullscreen: reveal enabled (pointer fallback)")
+		}
+		return
+	}
+	s.panels.setFullscreenReveal(cfg, true)
+}
+
 // shutdown asks every panel to exit, then kills whatever is left. kitty is
 // started with Pdeathsig, so worst case a panel dies with the supervisor.
 func (s *supervisor) shutdown() {
+	s.fsWatcher.stop()
+	s.fsWatcher = nil
 	// Menu panels are windows in the instance too, so the pool goes first;
 	// the instance goes last, since closing it takes every panel with it and
 	// would turn an orderly exit into a kill.

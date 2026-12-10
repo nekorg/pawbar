@@ -109,6 +109,7 @@ type I3Node struct {
 	Focus            []int             `json:"focus"`
 	Nodes            []I3Node          `json:"nodes"`
 	FloatingNodes    []I3Node          `json:"floating_nodes"`
+	FullscreenMode   int               `json:"fullscreen_mode"`
 	WindowProperties *WindowProperties `json:"window_properties"`
 	Name             string            `json:"name"`
 	AppId            string            `json:"app_id"`
@@ -538,6 +539,97 @@ func GetTitleClassOn(output string) (string, string) {
 		return "", ""
 	}
 	return leaf.WindowProperties.Class, leaf.WindowProperties.Title
+}
+
+// GetFullscreenOutputs reports which outputs currently have a fullscreen window.
+func GetFullscreenOutputs() (map[string]bool, error) {
+	payload, err := roundTrip(msgTypeGetTree, nil)
+	if err != nil {
+		return nil, err
+	}
+	var root I3Node
+	if err := json.Unmarshal(payload, &root); err != nil {
+		return nil, fmt.Errorf("parsing tree: %w", err)
+	}
+	return FullscreenOutputs(&root), nil
+}
+
+// FullscreenOutputs computes per-output fullscreen state from a GET_TREE root.
+func FullscreenOutputs(root *I3Node) map[string]bool {
+	res := make(map[string]bool)
+	if root == nil {
+		return res
+	}
+	var outs []*I3Node
+	collectOutputs(root, &outs)
+
+	global := false
+	for _, out := range outs {
+		if out.Name == "" || out.Name == "__i3" {
+			continue
+		}
+		res[out.Name] = false
+		ws := activeWorkspace(out)
+		if ws == nil {
+			continue
+		}
+		switch maxFullscreenMode(ws) {
+		case 2:
+			global = true
+		case 1:
+			res[out.Name] = true
+		}
+	}
+	if global {
+		for name := range res {
+			res[name] = true
+		}
+	}
+	return res
+}
+
+func collectOutputs(n *I3Node, outs *[]*I3Node) {
+	if n.Type == "output" {
+		*outs = append(*outs, n)
+		return
+	}
+	for i := range n.Nodes {
+		collectOutputs(&n.Nodes[i], outs)
+	}
+}
+
+func activeWorkspace(n *I3Node) *I3Node {
+	for n != nil && n.Type != "workspace" && len(n.Focus) > 0 {
+		n = childByID(n, n.Focus[0])
+	}
+	if n != nil && n.Type == "workspace" {
+		return n
+	}
+	return nil
+}
+
+func maxFullscreenMode(n *I3Node) int {
+	best := n.FullscreenMode
+	if best >= 2 {
+		return 2
+	}
+	for i := range n.Nodes {
+		if m := maxFullscreenMode(&n.Nodes[i]); m > best {
+			best = m
+			if best >= 2 {
+				return 2
+			}
+		}
+	}
+	for i := range n.FloatingNodes {
+		if m := maxFullscreenMode(&n.FloatingNodes[i]); m > best {
+			best = m
+			if best >= 2 {
+				return 2
+			}
+		}
+	}
+	return best
 }
 
 func findOutput(n *I3Node, name string) *I3Node {

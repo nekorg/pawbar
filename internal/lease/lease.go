@@ -46,6 +46,12 @@ const (
 	// both ways. from a bar: it was clicked, close menus on the other bars.
 	// from the supervisor: close yours.
 	MsgDismiss
+
+	// supervisor -> bar: promote to overlay (On) or drop back to bottom
+	MsgReveal
+
+	// supervisor -> bar: this output has a fullscreen window (On)
+	MsgFullscreen
 )
 
 type Msg struct {
@@ -54,8 +60,10 @@ type Msg struct {
 	Output string `cbor:",omitempty"` // this bar's monitor (MsgHello)
 	Path   string `cbor:",omitempty"` // katnip stream to attach (MsgGranted)
 	Err    string `cbor:",omitempty"` // MsgDenied
-	On     bool   `cbor:",omitempty"` // MsgPointer, MsgMenu
-	Warm   bool   `cbor:",omitempty"` // MsgRelease: the panel parked itself and can be reused
+	On     bool    `cbor:",omitempty"` // MsgPointer, MsgMenu, MsgReveal, MsgFullscreen
+	Warm   bool    `cbor:",omitempty"` // MsgRelease: the panel parked itself and can be reused
+	Origin float64 `cbor:",omitempty"` // MsgReveal: normalized 0..1 cursor x on the top strip
+	Snap   bool    `cbor:",omitempty"` // MsgReveal: skip hide animation (fullscreen exited or disabled)
 }
 
 // acquireTimeout bounds a bar's wait for a panel. A warm spare answers in
@@ -77,7 +85,9 @@ type Client struct {
 	pending chan Msg
 	dead    bool
 
-	onDismiss func()
+	onDismiss    func()
+	onReveal     func(on bool, origin float64, snap bool)
+	onFullscreen func(on bool)
 }
 
 // Dial connects and announces which bar this is. onDismiss runs on the
@@ -95,6 +105,22 @@ func Dial(output string, onDismiss func()) (*Client, error) {
 	}
 	go c.read()
 	return c, nil
+}
+
+// OnReveal sets the callback invoked on the reader goroutine when the
+// supervisor asks this bar to move between bottom and overlay layers.
+func (c *Client) OnReveal(fn func(on bool, origin float64, snap bool)) {
+	c.mu.Lock()
+	c.onReveal = fn
+	c.mu.Unlock()
+}
+
+// OnFullscreen sets the callback invoked on the reader goroutine when the
+// supervisor reports whether this bar's output has a fullscreen window.
+func (c *Client) OnFullscreen(fn func(on bool)) {
+	c.mu.Lock()
+	c.onFullscreen = fn
+	c.mu.Unlock()
 }
 
 func (c *Client) send(m Msg) error {
@@ -135,6 +161,20 @@ func (c *Client) read() {
 		case MsgDismiss:
 			if c.onDismiss != nil {
 				c.onDismiss()
+			}
+		case MsgReveal:
+			c.mu.Lock()
+			fn := c.onReveal
+			c.mu.Unlock()
+			if fn != nil {
+				fn(m.On, m.Origin, m.Snap)
+			}
+		case MsgFullscreen:
+			c.mu.Lock()
+			fn := c.onFullscreen
+			c.mu.Unlock()
+			if fn != nil {
+				fn(m.On)
 			}
 		}
 	}

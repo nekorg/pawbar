@@ -158,6 +158,15 @@ or `meter: false`.
 | `fade` | opt-in | yes | Crossfade when a module's text changes, sharp at rest | `strength` (`1`, `0..1`) |
 | `meter` | `volume`, `backlight` | no | Eased left-to-right fill shown while hovering | `strength` (`0.15`, `0..1`), `tint` (foreground) |
 | `spring` | `ws` (active) | yes | Spring pop from centre when switching workspaces | `amount` (`1`, `0..1`), `tint` (edge sample) |
+| `reveal.beam` | `fullscreen_reveal` | no | Twin glowing fronts racing outward from cursor X on reveal and collapsing inward on hide | `glow` (`1`, `0..3`), `tint` (`@accent`) |
+| `reveal.drop` | opt-in (`fullscreen_reveal`) | no | Liquid curtain unrolling downward from cursor X and lifting back on hide | `spread` (`0.45`, `0..0.8`), `tint` (`@accent`) |
+| `reveal.holo` | opt-in (`fullscreen_reveal`) | no | Holographic chromatic split, slice jitter, and scanline sweep from cursor X | `split` (`18`, `0..48`), `tint` (`@accent`) |
+| `reveal.slide` | opt-in (`fullscreen_reveal`) | no | Clean vertical slide and alpha fade from the top edge | `tint` (`@accent`) |
+
+Fullscreen reveal shaders receive three runtime parameters during transitions:
+`progress` (`0..1` linear), `origin` (`0..1` normalized cursor X), and `hiding`
+(`bool`). Custom reveal `.slang` files can declare those same fields and be
+selected via `bar.fullscreen_reveal.effect`.
 
 # Writing custom effects
 

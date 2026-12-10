@@ -541,3 +541,132 @@ right:
 		t.Errorf("granularity: got %v want %v", got, time.Second)
 	}
 }
+
+func TestFullscreenRevealConfig(t *testing.T) {
+	cases := []struct {
+		name      string
+		yaml      string
+		wantOn    bool
+		wantDelay time.Duration
+		wantHide  time.Duration
+		wantIssue bool
+	}{
+		{
+			name:      "default off",
+			yaml:      "right: [clock]\n",
+			wantOn:    false,
+			wantDelay: DefaultFullscreenRevealDelay,
+			wantHide:  DefaultFullscreenRevealHideDelay,
+		},
+		{
+			name:      "bool true",
+			yaml:      "bar:\n  fullscreen_reveal: true\n",
+			wantOn:    true,
+			wantDelay: DefaultFullscreenRevealDelay,
+			wantHide:  DefaultFullscreenRevealHideDelay,
+		},
+		{
+			name:      "bool false",
+			yaml:      "bar:\n  fullscreen_reveal: false\n",
+			wantOn:    false,
+			wantDelay: DefaultFullscreenRevealDelay,
+			wantHide:  DefaultFullscreenRevealHideDelay,
+		},
+		{
+			name:      "mapping implies enabled and allows zero",
+			yaml:      "bar:\n  fullscreen_reveal:\n    delay: 0s\n    hide_delay: 400ms\n",
+			wantOn:    true,
+			wantDelay: 0,
+			wantHide:  400 * time.Millisecond,
+		},
+		{
+			name:      "mapping enabled false",
+			yaml:      "bar:\n  fullscreen_reveal:\n    enabled: false\n    delay: 100ms\n",
+			wantOn:    false,
+			wantDelay: 100 * time.Millisecond,
+			wantHide:  DefaultFullscreenRevealHideDelay,
+		},
+		{
+			name:      "negative delay",
+			yaml:      "bar:\n  fullscreen_reveal:\n    delay: -10ms\n",
+			wantOn:    true,
+			wantDelay: -10 * time.Millisecond,
+			wantHide:  DefaultFullscreenRevealHideDelay,
+			wantIssue: true,
+		},
+		{
+			name:      "unknown key",
+			yaml:      "bar:\n  fullscreen_reveal:\n    bogus: 10ms\n",
+			wantOn:    true,
+			wantDelay: DefaultFullscreenRevealDelay,
+			wantHide:  DefaultFullscreenRevealHideDelay,
+			wantIssue: true,
+		},
+		{
+			name:      "bad type",
+			yaml:      "bar:\n  fullscreen_reveal: [1, 2]\n",
+			wantOn:    false,
+			wantDelay: DefaultFullscreenRevealDelay,
+			wantHide:  DefaultFullscreenRevealHideDelay,
+			wantIssue: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f, issues := Load([]byte(tc.yaml), "test.yaml")
+			if (len(issues) > 0) != tc.wantIssue {
+				t.Fatalf("issues=%v wantIssue=%v", issues.Err(), tc.wantIssue)
+			}
+			got := f.Bar.FullscreenReveal
+			if got.Enabled != tc.wantOn || got.Delay != tc.wantDelay || got.HideDelay != tc.wantHide {
+				t.Fatalf("got %+v, want on=%v delay=%v hide=%v", got, tc.wantOn, tc.wantDelay, tc.wantHide)
+			}
+			if !tc.wantIssue {
+				if got.Duration != DefaultFullscreenRevealDuration {
+					t.Fatalf("default duration = %v, want %v", got.Duration, DefaultFullscreenRevealDuration)
+				}
+				if got.Effect.Name != DefaultFullscreenRevealEffect {
+					t.Fatalf("default effect = %q, want %q", got.Effect.Name, DefaultFullscreenRevealEffect)
+				}
+			}
+		})
+	}
+
+	t.Run("effect aliases, params, none, and duration", func(t *testing.T) {
+		f, issues := Load([]byte("bar:\n  fullscreen_reveal:\n    duration: 180ms\n    effect: drop\n"), "test.yaml")
+		if len(issues) > 0 {
+			t.Fatalf("unexpected issues: %v", issues.Err())
+		}
+		if f.Bar.FullscreenReveal.Duration != 180*time.Millisecond || f.Bar.FullscreenReveal.Effect.Name != "reveal.drop" {
+			t.Fatalf("got %+v", f.Bar.FullscreenReveal)
+		}
+
+		f, issues = Load([]byte("bar:\n  fullscreen_reveal:\n    effect:\n      beam:\n        tint: \"#ff8800\"\n        glow: 1.5\n"), "test.yaml")
+		if len(issues) > 0 {
+			t.Fatalf("unexpected issues: %v", issues.Err())
+		}
+		ef := f.Bar.FullscreenReveal.Effect
+		if ef.Name != "reveal.beam" || ef.Params["tint"].Color != "#ff8800" || len(ef.Params["glow"].Nums) != 1 || ef.Params["glow"].Nums[0] != 1.5 {
+			t.Fatalf("got effect %+v", ef)
+		}
+
+		for _, off := range []string{"none", "false", "~"} {
+			f, issues = Load([]byte("bar:\n  fullscreen_reveal:\n    effect: "+off+"\n"), "test.yaml")
+			if len(issues) > 0 {
+				t.Fatalf("effect %s: unexpected issues: %v", off, issues.Err())
+			}
+			if f.Bar.FullscreenReveal.Effect.Name != "" {
+				t.Fatalf("effect %s: got %q, want empty", off, f.Bar.FullscreenReveal.Effect.Name)
+			}
+		}
+
+		_, issues = Load([]byte("bar:\n  fullscreen_reveal:\n    duration: -5ms\n"), "test.yaml")
+		if len(issues) == 0 {
+			t.Fatal("expected issue on negative duration")
+		}
+		_, issues = Load([]byte("bar:\n  fullscreen_reveal:\n    effect: BadName\n"), "test.yaml")
+		if len(issues) == 0 {
+			t.Fatal("expected issue on bad effect name")
+		}
+	})
+}

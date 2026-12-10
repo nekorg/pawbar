@@ -45,6 +45,7 @@ bar:
   text: {}
   kitty: {}
   menus: {}
+  fullscreen_reveal: false
 ```
 
 - `gap`: inserted between adjacent modules on a side, so you don't have to
@@ -88,6 +89,33 @@ bar:
   are configured. See [Processes and memory](#processes-and-memory).
 - `menus`: how many menu panels are kept warm. See
   [Processes and memory](#processes-and-memory).
+- `fullscreen_reveal`: reveal the bar above fullscreen windows when hovering
+  the top edge of the screen. Off by default. Set `true` for the defaults, or a
+  mapping to tune the timings and animation (hot-reloaded in place):
+
+  ```yaml
+  bar:
+    fullscreen_reveal:
+      enabled: true        # default when written as a mapping
+      delay: 200ms         # top-edge hover dwell before revealing the bar
+      hide_delay: 250ms    # grace period after leaving the bar before hiding it
+      duration: 220ms      # shader animation length for both reveal and hide
+      effect: beam         # beam, drop, holo, slide, none, or { name: { param: val } }
+  ```
+
+  On Hyprland and Sway/i3, the top-edge trigger is armed only on monitors
+  currently showing a true fullscreen window (maximized windows with the bar
+  still visible are excluded). On other Wayland compositors, it falls back to
+  pointer-crossing detection and parks the trigger while the pointer is on the
+  bar. Opening a menu from a revealed bar keeps the bar visible until the menu
+  closes.
+
+  When `bar.shaders: true`, the reveal and hide transitions run `effect` over
+  the full bar (`reveal.beam`, `reveal.drop`, `reveal.holo`, `reveal.slide`,
+  or any custom `.slang` shader from `effects_dir`). Short names `beam`,
+  `drop`, `holo`, and `slide` resolve to their `reveal.*` built-ins; set
+  `effect: none` or `duration: 0s` for an instant toggle. See
+  [Shader effects](/docs/effects#built-in-effects).
 
 # `theme`
 

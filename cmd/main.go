@@ -15,6 +15,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -364,23 +365,43 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	// clickable. frameTick runs only while something moves: the glow fading
 	// or sliding, an Animated effect on screen, a Trigger effect's run.
 	var (
-		anim         glow.Anim
-		painter      = effects.NewPainter(vx, fx)
-		glowFx, _    = fx.New("glow")
-		lastGlowSpec *module.EffectSpec
-		ptr          pointerState
-		moving       bool
-		frameTicker  *time.Ticker
-		frameTick    <-chan time.Time
+		anim          glow.Anim
+		revAnim       revealAnim
+		painter       = effects.NewPainter(vx, fx)
+		glowFx, _     = fx.New("glow")
+		revFx, revOn  = loadRevealEffect(fx, bar.Settings.FullscreenReveal.Effect, log)
+		lastGlowSpec  *module.EffectSpec
+		ptr           pointerState
+		moving        bool
+		frameTicker   *time.Ticker
+		frameTick     <-chan time.Time
 	)
+	setBarLayer := func(layer string) {
+		if err := kitty.Dispatch("resize-os-window", map[string]any{
+			"action":      "os-panel",
+			"incremental": true,
+			"os_panel":    []string{"layer=" + layer},
+		}); err != nil {
+			log.Debug().Msgf("reveal: layer=%s: %v", layer, err)
+		}
+	}
 	// placeEffects writes the strip for the cells just laid out: module
 	// effects in bar order, the glow on top. Called on every frame, so an
-	// effect follows its module when it changes width.
-	placeEffects := func() {
+	// effect follows its module when it changes width. Returns true when the
+	// caller should skip vx.Render (the committed alpha=0 buffer is already live).
+	placeEffects := func() bool {
 		if fx == nil {
-			return
+			return false
 		}
 		now := time.Now()
+		step := revAnim.Step(now)
+		if step.setLayer != "" {
+			setBarLayer(step.setLayer)
+		}
+		if step.skipRender {
+			moving = false
+			return true
+		}
 		sz := vx.Size()
 		cw := 0
 		if sz.Cols > 0 {
@@ -428,29 +449,62 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				entries = append(entries, effects.Entry{X0: int(x0 + 0.5), X1: int(x1 + 0.5), State: gState | effects.Hover, Since: gSince, Params: p, Pointer: true})
 			}
 		}
+		if step.active && revOn && sz.XPixel > 0 {
+			p := revFx.Snapshot()
+			_ = p.Set("progress", step.progress)
+			_ = p.Set("origin", step.origin)
+			if step.hiding {
+				_ = p.Set("hiding", 1)
+			} else {
+				_ = p.Set("hiding", 0)
+			}
+			entries = append(entries, effects.Entry{X0: 0, X1: sz.XPixel, Params: p})
+			if step.moving {
+				moving = true
+			}
+		}
 		if painter.Draw(entries) {
 			moving = true
+		}
+		if revAnim.phase == revealHiddenBehindFS {
+			// one transparent frame behind fullscreen; do not tick while occluded
+			moving = false
 		}
 		if moving && frameTicker == nil {
 			frameTicker = time.NewTicker(16 * time.Millisecond)
 			frameTick = frameTicker.C
 		}
+		return false
 	}
 	render := func() {
+		if revAnim.SuppressRender() {
+			return
+		}
 		lay.Render(win)
-		placeEffects()
+		if placeEffects() {
+			return
+		}
 		vx.Render()
+		if vx.Size().XPixel > 0 {
+			revAnim.MarkOccludedDrawn()
+		}
 	}
 	// fullResize repaints every cell instead of diffing. It is also the way
 	// back from a desync: if the terminal ever disagreed with the model about
 	// where a grapheme ended, only a full repaint clears the stale columns.
 	fullResize := func() {
+		revAnim.InvalidateOccluded()
 		win = vx.Window()
 		w, h = win.Size()
 		lay.Resize(w)
 		lay.Render(win)
-		placeEffects()
+		if placeEffects() {
+			return
+		}
 		vx.Refresh()
+		if vx.Size().XPixel > 0 {
+			revAnim.MarkOccludedDrawn()
+		}
 	}
 
 	render()
@@ -519,6 +573,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			}
 			leftHalf := true
 			if sz := vx.Size(); sz.XPixel > 0 && sz.Cols > 0 {
+				revAnim.NotePointer(ev.XPixel, sz.XPixel)
 				// Pixel offset within the clicked cell; inverts
 				// vaxis's own Col = XPixel*Cols/XPixel_total.
 				rem := (ev.XPixel * sz.Cols) % sz.XPixel
@@ -552,6 +607,33 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 
 	// Menu panels come from the supervisor, which pools them for every bar;
 	// connect now that the bar is up so the first click does not pay for it.
+	type revealSignal struct {
+		on     bool
+		origin float64
+		snap   bool
+	}
+	revealCh := make(chan revealSignal, 1)
+	var revealMu sync.Mutex
+	menus.SetRevealHandler(func(on bool, origin float64, snap bool) {
+		revealMu.Lock()
+		select {
+		case <-revealCh:
+		default:
+		}
+		revealCh <- revealSignal{on: on, origin: origin, snap: snap}
+		revealMu.Unlock()
+	})
+	fullscreenCh := make(chan bool, 1)
+	var fsMu sync.Mutex
+	menus.SetFullscreenHandler(func(on bool) {
+		fsMu.Lock()
+		select {
+		case <-fullscreenCh:
+		default:
+		}
+		fullscreenCh <- on
+		fsMu.Unlock()
+	})
 	menus.Connect()
 
 	for {
@@ -608,6 +690,10 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			log.Info().Msg("config: reloading")
 			bar = newBar
 			themeVars.Store(&bar.Vars)
+			revFx, revOn = loadRevealEffect(fx, bar.Settings.FullscreenReveal.Effect, log)
+			if layer, _ := revAnim.SyncEffect(revOn, bar.Settings.FullscreenReveal.Duration); layer != "" {
+				setBarLayer(layer)
+			}
 			shaper.Configure(textrun.Options{
 				KittyCmd:      bar.Settings.Kitty.Command,
 				KittyConfig:   bar.Settings.Kitty.ConfigFile(),
@@ -632,8 +718,39 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		case s := <-engine.Restarts():
 			engine.RestartSlot(s)
 
+		case fsOn := <-fullscreenCh:
+			if revAnim.SetFullscreen(fsOn, revOn, bar.Settings.FullscreenReveal.Duration) {
+				render()
+			}
+
+		case rev := <-revealCh:
+			now := time.Now()
+			dur := bar.Settings.FullscreenReveal.Duration
+			if rev.on {
+				layer := revAnim.StartReveal(now, rev.origin, dur, revOn)
+				if layer != "" {
+					// buffer is already alpha=0 (or no shader effect): promote first, then refresh cells
+					setBarLayer(layer)
+				}
+				if revOn && dur > 0 {
+					render()
+				}
+			} else {
+				layer := revAnim.StartHide(now, rev.origin, rev.snap, dur, revOn)
+				if layer != "" {
+					setBarLayer(layer)
+				}
+				if revOn {
+					render()
+				}
+			}
+
 		case <-frameTick:
-			render()
+			if revAnim.SuppressRender() {
+				moving = false
+			} else {
+				render()
+			}
 			if !moving {
 				frameTicker.Stop()
 				frameTicker, frameTick = nil, nil

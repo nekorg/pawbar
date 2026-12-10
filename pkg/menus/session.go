@@ -172,6 +172,7 @@ func (s *Session) reveal(x, y int) {
 		"os_panel": []string{
 			fmt.Sprintf("margin-left=%d", x),
 			fmt.Sprintf("margin-top=%d", y),
+			"layer=overlay",
 			"focus-policy=exclusive",
 		},
 	})
@@ -201,6 +202,7 @@ func (s *Session) park() {
 		"os_panel": []string{
 			fmt.Sprintf("margin-left=%d", x),
 			"margin-top=0",
+			"layer=top",
 			"focus-policy=not-allowed",
 		},
 	})

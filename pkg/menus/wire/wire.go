@@ -29,9 +29,15 @@ const (
 	MsgReady         // host is warm (mapped off-screen) and awaiting MsgOpen
 	MsgClosed        // menu is done and the host has parked itself warm again
 
-	// parent -> catcher. the catcher answers a click with MsgClicked.
-	MsgShow // cover the output
-	MsgHide // park off-screen
+	// parent -> catcher. the catcher answers clicks with MsgClicked and
+	// strip pointer transitions with MsgStripHover / MsgStripLeave.
+	MsgShow        // cover the output on top layer
+	MsgHide        // park off-screen on top layer
+	MsgShowOverlay // cover the output on overlay layer (over fullscreen)
+	MsgHideOverlay // park off-screen on overlay layer
+	MsgStrip       // 2px invisible hover strip at top edge on overlay layer
+	MsgStripHover  // catcher -> parent: pointer entered the strip
+	MsgStripLeave  // catcher -> parent: pointer left the strip
 )
 
 type Toggle int8
@@ -91,4 +97,5 @@ type Msg struct {
 	Row        int       `cbor:",omitempty"`
 	Cols, Rows int       `cbor:",omitempty"` // panel size in cells (MsgOpen, MsgResized)
 	Geo        *Geometry `cbor:",omitempty"`
+	Origin     float64   `cbor:",omitempty"` // normalized 0..1 x along top strip (MsgStripHover)
 }

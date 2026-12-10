@@ -49,6 +49,9 @@ var PanelOverrides = []string{
 	// its cells; clamping then only has to account for panelPad, not
 	// unknown chrome.
 	"window_padding_width=0",
+	// center offsets the cell grid by 1px on HiDPI panels, making kitty drop
+	// pointer events at y=0
+	"placement_strategy=top",
 
 	// kitty costs more idle CPU than pawbar does. Everything below turns
 	// off work a bar panel can never use. The user's own overrides are
@@ -106,7 +109,7 @@ func panelConfig(mon outputs.Monitor) katnip.Config {
 		Position:    katnip.Vector{X: 100000, Y: 0}, // fallback park when the output is unknown
 		Size:        katnip.Vector{X: warmCols, Y: warmRows},
 		Edge:        katnip.EdgeNone,
-		Layer:       katnip.LayerOverlay, // always above the catchers on the top layer
+		Layer:       katnip.LayerTop, // parked on top; reveal promotes to overlay above catchers
 		FocusPolicy: katnip.FocusNotAllowed,
 	}
 	if mon.Name != "" {

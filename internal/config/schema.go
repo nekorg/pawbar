@@ -12,7 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/nekorg/pawbar/internal/effects"
+	"github.com/nekorg/pawbar/pkg/module"
 	"gopkg.in/yaml.v3"
 )
 
@@ -70,6 +73,207 @@ type BarSettings struct {
 	Font string `yaml:"font"`
 	// Text tunes how text that a cell grid cannot hold is drawn.
 	Text TextSettings `yaml:"text"`
+	// FullscreenReveal promotes the bar over fullscreen windows when the
+	// pointer dwells on the top edge. Off by default.
+	FullscreenReveal FullscreenRevealSettings `yaml:"fullscreen_reveal"`
+}
+
+const (
+	DefaultFullscreenRevealDelay     = 200 * time.Millisecond
+	DefaultFullscreenRevealHideDelay = 250 * time.Millisecond
+	DefaultFullscreenRevealDuration  = 220 * time.Millisecond
+	DefaultFullscreenRevealEffect    = "reveal.beam"
+)
+
+// RevealEffectConfig names the shader effect for fullscreen reveal transitions
+// plus optional parameter overrides. Empty Name disables the animation.
+type RevealEffectConfig struct {
+	Name   string
+	Params map[string]module.EffectVal
+}
+
+func (e RevealEffectConfig) Equal(o RevealEffectConfig) bool {
+	if e.Name != o.Name || len(e.Params) != len(o.Params) {
+		return false
+	}
+	for k, v := range e.Params {
+		ov, ok := o.Params[k]
+		if !ok || !v.Equal(ov) {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveRevealEffectName(name string) string {
+	switch name {
+	case "beam", "drop", "holo", "slide":
+		return "reveal." + name
+	default:
+		return name
+	}
+}
+
+func (e *RevealEffectConfig) UnmarshalYAML(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		if n.Tag == "!!null" || (n.Tag == "!!bool" && n.Value == "false") {
+			e.Name = ""
+			e.Params = nil
+			return nil
+		}
+		if n.Tag != "!!str" {
+			return fmt.Errorf("effect must be an effect name, none, or mapping")
+		}
+		s := strings.TrimSpace(n.Value)
+		if s == "" || s == "none" {
+			e.Name = ""
+			e.Params = nil
+			return nil
+		}
+		name := resolveRevealEffectName(s)
+		if !effects.ValidName(name) {
+			return fmt.Errorf("invalid effect name %q", s)
+		}
+		e.Name = name
+		e.Params = nil
+		return nil
+	case yaml.MappingNode:
+		if len(n.Content) != 2 {
+			return fmt.Errorf("effect mapping must name exactly one effect")
+		}
+		key, val := n.Content[0], n.Content[1]
+		if key.Kind != yaml.ScalarNode || key.Tag != "!!str" {
+			return fmt.Errorf("effect name must be a string")
+		}
+		name := resolveRevealEffectName(strings.TrimSpace(key.Value))
+		if !effects.ValidName(name) {
+			return fmt.Errorf("invalid effect name %q", key.Value)
+		}
+		e.Name = name
+		if val.Kind == yaml.ScalarNode && val.Tag == "!!null" {
+			e.Params = nil
+			return nil
+		}
+		if val.Kind != yaml.MappingNode {
+			return fmt.Errorf("effect %q parameters must be a mapping", key.Value)
+		}
+		params := make(map[string]module.EffectVal, len(val.Content)/2)
+		for i := 0; i < len(val.Content); i += 2 {
+			pk, pv := val.Content[i], val.Content[i+1]
+			var ev module.EffectVal
+			if err := pv.Decode(&ev); err != nil {
+				return fmt.Errorf("effect %q param %q: %w", key.Value, pk.Value, err)
+			}
+			params[pk.Value] = ev
+		}
+		e.Params = params
+		return nil
+	default:
+		return fmt.Errorf("effect must be an effect name, none, or mapping")
+	}
+}
+
+// FullscreenRevealSettings controls revealing the bar over fullscreen windows.
+type FullscreenRevealSettings struct {
+	Enabled   bool               `yaml:"enabled"`
+	Delay     time.Duration      `yaml:"delay"`
+	HideDelay time.Duration      `yaml:"hide_delay"`
+	Duration  time.Duration      `yaml:"duration"`
+	Effect    RevealEffectConfig `yaml:"effect"`
+
+	delaySet     bool
+	hideDelaySet bool
+	durationSet  bool
+	effectSet    bool
+}
+
+func (f FullscreenRevealSettings) Equal(o FullscreenRevealSettings) bool {
+	return f.Enabled == o.Enabled &&
+		f.Delay == o.Delay &&
+		f.HideDelay == o.HideDelay &&
+		f.Duration == o.Duration &&
+		f.Effect.Equal(o.Effect)
+}
+
+func (f *FullscreenRevealSettings) UnmarshalYAML(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		var on bool
+		if err := n.Decode(&on); err != nil {
+			return &yaml.TypeError{Errors: []string{"fullscreen_reveal must be a bool or mapping"}}
+		}
+		f.Enabled = on
+		return nil
+	case yaml.MappingNode:
+		var raw struct {
+			Enabled   *bool               `yaml:"enabled"`
+			Delay     *time.Duration      `yaml:"delay"`
+			HideDelay *time.Duration      `yaml:"hide_delay"`
+			Duration  *time.Duration      `yaml:"duration"`
+			Effect    *RevealEffectConfig `yaml:"effect"`
+		}
+		if err := n.Decode(&raw); err != nil {
+			return err
+		}
+		if raw.Enabled != nil {
+			f.Enabled = *raw.Enabled
+		} else {
+			f.Enabled = true
+		}
+		if raw.Delay != nil {
+			f.Delay = *raw.Delay
+			f.delaySet = true
+		}
+		if raw.HideDelay != nil {
+			f.HideDelay = *raw.HideDelay
+			f.hideDelaySet = true
+		}
+		if raw.Duration != nil {
+			f.Duration = *raw.Duration
+			f.durationSet = true
+		}
+		if raw.Effect != nil {
+			f.Effect = *raw.Effect
+			f.effectSet = true
+		} else if ev := subNode(n, "effect"); ev != nil && isNull(ev) {
+			f.Effect = RevealEffectConfig{}
+			f.effectSet = true
+		}
+		return nil
+	default:
+		return &yaml.TypeError{Errors: []string{"fullscreen_reveal must be a bool or mapping"}}
+	}
+}
+
+func (f *FullscreenRevealSettings) fillDefaults() {
+	if !f.delaySet {
+		f.Delay = DefaultFullscreenRevealDelay
+	}
+	if !f.hideDelaySet {
+		f.HideDelay = DefaultFullscreenRevealHideDelay
+	}
+	if !f.durationSet {
+		f.Duration = DefaultFullscreenRevealDuration
+	}
+	if !f.effectSet {
+		f.Effect = RevealEffectConfig{Name: DefaultFullscreenRevealEffect}
+	}
+}
+
+func (f *FullscreenRevealSettings) validate(n *yaml.Node, issues *Issues) {
+	if n != nil && n.Kind == yaml.MappingNode {
+		checkKeys(n, "bar.fullscreen_reveal", []string{"enabled", "delay", "hide_delay", "duration", "effect"}, issues)
+	}
+	if f.Delay < 0 {
+		issues.add("bar.fullscreen_reveal.delay", n, "cannot be negative, got %v", f.Delay)
+	}
+	if f.HideDelay < 0 {
+		issues.add("bar.fullscreen_reveal.hide_delay", n, "cannot be negative, got %v", f.HideDelay)
+	}
+	if f.Duration < 0 {
+		issues.add("bar.fullscreen_reveal.duration", n, "cannot be negative, got %v", f.Duration)
+	}
 }
 
 // TextSettings tune the rasterised runs pawbar draws for scripts a terminal
@@ -218,6 +422,7 @@ func (b *BarSettings) fillDefaults() {
 	b.Outputs.fillDefaults()
 	b.Kitty.fillDefaults()
 	b.Menus.fillDefaults()
+	b.FullscreenReveal.fillDefaults()
 }
 
 func (b *BarSettings) validate(n *yaml.Node, issues *Issues) {
@@ -228,6 +433,7 @@ func (b *BarSettings) validate(n *yaml.Node, issues *Issues) {
 	b.Kitty.validate(subNodeOr(n, "kitty", n), issues)
 	b.Menus.validate(subNodeOr(n, "menus", n), issues)
 	b.Outputs.validate(subNodeOr(n, "outputs", n), issues)
+	b.FullscreenReveal.validate(subNodeOr(n, "fullscreen_reveal", nil), issues)
 	if b.ShrinkMin < 1 {
 		issues.add("bar.shrink_min", n, "must be at least 1 column, got %d", b.ShrinkMin)
 	}

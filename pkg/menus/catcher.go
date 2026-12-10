@@ -79,25 +79,57 @@ func spawnCatcherPanel(mon outputs.Monitor) (*katnip.Panel, error) {
 // see SetRecycle.
 const RecycleAfter = 5 * time.Second
 
-// Catchers keeps one catcher per output with a bar and shows them all while
-// any bar has a menu up.
-type Catchers struct {
-	mu      sync.Mutex
-	spawn   func(outputs.Monitor) (*katnip.Panel, error)
-	live    map[string]*catcher
-	outputs []string
-	shown   bool
-	closed  bool
+// CatcherMode is the role one output's catcher panel is currently in.
+type CatcherMode uint8
 
-	// recycling: catchers being replaced, still shown with the rest until
+const (
+	CatcherParked        CatcherMode = iota // off-screen on top layer
+	CatcherParkedOverlay                    // off-screen on overlay layer
+	CatcherStrip                            // 2px invisible hover strip at y=0 on overlay
+	CatcherCoverTop                         // full output cover on top layer
+	CatcherCoverOverlay                     // full output cover on overlay layer
+)
+
+func (m CatcherMode) isCover() bool {
+	return m == CatcherCoverTop || m == CatcherCoverOverlay
+}
+
+func (m CatcherMode) msgType() wire.MsgType {
+	switch m {
+	case CatcherParkedOverlay:
+		return wire.MsgHideOverlay
+	case CatcherStrip:
+		return wire.MsgStrip
+	case CatcherCoverTop:
+		return wire.MsgShow
+	case CatcherCoverOverlay:
+		return wire.MsgShowOverlay
+	default:
+		return wire.MsgHide
+	}
+}
+
+// Catchers keeps one catcher per output with a bar and switches each between
+// parked, top-edge hover strip, and full-output cover.
+type Catchers struct {
+	mu          sync.Mutex
+	spawn       func(outputs.Monitor) (*katnip.Panel, error)
+	live        map[string]*catcher
+	outputs     []string
+	modes       map[string]CatcherMode
+	defaultMode CatcherMode
+	closed      bool
+
+	// recycling: catchers being replaced, still updated with the rest until
 	// their replacement is up
 	retiring map[*catcher]bool
 	recycle  time.Duration
-	// the catchers covered their outputs since the last recycle
+	// at least one catcher covered its output since the last recycle
 	grown bool
 	timer *time.Timer
 
 	onClick  func()
+	onStrip  func(output string, on bool, origin float64)
 	monitors func() ([]outputs.Monitor, error)
 }
 
@@ -107,10 +139,19 @@ func NewCatchers(onClick func()) *Catchers {
 	return &Catchers{
 		spawn:    spawnCatcherPanel,
 		live:     make(map[string]*catcher),
+		modes:    make(map[string]CatcherMode),
 		retiring: make(map[*catcher]bool),
 		onClick:  onClick,
 		monitors: outputs.GetMonitors,
 	}
+}
+
+// SetStripHandler installs the callback fired when the pointer enters or
+// leaves an output's top-edge strip. Runs on the catcher's reader goroutine.
+func (cs *Catchers) SetStripHandler(fn func(output string, on bool, origin float64)) {
+	cs.mu.Lock()
+	cs.onStrip = fn
+	cs.mu.Unlock()
 }
 
 // SetOutputs names the outputs with a bar. it runs on every reconcile, so it
@@ -174,42 +215,104 @@ func (cs *Catchers) SetOutputs(names []string) {
 	}
 }
 
-// start runs a new catcher for the output. cs.mu is held.
-func (cs *Catchers) start(name string, mon outputs.Monitor) *catcher {
-	c := newCatcher()
-	c.mon = mon
-	cs.live[name] = c
-	c.want(cs.shown)
-	go c.run(cs.spawn, mon, cs.onClick, func() { cs.forget(name, c) })
-	return c
+// modeFor returns the desired mode for name. cs.mu is held.
+func (cs *Catchers) modeFor(name string) CatcherMode {
+	if m, ok := cs.modes[name]; ok {
+		return m
+	}
+	return cs.defaultMode
 }
 
-// Show puts every catcher on screen or parks them all.
-func (cs *Catchers) Show(on bool) {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
-	if cs.shown == on {
-		return
+// anyCover reports whether any output currently wants full-output cover. cs.mu is held.
+func (cs *Catchers) anyCover() bool {
+	if cs.defaultMode.isCover() {
+		return true
 	}
-	cs.shown = on
-	for _, c := range cs.live {
-		c.want(on)
+	for _, m := range cs.modes {
+		if m.isCover() {
+			return true
+		}
 	}
-	for c := range cs.retiring {
-		c.want(on)
-	}
-	if on {
+	return false
+}
+
+// updateRecycle arms or cancels the post-cover recycle timer. cs.mu is held.
+func (cs *Catchers) updateRecycle() {
+	if cs.anyCover() {
 		cs.grown = true
 		if cs.timer != nil {
 			cs.timer.Stop()
 		}
-	} else if cs.grown && cs.recycle > 0 {
+		return
+	}
+	if cs.grown && cs.recycle > 0 {
 		if cs.timer == nil {
 			cs.timer = time.AfterFunc(cs.recycle, cs.recycleNow)
 		} else {
 			cs.timer.Reset(cs.recycle)
 		}
 	}
+}
+
+// start runs a new catcher for the output. cs.mu is held.
+func (cs *Catchers) start(name string, mon outputs.Monitor) *catcher {
+	c := newCatcher()
+	c.mon = mon
+	cs.live[name] = c
+	c.want(cs.modeFor(name))
+	onStrip := func(out string, on bool, origin float64) {
+		cs.mu.Lock()
+		fn := cs.onStrip
+		cs.mu.Unlock()
+		if fn != nil {
+			fn(out, on, origin)
+		}
+	}
+	go c.run(cs.spawn, mon, cs.onClick, onStrip, func() { cs.forget(name, c) })
+	return c
+}
+
+// SetMode sets the desired mode for one output's catcher.
+func (cs *Catchers) SetMode(output string, mode CatcherMode) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if cur, ok := cs.modes[output]; ok && cur == mode {
+		return
+	} else if !ok && mode == cs.defaultMode {
+		return
+	}
+	cs.modes[output] = mode
+	if c := cs.live[output]; c != nil {
+		c.want(mode)
+	}
+	for c := range cs.retiring {
+		if c.mon.Name == output {
+			c.want(mode)
+		}
+	}
+	cs.updateRecycle()
+}
+
+// Show puts every catcher on screen (top layer) or parks them all.
+func (cs *Catchers) Show(on bool) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	target := CatcherParked
+	if on {
+		target = CatcherCoverTop
+	}
+	if cs.defaultMode == target && len(cs.modes) == 0 {
+		return
+	}
+	cs.defaultMode = target
+	clear(cs.modes)
+	for _, c := range cs.live {
+		c.want(target)
+	}
+	for c := range cs.retiring {
+		c.want(target)
+	}
+	cs.updateRecycle()
 }
 
 // SetRecycle replaces the catchers with fresh parked ones once no menu has
@@ -230,7 +333,7 @@ func (cs *Catchers) SetRecycle(d time.Duration) {
 func (cs *Catchers) recycleNow() {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	if cs.closed || cs.shown || !cs.grown || cs.spawn == nil {
+	if cs.closed || cs.anyCover() || !cs.grown || cs.spawn == nil {
 		return
 	}
 	cs.grown = false
@@ -330,8 +433,8 @@ func findMonitor(mons []outputs.Monitor, name string) (outputs.Monitor, bool) {
 
 type catcher struct {
 	mon outputs.Monitor
-	// state holds the latest visibility asked for; older asks are dropped
-	state    chan bool
+	// state holds the latest mode asked for; older asks are dropped
+	state    chan CatcherMode
 	quit     chan struct{}
 	quitOnce sync.Once
 	// ready closes once the panel is up
@@ -341,7 +444,7 @@ type catcher struct {
 
 func newCatcher() *catcher {
 	return &catcher{
-		state: make(chan bool, 1),
+		state: make(chan CatcherMode, 1),
 		quit:  make(chan struct{}),
 		ready: make(chan struct{}),
 		done:  make(chan struct{}),
@@ -350,18 +453,18 @@ func newCatcher() *catcher {
 
 // want is called with Catchers.mu held, which is what keeps drain and push
 // from interleaving.
-func (c *catcher) want(on bool) {
+func (c *catcher) want(mode CatcherMode) {
 	select {
 	case <-c.state:
 	default:
 	}
-	c.state <- on
+	c.state <- mode
 }
 
 func (c *catcher) stop() { c.quitOnce.Do(func() { close(c.quit) }) }
 
 // run owns one catcher process from spawn to reap.
-func (c *catcher) run(spawn func(outputs.Monitor) (*katnip.Panel, error), mon outputs.Monitor, onClick func(), gone func()) {
+func (c *catcher) run(spawn func(outputs.Monitor) (*katnip.Panel, error), mon outputs.Monitor, onClick func(), onStrip func(string, bool, float64), gone func()) {
 	defer close(c.done)
 	defer gone()
 
@@ -388,8 +491,13 @@ func (c *catcher) run(spawn func(outputs.Monitor) (*katnip.Panel, error), mon ou
 			if err := dec.Decode(&m); err != nil {
 				return
 			}
-			if m.Type == wire.MsgClicked {
+			switch m.Type {
+			case wire.MsgClicked:
 				onClick()
+			case wire.MsgStripHover:
+				onStrip(mon.Name, true, m.Origin)
+			case wire.MsgStripLeave:
+				onStrip(mon.Name, false, 0)
 			}
 		}
 	}()
@@ -401,12 +509,8 @@ func (c *catcher) run(spawn func(outputs.Monitor) (*katnip.Panel, error), mon ou
 	enc := cbor.NewEncoder(p.Writer())
 	for {
 		select {
-		case on := <-c.state:
-			t := wire.MsgHide
-			if on {
-				t = wire.MsgShow
-			}
-			if err := enc.Encode(wire.Msg{Type: t}); err != nil {
+		case mode := <-c.state:
+			if err := enc.Encode(wire.Msg{Type: mode.msgType()}); err != nil {
 				logging.Log.Debug().Msgf("menus: telling the catcher on %s: %v", mon.Name, err)
 			}
 		case <-c.quit:
@@ -425,13 +529,14 @@ func (c *catcher) run(spawn func(outputs.Monitor) (*katnip.Panel, error), mon ou
 	}
 }
 
-// runCatcher is the catcher process: transparent, unfocusable, parked until
-// told to cover its output, and reporting every button press while it does.
+// runCatcher is the catcher process: transparent, unfocusable, switching
+// between parked, a 2px top-edge hover strip, and full-output click capture.
 func runCatcher(k *katnip.Kitty, rw io.ReadWriter) int {
 	l.SetOutput(io.Discard)
 
 	vx, err := vaxis.New(vaxis.Options{
 		WithTTY:              os.Stdout.Name(),
+		EnableSGRPixels:      true,
 		KittyOnly:            true,
 		DisableKittyKeyboard: true,
 	})
@@ -466,35 +571,107 @@ func runCatcher(k *katnip.Kitty, rw io.ReadWriter) int {
 		}
 	}()
 
-	shown := false
+	mode := wire.MsgHide
+	hovered := false
+	xPixels := 0
+	pendingShrink := false
+	var shrinkTimer *time.Timer
+	var shrinkCh <-chan time.Time
+	cancelShrink := func() {
+		pendingShrink = false
+		if shrinkTimer != nil {
+			shrinkTimer.Stop()
+			shrinkCh = nil
+		}
+	}
+	defer cancelShrink()
+
 	for {
 		select {
 		case ev := <-vx.Events():
 			switch ev := ev.(type) {
 			case vaxis.Resize:
 				vx.Resize(ev)
+				if ev.XPixel > 0 {
+					xPixels = ev.XPixel
+				}
 				vx.Window().Clear()
 				vx.Render()
+				// once kitty learns the full output width, shrink to 2px
+				if pendingShrink && mode == wire.MsgStrip && ev.Cols > 1 {
+					cancelShrink()
+					shrinkStrip(k)
+				}
+			case vaxis.FocusOut:
+				if mode == wire.MsgStrip && hovered {
+					hovered = false
+					_ = enc.Encode(wire.Msg{Type: wire.MsgStripLeave})
+				}
 			case vaxis.Mouse:
-				if shown && ev.EventType == vaxis.EventPress && DismissButton(ev.Button) {
-					_ = enc.Encode(wire.Msg{Type: wire.MsgClicked, ItemID: -1})
+				switch mode {
+				case wire.MsgShow, wire.MsgShowOverlay:
+					if ev.EventType == vaxis.EventPress && DismissButton(ev.Button) {
+						_ = enc.Encode(wire.Msg{Type: wire.MsgClicked, ItemID: -1})
+					}
+				case wire.MsgStrip:
+					if ev.EventType == vaxis.EventLeave {
+						if hovered {
+							hovered = false
+							_ = enc.Encode(wire.Msg{Type: wire.MsgStripLeave})
+						}
+					} else if ev.EventType == vaxis.EventMotion || ev.EventType == vaxis.EventPress {
+						if !hovered {
+							hovered = true
+							origin := 0.5
+							if xPixels > 0 {
+								origin = min(max(float64(ev.XPixel)/float64(xPixels), 0), 1)
+							}
+							_ = enc.Encode(wire.Msg{Type: wire.MsgStripHover, Origin: origin})
+						}
+					}
 				}
 			case vaxis.QuitEvent:
 				return 0
+			}
+		case <-shrinkCh:
+			if pendingShrink && mode == wire.MsgStrip {
+				cancelShrink()
+				shrinkStrip(k)
 			}
 		case m, ok := <-ctrl:
 			if !ok {
 				return 0
 			}
+			cancelShrink()
+			hovered = false
+			mode = m.Type
 			switch m.Type {
 			case wire.MsgShow:
-				shown = true
 				// a config reload of the instance puts opacity back to 1
 				k.SetOpacity(0)
-				coverOutput(k)
+				coverOutput(k, "top")
+			case wire.MsgShowOverlay:
+				k.SetOpacity(0)
+				coverOutput(k, "overlay")
 			case wire.MsgHide:
-				shown = false
-				parkCatcher(k)
+				parkCatcher(k, "top")
+			case wire.MsgHideOverlay:
+				parkCatcher(k, "overlay")
+			case wire.MsgStrip:
+				k.SetOpacity(0)
+				if cols, _ := vx.Window().Size(); cols > 1 {
+					stripCatcher(k, "1px")
+				} else {
+					// kitty keeps stale 1-col grid if resized straight to 1px
+					stripCatcher(k, "1")
+					pendingShrink = true
+					if shrinkTimer == nil {
+						shrinkTimer = time.NewTimer(150 * time.Millisecond)
+					} else {
+						shrinkTimer.Reset(150 * time.Millisecond)
+					}
+					shrinkCh = shrinkTimer.C
+				}
 			}
 		}
 	}
@@ -508,12 +685,13 @@ func DismissButton(b vaxis.MouseButton) bool {
 // coverOutput stretches the catcher over its output. exclusive zone 0 keeps it
 // off the bar: the compositor moves it clear of other surfaces' zones, and
 // kitty would pick -1 for a centre panel otherwise.
-func coverOutput(k *katnip.Kitty) {
+func coverOutput(k *katnip.Kitty, layer string) {
 	k.Dispatch("resize-os-window", map[string]any{
 		"action":      "os-panel",
 		"incremental": true,
 		"os_panel": []string{
 			"edge=center",
+			"layer=" + layer,
 			"margin-left=0",
 			"margin-top=0",
 			"margin-right=0",
@@ -524,7 +702,7 @@ func coverOutput(k *katnip.Kitty) {
 	})
 }
 
-func parkCatcher(k *katnip.Kitty) {
+func parkCatcher(k *katnip.Kitty, layer string) {
 	x := offScreenMargin
 	if mon, ok := monitor.Info(); ok && mon.ScaledWidth > 0 {
 		x = mon.ScaledWidth + offScreenMargin
@@ -534,10 +712,39 @@ func parkCatcher(k *katnip.Kitty) {
 		"incremental": true,
 		"os_panel": []string{
 			"edge=none",
+			"layer=" + layer,
 			fmt.Sprintf("margin-left=%d", x),
 			"margin-top=0",
 			"lines=1",
 			"columns=1",
 		},
+	})
+}
+
+// stripCatcher places the catcher along the top edge on overlay; exclusive-zone
+// -1 lets it sit at y=0 instead of below the bar's exclusive zone.
+func stripCatcher(k *katnip.Kitty, lines string) {
+	k.Dispatch("resize-os-window", map[string]any{
+		"action":      "os-panel",
+		"incremental": true,
+		"os_panel": []string{
+			"edge=top",
+			"layer=overlay",
+			"lines=" + lines,
+			"margin-left=0",
+			"margin-top=0",
+			"margin-right=0",
+			"margin-bottom=0",
+			"exclusive-zone=-1",
+			"override-exclusive-zone=yes",
+		},
+	})
+}
+
+func shrinkStrip(k *katnip.Kitty) {
+	k.Dispatch("resize-os-window", map[string]any{
+		"action":      "os-panel",
+		"incremental": true,
+		"os_panel":    []string{"lines=1px"},
 	})
 }
