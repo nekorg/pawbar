@@ -1,12 +1,14 @@
 package cmd
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,15 +71,10 @@ func persistOverride() (on, ok bool, err error) {
 const startupStampFile = "startup.json"
 
 type shaderStamp struct {
-	KittyStamp  string   `json:"kitty_stamp"`
-	SlangcStamp string   `json:"slangc_stamp"`
-	PersistEnv  string   `json:"persist_env"`
-	Dir         string   `json:"dir"`
-	Inputs      string   `json:"inputs"`
-	Persist     bool     `json:"persist"`
-	Override    string   `json:"override"`
-	Warnings    []string `json:"warnings,omitempty"`
-	BadNames    []string `json:"bad_names,omitempty"`
+	Persist  bool     `json:"persist"`
+	Override string   `json:"override"`
+	Warnings []string `json:"warnings,omitempty"`
+	BadNames []string `json:"bad_names,omitempty"`
 }
 
 func shaderBinStamps(kittyCmd string) (kStamp, sStamp string) {
@@ -135,19 +132,31 @@ func saveShaderStamp(cacheDir string, st shaderStamp) {
 // asked for them. Effects that fail their check are left out and reported
 // the same way, the rest still load.
 func (s *supervisor) shaderOverrides() []string {
-	if !s.shadersAsked {
+	if !s.shaderSettings.Enabled {
 		return nil
 	}
 	user, dprobs := effects.Discover(s.effectsDir)
 	list := effects.Merge(effects.Builtins(), user)
+	s.omittedEffects = nil
+	if !s.shaderSettings.CompileAll {
+		required := s.cfgFile.RequiredEffects()
+		list = slices.DeleteFunc(list, func(effect effects.Effect) bool {
+			if required[effect.Name] {
+				return false
+			}
+			s.omittedEffects = append(s.omittedEffects, effect.Name)
+			return true
+		})
+		slices.Sort(s.omittedEffects)
+	}
 	pOn, pSet, pErr := persistOverride()
 	if pErr != nil {
 		s.log.Warn().Msgf("shaders: %v, going by kitty's version", pErr)
 	}
 
-	sDir, cDir := shaderDir(), effectsCache()
+	cDir := effectsCache()
 	kStamp, sStamp := shaderBinStamps(s.kitty.Command)
-	inputs := effects.InputHash(list)
+	inputs := effects.InputHash(list, s.omittedEffects)
 	pEnv := ""
 	if pSet {
 		if pOn {
@@ -156,12 +165,12 @@ func (s *supervisor) shaderOverrides() []string {
 			pEnv = "0"
 		}
 	}
+	key := sha256.Sum256(fmt.Appendf(nil, "%q %q %q %q %q", inputs, s.kitty.Command, kStamp, sStamp, pEnv))
+	sDir := filepath.Join(cacheHome(), "pawbar", "shaders", fmt.Sprintf("%x", key))
 
-	// fast path: binaries, env, and shader sources match the last run
+	// a cached pipeline can be reused by any session with these inputs
 	if len(dprobs) == 0 && kStamp != "" && sStamp != "" {
-		if st, ok := loadShaderStamp(cDir); ok &&
-			st.KittyStamp == kStamp && st.SlangcStamp == sStamp &&
-			st.PersistEnv == pEnv && st.Dir == sDir && st.Inputs == inputs {
+		if st, ok := loadShaderStamp(sDir); ok {
 			if ov, ready := effects.PipelineReady(sDir); ready && ov == st.Override {
 				for _, w := range st.Warnings {
 					s.log.Warn().Msg(w)
@@ -171,6 +180,7 @@ func (s *supervisor) shaderOverrides() []string {
 				}
 				s.log.Info().Msgf("shaders: on, persist %s", onOff(st.Persist))
 				s.persist = st.Persist
+				s.pipelineDir = sDir
 				return []string{st.Override}
 			}
 		}
@@ -182,7 +192,9 @@ func (s *supervisor) shaderOverrides() []string {
 			persist = pOn
 		}
 		var res effects.Result
-		res, err = installEffects(effects.Options{Dir: sDir, Cache: cDir, Kitty: s.kitty.Command, Persist: persist}, list)
+		res, err = installEffects(effects.Options{
+			Dir: sDir, Cache: cDir, Kitty: s.kitty.Command, Persist: persist, Omitted: s.omittedEffects,
+		}, list)
 		if err == nil {
 			allProbs := append(dprobs, res.Problems...)
 			var names, warns []string
@@ -196,26 +208,39 @@ func (s *supervisor) shaderOverrides() []string {
 				notify("pawbar: effects left out", strings.Join(names, ", ")+": see the log")
 			}
 			if len(dprobs) == 0 && kStamp != "" && sStamp != "" {
-				saveShaderStamp(cDir, shaderStamp{
-					KittyStamp:  kStamp,
-					SlangcStamp: sStamp,
-					PersistEnv:  pEnv,
-					Dir:         sDir,
-					Inputs:      inputs,
-					Persist:     persist,
-					Override:    res.Override,
-					Warnings:    warns,
-					BadNames:    names,
+				saveShaderStamp(sDir, shaderStamp{
+					Persist:  persist,
+					Override: res.Override,
+					Warnings: warns,
+					BadNames: names,
 				})
 			}
 			s.log.Info().Msgf("shaders: on, persist %s", onOff(persist))
 			s.persist = persist
+			s.pipelineDir = sDir
 			return []string{res.Override}
 		}
 	}
 	s.log.Warn().Msgf("shaders: %v. shader effects are off", err)
 	notify("pawbar: shader effects are off", err.Error())
 	return nil
+}
+
+func (s *supervisor) reportPendingEffects() {
+	if !s.shaderSettings.Enabled || s.pipelineDir == "" || len(s.omittedEffects) == 0 {
+		return
+	}
+	required := s.cfgFile.RequiredEffects()
+	var pending []string
+	for _, name := range s.omittedEffects {
+		if required[name] {
+			pending = append(pending, name)
+		}
+	}
+	if len(pending) > 0 && !slices.Equal(pending, s.pendingEffects) {
+		s.log.Warn().Msgf("shaders: restart pawbar to load effects: %s", strings.Join(pending, ", "))
+	}
+	s.pendingEffects = pending
 }
 
 func onOff(b bool) string {
@@ -231,9 +256,6 @@ func cacheHome() string {
 	}
 	return filepath.Join(os.Getenv("HOME"), ".cache")
 }
-
-// shaderDir holds the pipeline kitty loads
-func shaderDir() string { return filepath.Join(cacheHome(), "pawbar", "shaders") }
 
 // effectsCache holds slangc's check results, kept apart so a reinstall of
 // the pipeline does not throw them away

@@ -1,11 +1,90 @@
 package config
 
 import (
+	"maps"
 	"path/filepath"
 	"testing"
 
 	"github.com/nekorg/pawbar/pkg/module"
 )
+
+func TestShaderSettings(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  ShaderSettings
+	}{
+		{"false", ShaderSettings{}},
+		{"true", ShaderSettings{Enabled: true}},
+		{"{compile_all: true}", ShaderSettings{Enabled: true, CompileAll: true}},
+		{"{enabled: false, compile_all: true}", ShaderSettings{CompileAll: true}},
+		{"{enabled: true, compile_all: false}", ShaderSettings{Enabled: true}},
+	} {
+		f, issues := Load([]byte("bar: {shaders: "+tc.value+"}"), "")
+		if len(issues) != 0 || f.Bar.Shaders != tc.want {
+			t.Errorf("shaders: %s = %+v, issues %v, want %+v", tc.value, f.Bar.Shaders, issues, tc.want)
+		}
+	}
+	for _, value := range []string{"{compile_all: [true]}", "{compile_alll: true}"} {
+		if _, issues := Load([]byte("bar: {shaders: "+value+"}"), ""); len(issues) == 0 {
+			t.Errorf("shaders: %s accepted, want config issue", value)
+		}
+	}
+}
+
+func TestRequiredEffectsUsesResolvedConfigAcrossOutputs(t *testing.T) {
+	if _, ok := module.Lookup("fxrequirements"); !ok {
+		module.Register(module.Def{
+			Name:            "fxrequirements",
+			New:             func() module.Module { return nil },
+			AttachedEffects: []string{"meter", "spring"},
+			HandlesMouse:    true,
+		})
+	}
+	f, issues := Load([]byte(`
+bar:
+  effects: aurora
+  menus:
+    effects: dim
+theme:
+  defaults:
+    effects: {glow: false, themed: true, overwritten: true}
+    states:
+      hover:
+        effects: shimmer
+left:
+  - group:
+      effects: prism
+      tooltip: {format: group, effects: fog}
+      modules:
+        - fxrequirements:
+            effects: {spring: false, overwritten: false}
+            tooltip: {format: module, effects: tooltip}
+            states:
+              hover:
+                effects: {ripple: true, disabled: false}
+outputs:
+  HDMI-A-1:
+    bar:
+      effects: screenbg
+      menus:
+        effects: screenmenu
+      fullscreen_reveal: {effect: holo}
+    right:
+      - fxrequirements:
+          effects: {spring: false, overwritten: false, screen: true}
+`), "")
+	if len(issues) > 0 {
+		t.Fatal(issues)
+	}
+	want := map[string]bool{
+		"aurora": true, "dim": true, "themed": true, "shimmer": true,
+		"prism": true, "fog": true, "tooltip": true, "ripple": true,
+		"meter": true, "reveal.holo": true, "screen": true, "screenbg": true, "screenmenu": true,
+	}
+	if got := f.RequiredEffects(); !maps.Equal(got, want) {
+		t.Errorf("required effects = %v, want %v", got, want)
+	}
+}
 
 func TestEffectsYAMLAndCascade(t *testing.T) {
 	if _, ok := module.Lookup("fxtest"); !ok {

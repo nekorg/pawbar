@@ -123,10 +123,11 @@ type supervisor struct {
 	shaders []string
 	// persist is whether the shader pipeline may use kitty's persist
 	// texture, decided with shaders
-	persist bool
-	// shadersAsked is the last bar.shaders seen, so a reload
-	// that changes it is reported once.
-	shadersAsked bool
+	persist        bool
+	shaderSettings config.ShaderSettings
+	pipelineDir    string
+	omittedEffects []string
+	pendingEffects []string
 	// effectsDir is where user .slang files are loaded from.
 	effectsDir       string
 	menus            menus.PoolSettings
@@ -155,7 +156,7 @@ func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.Out
 		sel:              sel,
 		kitty:            bar.Kitty,
 		cfgFile:          f,
-		shadersAsked:     bar.Shaders,
+		shaderSettings:   bar.Shaders,
 		effectsDir:       bar.ResolveEffectsDir(configPath()),
 		font:             kittyFontFamily(bar.Font),
 		menus:            menus.PoolSettings{Target: bar.Menus.Target, Max: bar.Menus.PoolMax()},
@@ -277,7 +278,7 @@ func (s *supervisor) startHost(cfg katnip.Config) (*katnip.Panel, error) {
 	// The pool had nowhere to put a spare until now.
 	var menuEnv []string
 	if s.shaders != nil {
-		menuEnv = append(menuEnv, effects.Env+"="+shaderDir())
+		menuEnv = append(menuEnv, effects.Env+"="+s.pipelineDir)
 	}
 	s.panels.rehost(s.host, s.persist, menuEnv...)
 	return first, nil
@@ -315,10 +316,11 @@ func (s *supervisor) reloadSelection() bool {
 	}
 	s.cfgFile = f
 	s.panels.setBarEdge(f.Bar.Edge)
-	if on := f.Bar.Shaders; on != s.shadersAsked {
-		s.shadersAsked = on
-		s.log.Info().Msgf("config: bar.shaders is now %v, restart pawbar for it to apply", on)
+	if f.Bar.Shaders != s.shaderSettings {
+		s.shaderSettings = f.Bar.Shaders
+		s.log.Info().Msg("config: bar.shaders changed, restart pawbar for it to apply")
 	}
+	s.reportPendingEffects()
 	if dir := f.Bar.ResolveEffectsDir(configPath()); dir != s.effectsDir {
 		s.effectsDir = dir
 		s.log.Info().Msgf("config: bar.effects_dir is now %s, restart pawbar for it to apply", dir)
@@ -453,7 +455,7 @@ func (s *supervisor) startKitty(name string) (*barPanel, error) {
 	cfg := barPanelConfig(name, s.barFor(name))
 	cfg.Env = monitor.WithOutput(nil, name)
 	if s.shaders != nil {
-		cfg.Env = append(cfg.Env, effects.Env+"="+shaderDir())
+		cfg.Env = append(cfg.Env, effects.Env+"="+s.pipelineDir)
 	}
 	if v := os.Getenv(preview.FixtureEnv); v != "" {
 		cfg.Env = append(cfg.Env, preview.FixtureEnv+"="+v)

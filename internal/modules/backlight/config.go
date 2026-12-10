@@ -54,6 +54,7 @@ func init() {
 			{Name: "brightness-down", Doc: "lower brightness by `step`"},
 			{Name: "set-brightness", Doc: "set brightness to the percentage given as an argument"},
 		},
-		Defaults: defaults,
+		Defaults:        defaults,
+		AttachedEffects: []string{"meter"},
 	})
 }

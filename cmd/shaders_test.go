@@ -1,11 +1,13 @@
 package cmd
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,7 +29,9 @@ func shaderSupervisor(t *testing.T, on bool, avail error) (*supervisor, *[]strin
 	notify = func(summary, body string) { notes = append(notes, summary+": "+body) }
 	t.Setenv("XDG_CACHE_HOME", "/cache")
 	k := config.KittySettings{Host: config.KittyHostNone}
-	return newSupervisor(zerolog.New(io.Discard), config.OutputSel{}, nil, &config.File{Bar: config.BarSettings{Kitty: k, Shaders: on}}), &notes
+	return newSupervisor(zerolog.New(io.Discard), config.OutputSel{}, nil, &config.File{
+		Bar: config.BarSettings{Kitty: k, Shaders: config.ShaderSettings{Enabled: on}},
+	}), &notes
 }
 
 func TestShadersOffByConfigLoadNothingAndSayNothing(t *testing.T) {
@@ -40,7 +44,8 @@ func TestShadersOffByConfigLoadNothingAndSayNothing(t *testing.T) {
 func TestShadersOnAndAvailableInstallIntoTheCache(t *testing.T) {
 	s, notes := shaderSupervisor(t, true, nil)
 	ov := s.shaderOverrides()
-	if len(ov) != 1 || ov[0] != "custom_shaders=/cache/pawbar/shaders/katnip.pipeline" || len(*notes) != 0 {
+	want := "custom_shaders=" + filepath.Join(s.pipelineDir, "katnip.pipeline")
+	if len(ov) != 1 || ov[0] != want || filepath.Dir(s.pipelineDir) != "/cache/pawbar/shaders" || len(*notes) != 0 {
 		t.Fatalf("ov=%v notes=%v", ov, *notes)
 	}
 }
@@ -126,6 +131,7 @@ func TestUserShadersOverrideBuiltinsAndLoadFromEffectsDir(t *testing.T) {
 	}
 	s, notes := shaderSupervisor(t, true, nil)
 	s.effectsDir = dir
+	s.shaderSettings.CompileAll = true
 	var got []effects.Effect
 	installEffects = func(o effects.Options, list []effects.Effect) (effects.Result, error) {
 		got = list
@@ -140,6 +146,48 @@ func TestUserShadersOverrideBuiltinsAndLoadFromEffectsDir(t *testing.T) {
 	}
 	if byName["glow"] != "user-glow" || byName["ember"] != "user-ember" {
 		t.Fatalf("merged effects = %v", byName)
+	}
+	if len(byName) != len(effects.Builtins())+1 || len(s.omittedEffects) != 0 {
+		t.Fatalf("compiled %d effects, omitted %v", len(byName), s.omittedEffects)
+	}
+}
+
+func TestScopedShadersCompileRequiredEffectsAndReportChanges(t *testing.T) {
+	s, _ := shaderSupervisor(t, true, nil)
+	s.effectsDir = t.TempDir()
+	for _, name := range []string{"ember", "spare"} {
+		if err := os.WriteFile(filepath.Join(s.effectsDir, name+".slang"), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setConfig := func(name string) {
+		t.Helper()
+		f, issues := config.Load([]byte("bar:\n  shaders: true\n  effects: "+name+"\n"), "")
+		if len(issues) > 0 {
+			t.Fatal(issues)
+		}
+		s.cfgFile = f
+	}
+	setConfig("ember")
+	installEffects = func(o effects.Options, list []effects.Effect) (effects.Result, error) {
+		if len(list) != 1 || list[0].Name != "ember" {
+			t.Fatalf("installed effects = %v, want ember only", list)
+		}
+		if !slices.Contains(o.Omitted, "spare") || !slices.Contains(o.Omitted, "glow") {
+			t.Fatalf("omitted effects = %v", o.Omitted)
+		}
+		return effects.Result{Override: "custom_shaders=x"}, nil
+	}
+	if ov := s.shaderOverrides(); len(ov) != 1 {
+		t.Fatalf("overrides = %v", ov)
+	}
+	var log bytes.Buffer
+	s.log = zerolog.New(&log)
+	setConfig("spare")
+	s.reportPendingEffects()
+	s.reportPendingEffects()
+	if msg := log.String(); strings.Count(msg, "restart pawbar to load effects: spare") != 1 {
+		t.Fatalf("log = %s", msg)
 	}
 }
 
@@ -197,8 +245,14 @@ func TestShaderStartupFastPathSkipsProbeAndInstall(t *testing.T) {
 
 	// changing PAWBAR_KITTY_PERSIST invalidates the fast path
 	t.Setenv(PersistEnv, "0")
+	previousDir := s.pipelineDir
 	s.shaderOverrides()
-	if probes != 3 || installs != 3 || s.persist {
-		t.Fatalf("after persist env change: probes=%d installs=%d persist=%v", probes, installs, s.persist)
+	if probes != 3 || installs != 3 || s.persist || s.pipelineDir == previousDir {
+		t.Fatalf("after persist env change: probes=%d installs=%d persist=%v dir=%s", probes, installs, s.persist, s.pipelineDir)
+	}
+	t.Setenv(PersistEnv, "")
+	s.shaderOverrides()
+	if probes != 3 || installs != 3 || !s.persist || s.pipelineDir != previousDir {
+		t.Fatalf("restored cache: probes=%d installs=%d persist=%v dir=%s", probes, installs, s.persist, s.pipelineDir)
 	}
 }

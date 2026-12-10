@@ -59,7 +59,7 @@ func Builtins() []Effect {
 
 // InputHash fingerprints everything Install depends on besides the external
 // kitty and slangc binaries.
-func InputHash(list []Effect) string {
+func InputHash(list []Effect, omitted []string) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%d\x00%d\x00%s\x00", genVersion, manifestVer, shader.LibKey())
 	fmt.Fprintf(h, "%d\x00", len(librarySource))
@@ -67,6 +67,9 @@ func InputHash(list []Effect) string {
 	for _, e := range list {
 		fmt.Fprintf(h, "%s\x00%s\x00%d\x00", e.Name, e.File, len(e.Source))
 		h.Write(e.Source)
+	}
+	for _, name := range omitted {
+		fmt.Fprintf(h, "\x00omitted:%s", name)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -96,6 +99,8 @@ type Options struct {
 	Cache string
 	// Kitty is the kitty command, "" for kitty
 	Kitty string
+	// known effects excluded before compilation
+	Omitted []string
 	// Persist is whether the pipeline may use kitty's persist texture: kitty
 	// has to size it to each OS window, see shader.PersistKitty
 	Persist bool
@@ -250,7 +255,7 @@ func Install(o Options, list []Effect) (Result, error) {
 	}
 	// a valid name that did not load exists all the same: asking for it is
 	// not a typo
-	missing := quiet
+	missing := append(quiet, o.Omitted...)
 	for _, p := range res.Problems {
 		if ValidName(p.Effect) && !slices.ContainsFunc(effects, func(l loaded) bool { return l.Name == p.Effect }) {
 			missing = append(missing, p.Effect)

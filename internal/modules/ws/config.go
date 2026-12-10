@@ -48,6 +48,7 @@ func init() {
 		Verbs: []module.VerbDef{
 			{Name: "goto", Doc: "switch to the workspace under the pointer"},
 		},
-		Defaults: defaults,
+		Defaults:        defaults,
+		AttachedEffects: []string{"spring"},
 	})
 }

@@ -298,7 +298,7 @@ func (b BarSettings) KatnipEdge() katnip.Edge {
 }
 
 // ResolvedSurface computes kitty background RGB and opacity for the bar window.
-func (b BarSettings) ResolvedSurface() (bgRGB uint32, hasBg bool, opacity float64) {
+func (b BarSettings) ResolvedSurface(backdrop bool) (bgRGB uint32, hasBg bool, opacity float64) {
 	opacity = 1.0
 	if b.Opacity != nil {
 		opacity = *b.Opacity
@@ -314,7 +314,7 @@ func (b BarSettings) ResolvedSurface() (bgRGB uint32, hasBg bool, opacity float6
 		bgRGB, hasBg = sc.RGB, true
 	}
 	if sc.HasAlpha && sc.Alpha < 1.0 {
-		if b.Shaders {
+		if backdrop {
 			// shaders composite per-pixel alpha when bg has transparency
 			return bgRGB, hasBg, 0.0
 		}

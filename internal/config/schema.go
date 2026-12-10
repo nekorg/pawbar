@@ -62,10 +62,8 @@ type BarSettings struct {
 	Menus MenuSettings `yaml:"menus"`
 	// ExitWithoutMonitors makes pawbar leave when the compositor reports
 	// no monitors, instead of waiting for one to appear.
-	ExitWithoutMonitors bool `yaml:"exit_without_monitors"`
-	// Shaders turns on kitty custom shader effects. Off by default: they
-	// need slangc and kitty 0.49 or newer.
-	Shaders bool `yaml:"shaders"`
+	ExitWithoutMonitors bool           `yaml:"exit_without_monitors"`
+	Shaders             ShaderSettings `yaml:"shaders"`
 	// EffectsDir overrides where user .slang files are loaded from. Empty
 	// defaults to an effects/ directory next to pawbar.yaml.
 	EffectsDir string `yaml:"effects_dir"`
@@ -107,6 +105,38 @@ const (
 	DefaultPressMs         = 30
 	DefaultSpringStiffness = 260.0
 )
+
+// a shader settings map enables shaders by default.
+type ShaderSettings struct {
+	Enabled    bool `yaml:"enabled"`
+	CompileAll bool `yaml:"compile_all"`
+}
+
+func (s *ShaderSettings) UnmarshalYAML(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		var on bool
+		if err := n.Decode(&on); err != nil {
+			return err
+		}
+		*s = ShaderSettings{Enabled: on}
+	case yaml.MappingNode:
+		for k := range mappingPairs(n) {
+			if k.Value != "enabled" && k.Value != "compile_all" {
+				return fmt.Errorf("shaders: unknown key %q", k.Value)
+			}
+		}
+		type settings ShaderSettings
+		raw := settings{Enabled: true, CompileAll: s.CompileAll}
+		if err := n.Decode(&raw); err != nil {
+			return err
+		}
+		*s = ShaderSettings(raw)
+	default:
+		return fmt.Errorf("shaders must be a bool or mapping")
+	}
+	return nil
+}
 
 const (
 	DefaultFullscreenRevealDelay     = 200 * time.Millisecond

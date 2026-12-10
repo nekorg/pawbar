@@ -30,11 +30,12 @@ type Options struct {
 // click opens its menu, scrolling scrolls it.
 func init() {
 	module.Register(module.Def{
-		Name:     "tray",
-		Doc:      "status notifier item tray",
-		New:      func() module.Module { return &trayModule{} },
-		Options:  func() any { return &Options{} },
-		Defaults: defaults,
+		Name:         "tray",
+		Doc:          "status notifier item tray",
+		New:          func() module.Module { return &trayModule{} },
+		Options:      func() any { return &Options{} },
+		Defaults:     defaults,
+		HandlesMouse: true,
 	})
 }
 

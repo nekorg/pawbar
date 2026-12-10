@@ -42,6 +42,7 @@ func init() {
 			{Name: "volume-down", Doc: "lower volume by `step`"},
 			{Name: "sink-menu", Doc: "open the output-device picker"},
 		},
-		Defaults: defaults,
+		Defaults:        defaults,
+		AttachedEffects: []string{"meter"},
 	})
 }

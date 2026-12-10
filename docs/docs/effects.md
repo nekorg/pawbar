@@ -17,7 +17,9 @@ Turn shaders on under `bar:`:
 
 ```yaml
 bar:
-  shaders: true
+  shaders:
+    enabled: true
+    compile_all: false
   # effects_dir: ""   # defaults to effects/ next to pawbar.yaml
 ```
 
@@ -30,15 +32,20 @@ Requirements:
 When either is missing, pawbar reports why in its log, in a desktop
 notification, and in `pawbar --check`, then runs normally without effects.
 
-The first start after enabling shaders takes a couple of seconds longer while
-`slangc` checks each effect and kitty compiles the pipeline. Later starts reuse
-the caches under `$XDG_CACHE_HOME/pawbar/effects` and
-`$XDG_CACHE_HOME/pawbar/shaders`.
+The shorthand `shaders: true` enables shaders and uses the default
+`compile_all: false`. Pawbar compiles the effects required by the startup
+config, including effects used by module defaults, states, menus, tooltips,
+and configured outputs. Set `compile_all: true` to compile all built-in and
+user effects at startup so they can be enabled during a config reload.
 
-Changing `bar.shaders`, `bar.effects_dir`, or any `.slang` file requires a
-restart of pawbar because kitty loads `custom_shaders` only at startup. While
-running, pawbar watches `effects_dir` and notifies you when a `.slang` file
-changes.
+The first start with a new set of effects takes longer while `slangc` checks
+the effects and kitty compiles the pipeline. Later starts reuse the caches
+under `$XDG_CACHE_HOME/pawbar/effects` and `$XDG_CACHE_HOME/pawbar/shaders`.
+
+Restart pawbar after changing `bar.shaders`, `bar.effects_dir`, or a `.slang`
+file, or requesting an effect outside the startup set. Parameter changes and
+switches between effects already in the pipeline take effect on config reload.
+Pawbar watches `effects_dir` and notifies you when a `.slang` file changes.
 
 With `bar.shaders: false`, any `custom_shaders` in your `kitty.conf` also run
 on the bar and menus. Use `bar.kitty.config: none` if they get in the way.

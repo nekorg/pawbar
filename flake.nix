@@ -46,7 +46,7 @@
             "kittyonly"
             "netgo"
           ];
-          vendorHash = "sha256-7++BBl6TtjfZKhupTuhQXkLgPuhGbaAJm+xCWU92v/M=";
+          vendorHash = "sha256-n/sw3sq7nKAnIQNIMlcUryKvAFNSZW19rZPhYkAYNOQ=";
           # through the env, not a #cgo line: see internal/svg
           env.CGO_LDFLAGS = "${resvg}/lib/libpawbar_resvg.a";
         });

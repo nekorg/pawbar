@@ -21,7 +21,7 @@ import (
 type Set struct {
 	effects []loaded
 	ids     map[string]uint8
-	// left out of the pipeline: they exist, they just failed their check
+	// known effects left out of the pipeline
 	missing map[string]bool
 	persist bool
 	// the pipeline has the update pass, and gives out slots or bulk pages
@@ -79,11 +79,20 @@ func (s *Set) save(path string) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".effects-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer os.Remove(tmp.Name())
+	_, writeErr := tmp.Write(b)
+	closeErr := tmp.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // Load reads the set a pipeline in dir was installed with. Panels call it

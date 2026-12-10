@@ -208,6 +208,12 @@ func (f *File) For(output string) *File {
 
 	if o.Bar != nil {
 		bar := f.Bar
+		if subNode(o.Bar, "effects") != nil {
+			bar.Effects = nil
+		}
+		if subNode(subNode(o.Bar, "menus"), "effects") != nil {
+			bar.Menus.Effects = nil
+		}
 		// Decoding into a populated struct leaves absent keys alone, so
 		// this is a per-key override of the base settings.
 		_ = o.Bar.Decode(&bar)

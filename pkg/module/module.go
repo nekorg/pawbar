@@ -145,6 +145,10 @@ type Def struct {
 	Spacer bool
 	// New returns a fresh, un-initialized module instance.
 	New func() Module
+	// effects attached by the module itself, subject to the configured effects block
+	AttachedEffects []string
+	// handles mouse input without a configured binding
+	HandlesMouse bool
 	// Options returns a pointer to a zero value of the module's options
 	// struct (yaml-tagged). Nil for modules without options.
 	Options func() any

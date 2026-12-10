@@ -67,13 +67,16 @@ bar:
 - `outputs`: which monitors get a bar. See [Monitors](#monitors).
 - `exit_without_monitors`: leave instead of waiting when the compositor
   reports no monitors at all. See [Monitors](#monitors).
-- `shaders`: turns on kitty custom shader effects (built-in and user `.slang`
-  shaders). Shaders are compiled by `slangc`, from the `shader-slang` package
+- `shaders` turns on kitty custom shader effects. Use `true` or a map with
+  `enabled: true`. By default, pawbar compiles the effects required by the
+  startup config. Set `bar.shaders.compile_all: true` to compile all built-in
+  and user effects. Restart pawbar to change this setting or load an effect
+  outside the startup set. Shaders are compiled by `slangc`, from the `shader-slang` package
   (or whatever `$SLANGC` names), and need kitty 0.49 or newer (kitty newer than
   0.51.1, or `PAWBAR_KITTY_PERSIST=1`, for stateful/history effects). When a
   requirement is missing pawbar says so in its log, in a notification and in
-  `pawbar --check`, and runs without effects. Changing this needs a restart of
-  pawbar. With this off, `custom_shaders` from your `kitty.conf` also run on
+  `pawbar --check`, and runs without effects. With shaders off,
+  `custom_shaders` from your `kitty.conf` also run on
   the bar and menus: kitty has no value that clears the option, so use
   `kitty.config: none` if they get in the way. See
   [Shader effects](/docs/effects).

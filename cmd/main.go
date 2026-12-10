@@ -174,8 +174,8 @@ func barPanelConfig(output string, bar config.BarSettings) katnip.Config {
 	return cfg
 }
 
-func applyBarSurface(k *katnip.Kitty, bar config.BarSettings) {
-	bgRGB, hasBg, opacity := bar.ResolvedSurface()
+func applyBarSurface(k *katnip.Kitty, bar config.BarSettings, backdrop bool) {
+	bgRGB, hasBg, opacity := bar.ResolvedSurface(backdrop)
 	if hasBg {
 		_ = k.SetColors(map[string]any{"background": bgRGB})
 	}
@@ -205,7 +205,7 @@ func barBgAlpha(bar config.BarSettings) (alpha float64, wantsBackdrop bool) {
 
 func syncBarBackdrop(k *katnip.Kitty, bar config.BarSettings, painter *effects.Painter, active bool) {
 	if active {
-		bgRGB, hasBg, _ := bar.ResolvedSurface()
+		bgRGB, hasBg, _ := bar.ResolvedSurface(true)
 		if hasBg {
 			_ = k.SetColors(map[string]any{"background": bgRGB})
 		}
@@ -215,7 +215,7 @@ func syncBarBackdrop(k *katnip.Kitty, bar config.BarSettings, painter *effects.P
 		return
 	}
 	painter.SetBackdrop(false, 1.0)
-	applyBarSurface(k, bar)
+	applyBarSurface(k, bar, false)
 }
 
 // returns the kitty terminal grid font family; empty for proportional fonts so kitty keeps a monospace grid.
@@ -416,7 +416,7 @@ func checkConfig() int {
 	}
 
 	// a missing slangc is the machine, not the config: report, do not fail
-	if f.Bar.Shaders {
+	if f.Bar.Shaders.Enabled {
 		if _, err := shaderProblem(f.Bar.Kitty); err != nil {
 			fmt.Fprintf(os.Stderr, "shaders: %v. shader effects are off\n", err)
 		} else {
@@ -470,7 +470,6 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	// sequences go through vaxis rather than around it.
 	kitty.SetWriter(vx.ControlWriter())
 
-	applyBarSurface(kitty, bar.Settings)
 	menus.SetTheme(compileMenuTheme(bar.Settings.Menus))
 	menus.SetBarGeometry(bar.Settings.Edge, bar.Settings.Margin.Top, bar.Settings.Margin.Bottom, bar.Settings.Margin.Left, bar.Settings.Margin.Right, barThicknessPx(bar.Settings))
 	var lastVertPad float64
@@ -487,6 +486,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			fx = nil
 		}
 	}
+	applyBarSurface(kitty, bar.Settings, fx.HasBg())
 	glowOn := fx != nil && fx.Has("glow")
 	// effects resolve @names against the theme on every render, so a reload
 	// that swaps it reaches them
@@ -1325,7 +1325,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			bar = newBar
 			themeVars.Store(&bar.Vars)
 			applyBarPanelGeometry(kitty, prevSettings, bar.Settings)
-			applyBarSurface(kitty, bar.Settings)
+			applyBarSurface(kitty, bar.Settings, fx.HasBg())
 			applyBarSpacing(kitty, bar.Settings, vx.Size(), &lastVertPad)
 			ptr.configure(*bar.Settings.HoverInMs, *bar.Settings.HoverOutMs, *bar.Settings.PressMs)
 			springs.configure(*bar.Settings.SpringStiffness, *bar.Settings.SpringDamping)
