@@ -2,6 +2,7 @@
 import pawbar_v1;
 
 // clean vertical slide and alpha fade from the top edge
+[Stage("fg")]
 struct Params {
     [Default(1.0)] [Range(0, 1)] float progress;
     [Default(0.5)] [Range(0, 1)] float origin;

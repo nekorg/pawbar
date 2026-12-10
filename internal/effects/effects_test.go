@@ -104,12 +104,12 @@ func TestEncodeTable(t *testing.T) {
 	if f[0] != format || f[1] != 2 {
 		t.Fatalf("fields % x", f[:2])
 	}
-	want := []byte{0, 10, 0, 50, 1, Hover, 0x05, 0xdc, 0, 36, 0xff, 0xff, 0, 4, 0, 24, 6, 8}
-	if string(d[:18]) != string(want) {
-		t.Fatalf("entry 0 % x, want % x", d[:18], want)
+	want := []byte{0, 10, 0, 50, 1, Hover, 0x05, 0xdc, 0, 42, 0xff, 0xff, 0, 4, 0, 24, 6, 8, 255, 0, noClip}
+	if string(d[:entryBytes]) != string(want) {
+		t.Fatalf("entry 0 % x, want % x", d[:entryBytes], want)
 	}
-	if d[22] != 2 || binary.BigEndian.Uint16(d[26:]) != 40 || f32(d, 36) != 0.5 {
-		t.Fatalf("entry 1 or glow's block: % x", d[18:40])
+	if d[entryBytes+4] != 2 || binary.BigEndian.Uint16(d[entryBytes+8:]) != 46 || f32(d, 42) != 0.5 {
+		t.Fatalf("entry 1 or glow's block: % x", d[entryBytes:46])
 	}
 	// out of room: the table and every block have to fit, the last goes
 	small := make([]byte, 20*3)
@@ -433,15 +433,15 @@ func TestEncodeBulk(t *testing.T) {
 		t.Fatalf("encoded %d", n)
 	}
 	d := enc.Data()
-	// table 36, meter's block 16, glow's 4, then the bulk
-	if binary.BigEndian.Uint16(d[8:]) != 36 || binary.BigEndian.Uint16(d[entryBytes+8:]) != 52 {
-		t.Fatalf("block offsets % x", d[:36])
+	// table 42, meter's block 16, glow's 4, then the bulk
+	if binary.BigEndian.Uint16(d[8:]) != 42 || binary.BigEndian.Uint16(d[entryBytes+8:]) != 58 {
+		t.Fatalf("block offsets % x", d[:42])
 	}
-	at, n := binary.BigEndian.Uint16(d[36:]), binary.BigEndian.Uint16(d[38:])
-	if at != 56 || n != 3 || string(d[at:at+n]) != "\x0a\x14\x1e" {
-		t.Fatalf("bulk at %d len %d: % x", at, n, d[36:62])
+	at, n := binary.BigEndian.Uint16(d[42:]), binary.BigEndian.Uint16(d[44:])
+	if at != 62 || n != 3 || string(d[at:at+n]) != "\x0a\x14\x1e" {
+		t.Fatalf("bulk at %d len %d: % x", at, n, d[42:68])
 	}
-	if f32(d, 40) != 1 || f32(d, 52) != 1 {
+	if f32(d, 46) != 1 || f32(d, 58) != 1 {
 		t.Fatal("blocks around the descriptor moved")
 	}
 	// m's own block keeps a zero descriptor, encode patches the strip only
@@ -462,14 +462,14 @@ func TestEncodeDropOrder(t *testing.T) {
 		bytes int
 		x0s   []uint16
 	}{
-		// meter 18+16+4, glow 18+4 twice: 82 with bulk, 78 without
-		{"fits", 84, []uint16{1, 2, 3}},
-		{"bulk goes first", 78, []uint16{1, 2, 3}},
-		{"then the last non pointer entry", 75, []uint16{1, 2}},
-		{"pointer entries last", 36, []uint16{2}},
-		{"nothing fits", 21, []uint16{}},
+		// meter 21+16+4, glow 21+4 twice: 91 with bulk, 87 without
+		{"fits", 93, []uint16{1, 2, 3}},
+		{"bulk goes first", 87, []uint16{1, 2, 3}},
+		{"then the last non pointer entry", 84, []uint16{1, 2}},
+		{"pointer entries last", 42, []uint16{2}},
+		{"nothing fits", 24, []uint16{}},
 	} {
-		enc, err := shader.NewEncoder(make([]byte, (shader.HeaderPixels+1)*3+tc.bytes), fieldBytes)
+		enc, err := shader.NewEncoder(make([]byte, (shader.HeaderPixels+(fieldBytes+2)/3)*3+tc.bytes), fieldBytes)
 		if err != nil || len(enc.Data()) != tc.bytes {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -488,7 +488,7 @@ func TestEncodeDropOrder(t *testing.T) {
 		// meter's levels descriptor, first in its block
 		if n > 0 && got[0] == 1 {
 			sent := binary.BigEndian.Uint16(enc.Data()[n*entryBytes+2:]) == 4
-			if sent != (tc.bytes >= 82) {
+			if sent != (tc.bytes >= 91) {
 				t.Errorf("%s: bulk sent %v", tc.name, sent)
 			}
 		}
@@ -510,5 +510,80 @@ func TestManifestKeepsPersist(t *testing.T) {
 	}
 	if (*Set)(nil).Persist() {
 		t.Fatal("a nil set uses persist")
+	}
+}
+
+func TestEncodeClipAndEase(t *testing.T) {
+	s := newSet([]loaded{
+		{Effect{Name: "pill"}, Decl{Stage: StageBg, HasMask: true, Params: []Param{{Name: "r", Kind: Float, N: 1}}}},
+		{Effect{Name: "shimmer"}, Decl{Stage: StageFx, Params: []Param{{Name: "k", Kind: Float, N: 1}}}},
+	}, nil)
+	pill, _ := s.New("pill")
+	shim, _ := s.New("shimmer")
+	enc, err := shader.NewEncoder(make([]byte, 120*3), fieldBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := encode(enc, []Entry{
+		{X0: 10, X1: 100, ClipID: 7, Hover: 0.5, Press: 0.25, Eased: true, Params: pill},
+		{X0: 10, X1: 100, ClipID: 7, Hover: 0.5, Press: 0.25, Eased: true, Params: shim},
+		{X0: 200, X1: 300, ClipID: 8, State: Hover, Params: shim},
+	})
+	if n != 3 {
+		t.Fatalf("encoded %d, want 3", n)
+	}
+	d := enc.Data()
+	// entry 0 (bg): no clip, eased hover ~128, press ~64
+	if d[18] != 128 || d[19] != 64 || d[20] != noClip {
+		t.Fatalf("entry 0 ease/clip = %d/%d/%d", d[18], d[19], d[20])
+	}
+	// entry 1 (fx same clipID): binds to entry 0
+	if d[entryBytes+20] != 0 {
+		t.Fatalf("entry 1 clip_idx = %d, want 0", d[entryBytes+20])
+	}
+	// entry 2 (fx different clipID, !Eased, Hover bit set): hover=255, no clip
+	if d[2*entryBytes+18] != 255 || d[2*entryBytes+19] != 0 || d[2*entryBytes+20] != noClip {
+		t.Fatalf("entry 2 ease/clip = %d/%d/%d", d[2*entryBytes+18], d[2*entryBytes+19], d[2*entryBytes+20])
+	}
+}
+
+func TestStageAndMaskPipeline(t *testing.T) {
+	needTools(t)
+	badMask := `#language slang 2026
+import pawbar_v1;
+struct Params { float a; };
+float mask(Ctx c, Params p) { return 1.0; }
+float4 draw(float4 color, Ctx c, Params p) { return color; }
+`
+	bgPost := `#language slang 2026
+import pawbar_v1;
+[Stage("bg_post")]
+struct Params { [Default(0.5)] float amt; };
+float4 draw(float4 color, Ctx c, Params p) {
+    float4 s = c.sample_backdrop(c.px + float2(1.0, 0.0));
+    return lerp(color, s, p.amt);
+}
+`
+	res, o := install(t, append(Builtins(),
+		Effect{Name: "badmask", File: "badmask.slang", Source: []byte(badMask)},
+		Effect{Name: "blur", File: "blur.slang", Source: []byte(bgPost)},
+	))
+	if len(res.Problems) != 1 || res.Problems[0].Effect != "badmask" {
+		t.Fatalf("problems = %v, want only badmask", res.Problems)
+	}
+	if !res.Set.Has("pill") || !res.Set.Has("segment") || !res.Set.Has("shimmer") || !res.Set.Has("blur") {
+		t.Fatalf("missing expected multi-pass effects")
+	}
+	if !res.Set.HasBg() || res.Set.Stage("pill") != StageBg || res.Set.Stage("blur") != StageBgPost || res.Set.Stage("reveal.slide") != StageFg {
+		t.Fatalf("unexpected stages: hasBg=%v pill=%s blur=%s reveal=%s",
+			res.Set.HasBg(), res.Set.Stage("pill"), res.Set.Stage("blur"), res.Set.Stage("reveal.slide"))
+	}
+	plBytes, err := os.ReadFile(filepath.Join(o.Dir, "katnip.pipeline"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := string(plBytes)
+	if !strings.Contains(pl, "textures a b") || !strings.Contains(pl, "pawbar_fx_bg.slang") || !strings.Contains(pl, "pawbar_fx_bg_post.slang") {
+		t.Fatalf("pipeline missing multi-pass groups:\n%s", pl)
 	}
 }

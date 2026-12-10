@@ -88,7 +88,17 @@ type BarSettings struct {
 	Opacity *float64 `yaml:"opacity"`
 	// Bg sets the bar window background color, "#rrggbb[aa]", "@var", or "transparent".
 	Bg string `yaml:"bg"`
+	// HoverInMs, HoverOutMs, PressMs set CPU half-life easing for shader c.hover / c.press.
+	HoverInMs  *int `yaml:"hover_in_ms"`
+	HoverOutMs *int `yaml:"hover_out_ms"`
+	PressMs    *int `yaml:"press_ms"`
 }
+
+const (
+	DefaultHoverInMs  = 45
+	DefaultHoverOutMs = 90
+	DefaultPressMs    = 30
+)
 
 const (
 	DefaultFullscreenRevealDelay     = 200 * time.Millisecond
@@ -477,6 +487,18 @@ func (b *BarSettings) fillDefaults() {
 	if b.Edge == "" {
 		b.Edge = "top"
 	}
+	if b.HoverInMs == nil {
+		v := DefaultHoverInMs
+		b.HoverInMs = &v
+	}
+	if b.HoverOutMs == nil {
+		v := DefaultHoverOutMs
+		b.HoverOutMs = &v
+	}
+	if b.PressMs == nil {
+		v := DefaultPressMs
+		b.PressMs = &v
+	}
 	b.Height.fillDefaults()
 	b.ExclusiveZone.fillDefaults()
 	b.Outputs.fillDefaults()
@@ -502,6 +524,15 @@ func (b *BarSettings) validate(n *yaml.Node, issues *Issues) {
 		if _, err := ParseSurfaceColor(b.Bg); err != nil {
 			issues.add("bar.bg", subNodeOr(n, "bg", n), "%v", err)
 		}
+	}
+	if b.HoverInMs != nil && *b.HoverInMs < 0 {
+		issues.add("bar.hover_in_ms", subNodeOr(n, "hover_in_ms", n), "cannot be negative, got %d", *b.HoverInMs)
+	}
+	if b.HoverOutMs != nil && *b.HoverOutMs < 0 {
+		issues.add("bar.hover_out_ms", subNodeOr(n, "hover_out_ms", n), "cannot be negative, got %d", *b.HoverOutMs)
+	}
+	if b.PressMs != nil && *b.PressMs < 0 {
+		issues.add("bar.press_ms", subNodeOr(n, "press_ms", n), "cannot be negative, got %d", *b.PressMs)
 	}
 	if b.Text.BaselineNudge < -64 || b.Text.BaselineNudge > 64 {
 		issues.add("bar.text.baseline_nudge", n,

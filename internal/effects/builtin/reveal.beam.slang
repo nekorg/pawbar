@@ -2,6 +2,7 @@
 import pawbar_v1;
 
 // twin glowing beam fronts racing outward from the cursor touch point
+[Stage("fg")]
 struct Params {
     [Default(1.0)] [Range(0, 1)] float progress;
     [Default(0.5)] [Range(0, 1)] float origin;

@@ -26,6 +26,7 @@ type Set struct {
 	persist bool
 	// the pipeline has the update pass, and gives out slots or bulk pages
 	store, slots, pages bool
+	hasBg, hasBgPost    bool
 	// half life of the history image in ms, 0 for none
 	history int
 	// Theme resolves "@name" colours, srgb 0 to 1. Unresolved ones are
@@ -51,8 +52,10 @@ type manifest struct {
 	Persist bool            `json:"persist,omitempty"`
 	Store   bool            `json:"store,omitempty"`
 	Slots   bool            `json:"slots,omitempty"`
-	Pages   bool            `json:"pages,omitempty"`
-	History int             `json:"history,omitempty"`
+	Pages     bool            `json:"pages,omitempty"`
+	History   int             `json:"history,omitempty"`
+	HasBg     bool            `json:"has_bg,omitempty"`
+	HasBgPost bool            `json:"has_bg_post,omitempty"`
 }
 
 type manifestEntry struct {
@@ -61,7 +64,10 @@ type manifestEntry struct {
 }
 
 func (s *Set) save(path string) error {
-	m := manifest{Version: manifestVer, Persist: s.persist, Store: s.store, Slots: s.slots, Pages: s.pages, History: s.history}
+	m := manifest{
+		Version: manifestVer, Persist: s.persist, Store: s.store, Slots: s.slots,
+		Pages: s.pages, History: s.history, HasBg: s.hasBg, HasBgPost: s.hasBgPost,
+	}
 	for name := range s.missing {
 		m.LeftOut = append(m.LeftOut, name)
 	}
@@ -100,7 +106,23 @@ func Load(dir string) (*Set, error) {
 	}
 	s := newSet(effects, m.LeftOut)
 	s.persist, s.store, s.slots, s.pages, s.history = m.Persist, m.Store, m.Slots, m.Pages, m.History
+	s.hasBg, s.hasBgPost = m.HasBg, m.HasBgPost
 	return s, nil
+}
+
+// HasBg reports whether the installed pipeline includes the backdrop pass.
+func (s *Set) HasBg() bool { return s != nil && s.hasBg }
+
+// Stage reports the pipeline stage of the named effect, or StageFx if unknown.
+func (s *Set) Stage(name string) Stage {
+	if s == nil {
+		return StageFx
+	}
+	id, ok := s.ids[name]
+	if !ok {
+		return StageFx
+	}
+	return s.effects[id-1].Decl.EffectiveStage()
 }
 
 // Persist reports whether the pipeline may use kitty's persist texture. A
@@ -362,8 +384,16 @@ type Entry struct {
 	PadL, PadR int
 	// State is HOVER and PRESS bits
 	State uint8
+	// Hover and Press are CPU-eased 0..1 values when Eased is true; when false
+	// they fall back to binary 0/1 from State bits.
+	Hover float32
+	Press float32
+	Eased bool
+	// ClipID groups entries belonging to the same module/group so StageFx
+	// entries bind to their StageBg shape's mask() in O(1).
+	ClipID uint32
 	// Since is the time since State changed, or since the trigger
-	Since  time.Duration
+	Since time.Duration
 	Params Params
 	// Pointer entries answer the pointer, hover and press; when the strip
 	// is short they are the last to go
@@ -387,11 +417,13 @@ const (
 )
 
 const (
-	format     = 2
-	fieldBytes = 2
-	entryBytes = 18
-	maxEntries = 255
-	noSlots    = 0xffff
+	format       = 3
+	fieldBytes   = 4
+	entryBytes   = 21
+	flagBgActive = 1
+	noClip       = 0xff
+	maxEntries   = 255
+	noSlots      = 0xffff
 	// bit 15 of a Bulk's length marks an offset into the paged store
 	bulkPagedFlag = 0x8000
 	// most slots a panel gives out
@@ -437,7 +469,7 @@ func encodeWith(
 	f := enc.Fields()
 	room := min(len(data), 0xffff) - dataOff
 	if room <= 0 {
-		f[0], f[1] = format, 0
+		f[0], f[1], f[2], f[3] = format, 0, 0, 255
 		return 0
 	}
 	var use []Entry
@@ -505,6 +537,37 @@ func encodeWith(
 			placed[pb.ref] = bulkLoc{n: 0}
 		}
 	}
+	// keep StageFg entries after StageFx so the single dispatcher loop runs fg last
+	slices.SortStableFunc(use, func(a, b Entry) int {
+		return stageOrder(a.Params.decl.EffectiveStage()) - stageOrder(b.Params.decl.EffectiveStage())
+	})
+
+	// resolve O(1) clip_idx for each StageFx entry to its matching masked StageBg entry
+	clipIdx := make([]uint8, len(use))
+	for i := range clipIdx {
+		clipIdx[i] = noClip
+	}
+	for i, e := range use {
+		if e.Params.decl == nil || e.Params.decl.EffectiveStage() != StageFx {
+			continue
+		}
+		for j := len(use) - 1; j >= 0; j-- {
+			m := use[j]
+			if m.Params.decl == nil || !m.Params.decl.HasMask || m.Params.decl.EffectiveStage() != StageBg {
+				continue
+			}
+			if e.ClipID != 0 && m.ClipID != 0 {
+				if m.ClipID == e.ClipID {
+					clipIdx[i] = uint8(j)
+					break
+				}
+			} else if m.X0 == e.X0 && m.X1 == e.X1 && m.Y0 == e.Y0 && m.Y1 == e.Y1 {
+				clipIdx[i] = uint8(j)
+				break
+			}
+		}
+	}
+
 	off := len(use) * entryBytes
 	for i, e := range use {
 		t := data[dataOff+i*entryBytes:]
@@ -523,6 +586,18 @@ func encodeWith(
 		shader.PutU16(t[14:], clampU16(e.Y1))
 		t[16] = uint8(min(max(e.PadL, 0), 255))
 		t[17] = uint8(min(max(e.PadR, 0), 255))
+		hv, pr := e.Hover, e.Press
+		if !e.Eased {
+			if e.State&Hover != 0 {
+				hv = 1
+			}
+			if e.State&Press != 0 {
+				pr = 1
+			}
+		}
+		t[18] = clampU8Float(hv)
+		t[19] = clampU8Float(pr)
+		t[20] = clipIdx[i]
 		off += copy(data[dataOff+off:], e.Params.b)
 		off += copy(data[dataOff+off:], e.state)
 	}
@@ -555,8 +630,31 @@ func encodeWith(
 		}
 		pblock += e.block()
 	}
-	f[0], f[1] = format, byte(len(use))
+	f[0], f[1], f[2], f[3] = format, byte(len(use)), 0, 255
 	return len(use)
+}
+
+func stageOrder(s Stage) int {
+	switch s {
+	case StageBg:
+		return 0
+	case StageBgPost:
+		return 1
+	case StageFg:
+		return 3
+	default:
+		return 2
+	}
+}
+
+func clampU8Float(v float32) uint8 {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 1 {
+		return 255
+	}
+	return uint8(math.Round(float64(v) * 255))
 }
 
 func clampU16(v int) uint16 { return uint16(min(max(v, 0), 0xffff)) }
@@ -579,13 +677,22 @@ type Painter struct {
 	// what history and Pixels+Settle effects covered last frame
 	content   uint64
 	pixelsSig uint64
+	bgActive  bool
+	bgAlpha   uint8
 }
 
 func NewPainter(vx *vaxis.Vaxis, set *Set) *Painter {
-	p := &Painter{vx: vx, set: set}
+	p := &Painter{vx: vx, set: set, bgAlpha: 255}
 	p.slots.reset(0)
 	p.pages.reset(0, 0)
 	return p
+}
+
+// SetBackdrop enables or disables multi-pass bg stage compositing and sets the
+// base canvas opacity (0..1) for the bg pass.
+func (p *Painter) SetBackdrop(active bool, alpha float64) {
+	p.bgActive = active && p.set.HasBg()
+	p.bgAlpha = clampU8Float(float32(alpha))
 }
 
 // layout gets the strip and store ready for a w by h px panel
@@ -725,6 +832,11 @@ func (p *Painter) Draw(entries []Entry) bool {
 		}
 	}
 	encodeWith(p.enc, entries, dataOff, spill, p.pages.drop)
+	if p.bgActive {
+		f := p.enc.Fields()
+		f[2] |= flagBgActive
+		f[3] = p.bgAlpha
+	}
 	p.pages.sweep()
 	if p.store != nil {
 		_, active := p.store.Next(now)

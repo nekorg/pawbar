@@ -32,10 +32,10 @@ const (
 	Env = "PAWBAR_SHADERS"
 
 	// bump when moduleSource changes what it generates, it voids cached checks
-	genVersion = 5
+	genVersion = 7
 
 	manifestFile = "effects.json"
-	manifestVer  = 3
+	manifestVer  = 4
 	// ids are a byte in the strip, 0 is no effect
 	maxEffects = 255
 )
@@ -183,31 +183,66 @@ func Install(o Options, list []Effect) (Result, error) {
 		files[name] = &fstest.MapFile{Data: []byte(moduleSource(e, r.decl))}
 		modules = append(modules, name)
 	}
-	files[dispatcher] = &fstest.MapFile{Data: []byte(dispatcherSource(effects))}
-
 	slots, bulk, pixels, history := false, false, false, 0
+	hasBg, hasBgPost := false, false
 	for _, l := range effects {
 		slots = slots || len(l.Decl.State) > 0
 		bulk = bulk || l.Decl.HasBulk()
 		pixels = pixels || l.Decl.Pixels
 		history = max(history, l.Decl.History)
+		switch l.Decl.EffectiveStage() {
+		case StageBg:
+			hasBg = true
+		case StageBgPost:
+			hasBgPost = true
+		}
 	}
+	needBg := hasBg || hasBgPost
+	files[dispatcher] = &fstest.MapFile{Data: []byte(dispatcherSource(effects, needBg, hasBgPost))}
 	store := o.Persist && (slots || bulk || pixels || history > 0)
-	pl := shader.Pipeline{
-		Files:   files,
-		Modules: modules,
-		Groups:  []shader.Group{{On: Event, Shaders: []string{dispatcher}}},
+
+	var textures []string
+	if store || needBg {
+		textures = append(textures, "a")
+	}
+	if hasBgPost {
+		textures = append(textures, "b")
 	}
 	if store {
-		// the update pass writes a, the copy puts a into persist, draw
-		// reads persist
-		files[updater] = &fstest.MapFile{Data: []byte(updateSource(effects, history))}
-		pl.Textures = []string{"a", "persist"}
-		pl.Groups = []shader.Group{
-			{On: Event, Output: "a", Shaders: []string{updater}},
-			{Attach: true, Output: "persist", Shaders: []string{shader.StoreCopy}},
-			{Attach: true, Shaders: []string{dispatcher}},
+		textures = append(textures, "persist")
+	}
+
+	var groups []shader.Group
+	addGroup := func(output string, shaders ...string) {
+		g := shader.Group{Output: output, Shaders: shaders}
+		if len(groups) == 0 {
+			g.On = Event
+		} else {
+			g.Attach = true
 		}
+		groups = append(groups, g)
+	}
+	if store {
+		// update writes a, copy moves a into persist before bg reuses a
+		files[updater] = &fstest.MapFile{Data: []byte(updateSource(effects, history))}
+		addGroup("a", updater)
+		addGroup("persist", shader.StoreCopy)
+	}
+	if needBg {
+		files[bgPass] = &fstest.MapFile{Data: []byte(bgSource(effects))}
+		addGroup("a", bgPass)
+	}
+	if hasBgPost {
+		files[bgPostPass] = &fstest.MapFile{Data: []byte(bgPostSource(effects))}
+		addGroup("b", bgPostPass)
+	}
+	addGroup("", dispatcher)
+
+	pl := shader.Pipeline{
+		Textures: textures,
+		Files:    files,
+		Modules:  modules,
+		Groups:   groups,
 	}
 	res.Override, err = shader.Install(o.Dir, pl)
 	if err != nil {
@@ -225,6 +260,7 @@ func Install(o Options, list []Effect) (Result, error) {
 	res.Set.persist, res.Set.store, res.Set.history = o.Persist, store, history
 	res.Set.slots = store && slots
 	res.Set.pages = store && bulk
+	res.Set.hasBg, res.Set.hasBgPost = needBg, hasBgPost
 	if err := res.Set.save(filepath.Join(o.Dir, manifestFile)); err != nil {
 		return res, err
 	}
@@ -280,8 +316,8 @@ func checkFresh(c *shader.Checker, e Effect) checkResult {
 	if err != nil {
 		return checkResult{err: err}
 	}
-	_, update, pixels := shape(e.Source)
-	d, err := parseDecl(refl, paramsVar, stateVar, update, pixels)
+	_, update, pixels, hasMask := shape(e.Source)
+	d, err := parseDecl(refl, paramsVar, stateVar, update, pixels, hasMask)
 	if err != nil {
 		return checkResult{err: err}
 	}
@@ -289,11 +325,22 @@ func checkFresh(c *shader.Checker, e Effect) checkResult {
 	if err := c.Module(m+".slang", []byte(moduleSource(e, d))); err != nil {
 		return checkResult{err: err}
 	}
-	if err := c.Link("lnk_"+m+".slang", []byte(linkSource(loaded{e, d})), checkEntry); err != nil {
+	l := loaded{e, d}
+	if err := c.Link("lnk_"+m+".slang", []byte(linkSource(l)), checkEntry); err != nil {
 		return checkResult{err: err}
 	}
+	switch d.EffectiveStage() {
+	case StageBg:
+		if err := c.Link("bg_"+m+".slang", []byte(linkBgSource(l)), checkEntry); err != nil {
+			return checkResult{err: err}
+		}
+	case StageBgPost:
+		if err := c.Link("bgp_"+m+".slang", []byte(linkBgPostSource(l)), checkEntry); err != nil {
+			return checkResult{err: err}
+		}
+	}
 	if len(d.State) > 0 || d.History > 0 || d.Pixels {
-		if err := c.Link("upd_"+m+".slang", []byte(linkUpdateSource(loaded{e, d})), checkEntry); err != nil {
+		if err := c.Link("upd_"+m+".slang", []byte(linkUpdateSource(l)), checkEntry); err != nil {
 			return checkResult{err: err}
 		}
 	}

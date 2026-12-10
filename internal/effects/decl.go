@@ -77,10 +77,24 @@ type StateField struct {
 // Step is the smallest change the field keeps.
 func (f StateField) Step() float64 { return (f.Hi - f.Lo) / 65535 }
 
+// Stage is the pipeline pass an effect runs in.
+type Stage string
+
+const (
+	StageBg     Stage = "bg"
+	StageBgPost Stage = "bg_post"
+	StageFx     Stage = "fx"
+	StageFg     Stage = "fg"
+)
+
 // Decl is what an effect file declares.
 type Decl struct {
 	Params []Param `json:"params"`
 	Margin int     `json:"margin,omitempty"`
+	// Stage is "bg", "bg_post", "fx" (default), or "fg"
+	Stage Stage `json:"stage,omitempty"`
+	// HasMask is true when a StageBg effect defines float mask(Ctx, Params[, State])
+	HasMask bool `json:"has_mask,omitempty"`
 	// Animated effects need frames for as long as they are on screen
 	Animated bool `json:"animated,omitempty"`
 	// Trigger is how many ms a triggered effect shows for, 0 when it is not
@@ -97,6 +111,14 @@ type Decl struct {
 	History int `json:"history,omitempty"`
 	// Pixels is whether the effect keeps per-pixel state via pixels()
 	Pixels bool `json:"pixels,omitempty"`
+}
+
+// EffectiveStage returns d.Stage, defaulting to StageFx when empty.
+func (d *Decl) EffectiveStage() Stage {
+	if d == nil || d.Stage == "" {
+		return StageFx
+	}
+	return d.Stage
 }
 
 // Slots is how many slots the state takes.
@@ -189,9 +211,9 @@ type reflAttr struct {
 
 // parseDecl reads the declaration out of slangc's reflection of the check
 // stub, where the effect's Params is the uniform param and its State, when
-// it has one, the uniform state. update and pixelsFn report whether the
-// effect defines update and pixels.
-func parseDecl(reflection []byte, param, state string, update, pixelsFn bool) (Decl, error) {
+// it has one, the uniform state. update, pixelsFn, and maskFn report whether
+// the effect defines update, pixels, and mask.
+func parseDecl(reflection []byte, param, state string, update, pixelsFn, maskFn bool) (Decl, error) {
 	var r struct {
 		Parameters []reflVar `json:"parameters"`
 	}
@@ -242,8 +264,23 @@ func parseDecl(reflection []byte, param, state string, update, pixelsFn bool) (D
 				return Decl{}, fmt.Errorf("Trigger takes a run in ms from 1 to %d", maxTrigger)
 			}
 			d.Trigger = ms
+		case "Stage":
+			var st string
+			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &st) != nil {
+				return Decl{}, errors.New(`Stage takes "bg", "bg_post", "fx", or "fg"`)
+			}
+			switch Stage(st) {
+			case StageBg, StageBgPost, StageFx, StageFg:
+				d.Stage = Stage(st)
+			default:
+				return Decl{}, fmt.Errorf(`unknown Stage %q, valid: "bg", "bg_post", "fx", "fg"`, st)
+			}
 		}
 	}
+	if maskFn && d.EffectiveStage() != StageBg {
+		return Decl{}, errors.New(`mask() is only valid on [Stage("bg")] effects`)
+	}
+	d.HasMask = maskFn
 	if paramsSettle > 0 && !d.Pixels {
 		return Decl{}, errors.New("Settle goes on State")
 	}

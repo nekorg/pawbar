@@ -182,6 +182,42 @@ func applyBarSurface(k *katnip.Kitty, bar config.BarSettings) {
 	_ = k.SetOpacity(opacity)
 }
 
+func barBgAlpha(bar config.BarSettings) (alpha float64, wantsBackdrop bool) {
+	alpha = 1.0
+	if bar.Opacity != nil {
+		alpha = *bar.Opacity
+	}
+	if bar.Bg == "" {
+		return alpha, false
+	}
+	sc, err := config.ParseSurfaceColor(bar.Bg)
+	if err != nil {
+		return alpha, false
+	}
+	if sc.Transparent {
+		return 0.0, true
+	}
+	if sc.HasAlpha && sc.Alpha < 1.0 {
+		return alpha * sc.Alpha, true
+	}
+	return alpha, false
+}
+
+func syncBarBackdrop(k *katnip.Kitty, bar config.BarSettings, painter *effects.Painter, active bool) {
+	if active {
+		bgRGB, hasBg, _ := bar.ResolvedSurface()
+		if hasBg {
+			_ = k.SetColors(map[string]any{"background": bgRGB})
+		}
+		_ = k.SetOpacity(0.0)
+		alpha, _ := barBgAlpha(bar)
+		painter.SetBackdrop(true, alpha)
+		return
+	}
+	painter.SetBackdrop(false, 1.0)
+	applyBarSurface(k, bar)
+}
+
 func applyBarSpacing(k *katnip.Kitty, bar config.BarSettings, sz vaxis.Resize, lastPad *float64) {
 	padPt := 0.0
 	if bar.Height.Px && bar.Height.Value > 0 && (bar.Edge == "top" || bar.Edge == "bottom" || bar.Edge == "") && sz.Rows > 0 && sz.YPixel > 0 {
@@ -551,11 +587,14 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		glowFx, _     = fx.New("glow")
 		revFx, revOn  = loadRevealEffect(fx, bar.Settings.FullscreenReveal.Effect, log)
 		lastGlowSpec  *module.EffectSpec
-		ptr           pointerState
-		moving        bool
-		frameTicker   *time.Ticker
-		frameTick     <-chan time.Time
+		ptr              pointerState
+		moving           bool
+		frameTicker      *time.Ticker
+		frameTick        <-chan time.Time
+		bgBackdropSynced bool
+		bgBackdropOn     bool
 	)
+	ptr.configure(*bar.Settings.HoverInMs, *bar.Settings.HoverOutMs, *bar.Settings.PressMs)
 	setBarLayer := func(layer string) {
 		if err := kitty.Dispatch("resize-os-window", map[string]any{
 			"action":      "os-panel",
@@ -588,10 +627,26 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			cw = sz.XPixel / sz.Cols
 		}
 		var entries []effects.Entry
-		moving = false
+		moving = ptr.step(now)
+		unitClip := map[unitKey]uint32{}
+		nextClip := uint32(1)
+		clipFor := func(k unitKey) uint32 {
+			if id, ok := unitClip[k]; ok {
+				return id
+			}
+			id := nextClip
+			nextClip++
+			unitClip[k] = id
+			return id
+		}
+		hasBgEntry := false
 		for _, r := range lay.EffectRuns() {
 			p, start := r.Effect.Params(), r.Effect.Start()
 			d := p.Decl()
+			st := d.EffectiveStage()
+			if st == effects.StageBg || st == effects.StageBgPost {
+				hasBgEntry = true
+			}
 			state, since := ptr.stateFor(r.Hit.Side, r.Hit.Index, r.Hit.Region, start, d.Trigger > 0, now)
 			if d.Trigger > 0 {
 				if start.IsZero() || since >= time.Duration(d.Trigger)*time.Millisecond {
@@ -605,7 +660,20 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			if x1 < x0 {
 				x1 = x0
 			}
-			entries = append(entries, effects.Entry{X0: x0, X1: x1, PadL: r.PadL, PadR: r.PadR, State: state, Since: since, Params: p, Content: r.Content})
+			hv, pr := ptr.easeFor(r.Hit.Side, r.Hit.Index, r.Hit.Region)
+			entries = append(entries, effects.Entry{
+				X0: x0, X1: x1, PadL: r.PadL, PadR: r.PadR,
+				State: state, Hover: hv, Press: pr, Eased: true,
+				ClipID: clipFor(hitKey(r.Hit)),
+				Since: since, Params: p, Content: r.Content,
+			})
+		}
+		_, wantsBgFromSurface := barBgAlpha(bar.Settings)
+		wantBackdrop := fx.HasBg() && (hasBgEntry || wantsBgFromSurface)
+		if !bgBackdropSynced || wantBackdrop != bgBackdropOn {
+			syncBarBackdrop(kitty, bar.Settings, painter, wantBackdrop)
+			bgBackdropSynced = true
+			bgBackdropOn = wantBackdrop
 		}
 		if glowOn {
 			gx0, gx1, ok := lay.SpanPx(ptr.hoverHit, cw)
@@ -631,7 +699,13 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				}
 				_ = p.Set("amount", a*scale)
 				gState, gSince := ptr.stateFor(ptr.hoverHit.Side, ptr.hoverHit.Index, ptr.hoverHit.Region, time.Time{}, false, now)
-				entries = append(entries, effects.Entry{X0: int(x0 + 0.5), X1: int(x1 + 0.5), State: gState | effects.Hover, Since: gSince, Params: p, Pointer: true})
+				ghv, gpr := ptr.easeFor(ptr.hoverHit.Side, ptr.hoverHit.Index, ptr.hoverHit.Region)
+				entries = append(entries, effects.Entry{
+					X0: int(x0 + 0.5), X1: int(x1 + 0.5),
+					State: gState | effects.Hover, Hover: ghv, Press: gpr, Eased: true,
+					ClipID: unitClip[hitKey(ptr.hoverHit)],
+					Since: gSince, Params: p, Pointer: true,
+				})
 			}
 		}
 		if step.active && revOn && sz.XPixel > 0 {
@@ -947,6 +1021,8 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			applyBarPanelGeometry(kitty, prevSettings, bar.Settings)
 			applyBarSurface(kitty, bar.Settings)
 			applyBarSpacing(kitty, bar.Settings, vx.Size(), &lastVertPad)
+			ptr.configure(*bar.Settings.HoverInMs, *bar.Settings.HoverOutMs, *bar.Settings.PressMs)
+			bgBackdropSynced = false
 			menus.SetTheme(compileMenuTheme(bar.Settings.Menus))
 			menus.SetBarGeometry(bar.Settings.Edge, bar.Settings.Margin.Top, bar.Settings.Margin.Bottom, bar.Settings.Margin.Left, bar.Settings.Margin.Right, barThicknessPx(bar.Settings))
 			revFx, revOn = loadRevealEffect(fx, bar.Settings.FullscreenReveal.Effect, log)

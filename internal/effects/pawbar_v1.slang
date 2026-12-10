@@ -85,6 +85,9 @@ public struct HistoryAttribute { int ms; };
 // keep per-pixel state inside the module's rect and margin, updated by pixels()
 [__AttributeUsage(_AttributeTargets.Struct)]
 public struct PixelsAttribute {};
+// shader pipeline stage: "bg", "bg_post", "fx" (default), or "fg"
+[__AttributeUsage(_AttributeTargets.Struct)]
+public struct StageAttribute { string stage; };
 
 // bytes from Go, read with Ctx.byte_at; len is how many came this frame
 public struct Bulk {
@@ -108,6 +111,13 @@ public struct Ctx {
     // the content area in pixels
     public float2 size;
     public uint state;
+    // eased pointer states (0..1), smooth even without persist texture
+    public float hover;
+    public float press;
+    // active bg shape coverage mask (0..1), 1.0 when none
+    public float clip;
+    // backdrop color from bg/bg_post pass at this pixel, premultiplied
+    public float4 backdrop;
     // seconds since Trigger (for Trigger effects) or since state last changed
     // or Trigger (whichever is newer), saturating at 65.535
     public float since;
@@ -127,14 +137,29 @@ public struct Ctx {
     Store st;
     // the first slot of this module's state, NO_SLOTS for none
     uint slots;
+    // backdrop texture selector: 0 none, 1 texture a, 2 texture b
+    public uint bd_tex;
 
-    // the bar as kitty drew it at content pixel p, premultiplied
+    // backdrop from bg/bg_post pass at content pixel p, premultiplied
+    public float4 sample_backdrop(float2 p) {
+        if (bd_tex == 0u)
+            return float4(0.0);
+        float2 vp = float2(d.viewport_size_pixels);
+        float2 uv = float2((s.origin.x + p.x) / vp.x, 1.0 - p.y / vp.y);
+        return bd_tex == 2u ? t.b.Sample(uv) : t.a.Sample(uv);
+    }
+
+    // the bar as kitty drew it (composited over backdrop when active) at content pixel p, premultiplied
     public float4 sample(float2 p) {
         float2 vp = float2(d.viewport_size_pixels);
         // keep off the strip row where katnip metadata sits
         float qy = abs(p.y - s.origin.y) < 1.0 ? s.origin.y + 1.5 : p.y;
         float2 q = float2(s.origin.x + p.x, qy);
-        return t.backbuffer.Sample(float2(q.x / vp.x, 1.0 - q.y / vp.y));
+        float4 fg_c = t.backbuffer.Sample(float2(q.x / vp.x, 1.0 - q.y / vp.y));
+        if (bd_tex == 0u)
+            return fg_c;
+        float4 bd = sample_backdrop(p);
+        return fg_c + bd * (1.0 - fg_c.a);
     }
 
     // byte i of b, 0 past its end
@@ -162,16 +187,20 @@ public struct Ctx {
 
 // what follows is for the code pawbar generates, effects have no use for it
 
-static const uint FORMAT = 2u;
-static const uint ENTRY = 18u;
+static const uint FORMAT = 3u;
+static const uint ENTRY = 21u;
 // pawbar's fields, the store's follow
-static const uint FIELDS = 2u;
+static const uint FIELDS = 4u;
+static const uint FLAG_BG_ACTIVE = 1u;
 public static const uint NO_SLOTS = 0xffffu;
+public static const uint NO_CLIP = 0xffu;
 
 public struct Pv1Frame {
     public Strip s;
     public Store st;
     public uint count;
+    public bool bg_active;
+    public float bg_alpha;
     KittyTextures t;
     KittyCustomShaderData d;
 };
@@ -179,6 +208,7 @@ public struct Pv1Frame {
 public struct Pv1Entry {
     public uint effect;
     public uint params;
+    public uint clip_idx;
     public Ctx c;
 };
 
@@ -232,14 +262,35 @@ pv1_open(KittyTextures t, KittyCustomShaderData d) {
     f.t = t;
     f.d = d;
     f.count = 0u;
+    f.bg_active = false;
+    f.bg_alpha = 1.0;
     f.st = store_open_at(t, d, FIELDS);
-    if (f.s.ok && f.s.field_px > 0u && strip_u8(f.s, t, d, 0u) == FORMAT)
+    if (f.s.ok && f.s.field_px > 1u && strip_u8(f.s, t, d, 0u) == FORMAT) {
         f.count = strip_u8(f.s, t, d, 1u);
+        uint flags = strip_u8(f.s, t, d, 2u);
+        f.bg_active = (flags & FLAG_BG_ACTIVE) != 0u;
+        f.bg_alpha = float(strip_u8(f.s, t, d, 3u)) / 255.0;
+    }
     return f;
 }
 
-// entry i of the module table: x0 u16, x1 u16, effect u8, state u8, since
-// u16 ms, params u16, first slot u16
+// backbuffer pixel at t.pos in premultiplied linear rgba, hiding the strip row
+public float4
+pv1_fg_premul(Pv1Frame f) {
+    float2 vp = float2(f.d.viewport_size_pixels);
+    float2 p = floor(float2(f.t.pos.x * vp.x, (1.0 - f.t.pos.y) * vp.y));
+    if (p.y == f.s.origin.y && p.x >= f.s.origin.x && p.x < f.s.origin.x + float(f.s.width))
+        return f.t.backbuffer.Sample(f.t.pos - float2(0.0, 1.0 / vp.y));
+    return f.t.backbuffer.Sample(f.t.pos);
+}
+
+// convert premultiplied rgba back to straight rgba for kitty's pipeline_fragment_main
+public float4
+pv1_unpremul(float4 c) {
+    return c.a > 1e-6 ? float4(c.rgb / c.a, c.a) : float4(0.0);
+}
+
+// entry i of the module table: x0, x1, effect, state, since, params, slots, y0, y1, padL, padR, hover, press, clip_idx
 public Pv1Entry
 pv1_entry(Pv1Frame f, uint i) {
     uint base = (f.st.ok && f.st.pages > 0u) ? f.st.page_texels * 3u : 0u;
@@ -248,6 +299,7 @@ pv1_entry(Pv1Frame f, uint i) {
     Pv1Entry e;
     e.effect = data_byte(f.s, f.t, f.d, o + 4u);
     e.params = data_u16(f.s, f.t, f.d, o + 8u);
+    e.clip_idx = data_byte(f.s, f.t, f.d, o + 20u);
     e.c.px = float2(f.t.pos.x * vp.x - f.s.origin.x, (1.0 - f.t.pos.y) * vp.y);
     e.c.size = float2(float(f.s.width), vp.y);
     uint y0 = data_u16(f.s, f.t, f.d, o + 12u);
@@ -256,6 +308,10 @@ pv1_entry(Pv1Frame f, uint i) {
     e.c.rect = float4(float(data_u16(f.s, f.t, f.d, o)), float(y0), float(data_u16(f.s, f.t, f.d, o + 2u)), fy1);
     e.c.pad_px = float2(float(data_byte(f.s, f.t, f.d, o + 16u)), float(data_byte(f.s, f.t, f.d, o + 17u)));
     e.c.state = data_byte(f.s, f.t, f.d, o + 5u);
+    e.c.hover = float(data_byte(f.s, f.t, f.d, o + 18u)) / 255.0;
+    e.c.press = float(data_byte(f.s, f.t, f.d, o + 19u)) / 255.0;
+    e.c.clip = 1.0;
+    e.c.backdrop = float4(0.0);
     e.c.since = float(data_u16(f.s, f.t, f.d, o + 6u)) / 1000.0;
     float4 m = f.d.mouse_pos;
     e.c.mouse = float2(m.x * vp.x - f.s.origin.x, (1.0 - m.y) * vp.y);
@@ -268,6 +324,7 @@ pv1_entry(Pv1Frame f, uint i) {
     e.c.s = f.s;
     e.c.st = f.st;
     e.c.slots = data_u16(f.s, f.t, f.d, o + 10u);
+    e.c.bd_tex = 0u;
     return e;
 }
 

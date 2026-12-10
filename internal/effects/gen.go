@@ -34,6 +34,8 @@ func module(name string) string {
 
 const (
 	library    = "pawbar_v1.slang"
+	bgPass     = "pawbar_fx_bg.slang"
+	bgPostPass = "pawbar_fx_bg_post.slang"
 	dispatcher = "pawbar_fx.slang"
 	updater    = "pawbar_fx_update.slang"
 	paramsVar  = "pv1_params"
@@ -45,12 +47,13 @@ var (
 	stateRe  = regexp.MustCompile(`\bstruct\s+State\b`)
 	updateRe = regexp.MustCompile(`\bState\s+update\s*\(`)
 	pixelsRe = regexp.MustCompile(`\bfloat4\s+pixels\s*\(`)
+	maskRe   = regexp.MustCompile(`\bfloat\s+mask\s*\(`)
 )
 
 // shape is what an effect file defines besides draw: a State struct, an
-// update function for it, and a pixels function for per-pixel state
-func shape(src []byte) (state, update, pixels bool) {
-	return stateRe.Match(src), updateRe.Match(src), pixelsRe.Match(src)
+// update function for it, a pixels function for per-pixel state, and a mask fn
+func shape(src []byte) (state, update, pixels, hasMask bool) {
+	return stateRe.Match(src), updateRe.Match(src), pixelsRe.Match(src), maskRe.Match(src)
 }
 
 // imports every generated file starts with, effects may name them too
@@ -110,9 +113,10 @@ uniform KittyTextures pv1_t;
 uniform KittyCustomShaderData pv1_d;
 uniform %[1]s.Params %[2]s;
 `, m, paramsVar)
-	state, update, pixels := shape(e.Source)
+	state, update, pixels, hasMask := shape(e.Source)
 	call := fmt.Sprintf("%s.draw(float4(0.0), c, %s)", m, paramsVar)
 	pxCall := ""
+	maskCall := ""
 	if state {
 		fmt.Fprintf(&b, "uniform %s.State %s;\n", m, stateVar)
 		s := stateVar
@@ -123,16 +127,24 @@ uniform %[1]s.Params %[2]s;
 		if pixels {
 			pxCall = fmt.Sprintf(" + %s.pixels(float4(0.0), c, %s, %s)", m, paramsVar, stateVar)
 		}
-	} else if pixels {
-		pxCall = fmt.Sprintf(" + %s.pixels(float4(0.0), c, %s)", m, paramsVar)
+		if hasMask {
+			maskCall = fmt.Sprintf(" + float4(%s.mask(c, %s, %s))", m, paramsVar, stateVar)
+		}
+	} else {
+		if pixels {
+			pxCall = fmt.Sprintf(" + %s.pixels(float4(0.0), c, %s)", m, paramsVar)
+		}
+		if hasMask {
+			maskCall = fmt.Sprintf(" + float4(%s.mask(c, %s))", m, paramsVar)
+		}
 	}
 	fmt.Fprintf(&b, `
 [shader("fragment")]
 float4 %s(float4 pos: SV_Position) : SV_Target {
     Ctx c = pv1_stub(pv1_t, pv1_d);
-    return %s%s;
+    return %s%s%s;
 }
-`, checkEntry, call, pxCall)
+`, checkEntry, call, pxCall, maskCall)
 	return b.String()
 }
 
@@ -178,6 +190,9 @@ func moduleSource(e Effect, d Decl) string {
 	if len(d.State) == 0 {
 		if d.Pixels {
 			b.WriteString("\npublic float4\npawbar_pixels(float4 prev, Ctx c, uint off) {\n    return pv1_keep(pixels(prev, c, pawbar_params(c, off)));\n}\n")
+		}
+		if d.HasMask {
+			b.WriteString("\npublic float\npawbar_mask(Ctx c, uint off) {\n    return saturate(mask(c, pawbar_params(c, off)));\n}\n")
 		}
 		b.WriteString("\npublic float4\npawbar_draw(float4 color, Ctx c, uint off) {\n    return draw(color, c, pawbar_params(c, off));\n}\n}\n")
 		return b.String()
@@ -264,6 +279,9 @@ func moduleSource(e Effect, d Decl) string {
 	b.WriteString("    default:\n        return float4(0.0, 0.0, 0.0, 1.0);\n    }\n}\n")
 	if d.Pixels {
 		b.WriteString("\npublic float4\npawbar_pixels(float4 prev, Ctx c, uint off) {\n    return pv1_keep(pixels(prev, c, pawbar_params(c, off), pawbar_state(c, off)));\n}\n")
+	}
+	if d.HasMask {
+		b.WriteString("\npublic float\npawbar_mask(Ctx c, uint off) {\n    return saturate(mask(c, pawbar_params(c, off), pawbar_state(c, off)));\n}\n")
 	}
 	b.WriteString("\npublic float4\npawbar_draw(float4 color, Ctx c, uint off) {\n    return draw(color, c, pawbar_params(c, off), pawbar_state(c, off));\n}\n}\n")
 	return b.String()
@@ -355,42 +373,153 @@ float4 ` + checkEntry + `(float4 pos: SV_Position) : SV_Target {
 // linkSource is a pipeline of just this effect behind an entry point, for
 // linking at kitty's profile the way kitty does
 func linkSource(l loaded) string {
-	return dispatcherSource([]loaded{l}) + fmt.Sprintf(`
-uniform KittyTextures pv1_t;
-uniform KittyCustomShaderData pv1_d;
-
-[shader("fragment")]
-float4 %s(float4 pos: SV_Position) : SV_Target {
-    return fragment_main(float4(0.0), pv1_t, pv1_d);
-}
-`, checkEntry)
+	st := l.Decl.EffectiveStage()
+	return dispatcherSource([]loaded{l}, st == StageBg, st == StageBgPost) + entrySource
 }
 
-// dispatcherSource is the pipeline's one shader: for every entry in the
-// strip's module table it runs that entry's effect, in table order, on the
-// pixels in reach. ids are 1 based positions in effects.
-func dispatcherSource(effects []loaded) string {
+func linkBgSource(l loaded) string {
+	return bgSource([]loaded{l}) + entrySource
+}
+
+func linkBgPostSource(l loaded) string {
+	return bgPostSource([]loaded{l}) + entrySource
+}
+
+// bgSource runs all [Stage("bg")] effects into texture a, starting from the bar's
+// base background color * bg_alpha in premultiplied linear rgba.
+func bgSource(effects []loaded) string {
 	var b strings.Builder
-	mods := make([]string, len(effects))
-	for i, l := range effects {
-		mods[i] = module(l.Name)
+	var mods []string
+	for _, l := range effects {
+		if l.Decl.EffectiveStage() == StageBg {
+			mods = append(mods, module(l.Name))
+		}
 	}
 	header(&b, "", mods)
 	b.WriteString(`
 public float4
 fragment_main(float4 color, KittyTextures t, KittyCustomShaderData d) {
     Pv1Frame f = pv1_open(t, d);
-    if (!f.s.ok)
-        return color;
-    color = strip_hide(f.s, color, t, d);
+    if (!f.s.ok || !f.bg_active)
+        return float4(0.0);
+    float4 out_c = float4(d.background.rgb * f.bg_alpha, f.bg_alpha);
     for (uint i = 0u; i < f.count; i++) {
         Pv1Entry e = pv1_entry(f, i);
         switch (e.effect) {
 `)
 	for i, l := range effects {
-		fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0))\n                color = %s.pawbar_draw(color, e.c, e.params);\n            break;\n",
+		if l.Decl.EffectiveStage() != StageBg {
+			continue
+		}
+		fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0))\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            break;\n",
 			i+1, l.Decl.Margin, module(l.Name))
 	}
-	b.WriteString("        default:\n            break;\n        }\n    }\n    return color;\n}\n")
+	b.WriteString("        default:\n            break;\n        }\n    }\n    return pv1_unpremul(out_c);\n}\n")
+	return b.String()
+}
+
+// bgPostSource runs all [Stage("bg_post")] effects reading texture a and writing texture b.
+func bgPostSource(effects []loaded) string {
+	var b strings.Builder
+	var mods []string
+	for _, l := range effects {
+		if l.Decl.EffectiveStage() == StageBgPost {
+			mods = append(mods, module(l.Name))
+		}
+	}
+	header(&b, "", mods)
+	b.WriteString(`
+public float4
+fragment_main(float4 color, KittyTextures t, KittyCustomShaderData d) {
+    Pv1Frame f = pv1_open(t, d);
+    if (!f.s.ok || !f.bg_active)
+        return float4(0.0);
+    float4 out_c = t.a.Sample(t.pos);
+    for (uint i = 0u; i < f.count; i++) {
+        Pv1Entry e = pv1_entry(f, i);
+        e.c.bd_tex = 1u;
+        e.c.backdrop = out_c;
+        switch (e.effect) {
+`)
+	for i, l := range effects {
+		if l.Decl.EffectiveStage() != StageBgPost {
+			continue
+		}
+		fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0))\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            break;\n",
+			i+1, l.Decl.Margin, module(l.Name))
+	}
+	b.WriteString("        default:\n            break;\n        }\n    }\n    return pv1_unpremul(out_c);\n}\n")
+	return b.String()
+}
+
+// dispatcherSource is the final composite + fx + fg pass writing to screen.
+func dispatcherSource(effects []loaded, hasBg, hasBgPost bool) string {
+	var b strings.Builder
+	var mods []string
+	hasMask := false
+	maxFxMargin := 0
+	for _, l := range effects {
+		st := l.Decl.EffectiveStage()
+		if st == StageFx || st == StageFg || l.Decl.HasMask {
+			mods = append(mods, module(l.Name))
+		}
+		hasMask = hasMask || l.Decl.HasMask
+		if st == StageFx && l.Decl.Margin > maxFxMargin {
+			maxFxMargin = l.Decl.Margin
+		}
+	}
+	header(&b, "", mods)
+	if hasMask {
+		b.WriteString("\nfloat\npv1_eval_mask(Pv1Entry m) {\n    switch (m.effect) {\n")
+		for i, l := range effects {
+			if !l.Decl.HasMask {
+				continue
+			}
+			fmt.Fprintf(&b, "    case %du:\n        return pv1_inside(m, %d.0) ? %s.pawbar_mask(m.c, m.params) : 0.0;\n",
+				i+1, l.Decl.Margin, module(l.Name))
+		}
+		b.WriteString("    default:\n        return 1.0;\n    }\n}\n")
+	}
+	bdTex := 0
+	if hasBgPost {
+		bdTex = 2
+	} else if hasBg {
+		bdTex = 1
+	}
+	b.WriteString(`
+public float4
+fragment_main(float4 color, KittyTextures t, KittyCustomShaderData d) {
+    Pv1Frame f = pv1_open(t, d);
+    if (!f.s.ok)
+        return color;
+    float4 fg = pv1_fg_premul(f);
+    float4 bd = float4(0.0);
+    uint bd_tex = 0u;
+`)
+	switch bdTex {
+	case 2:
+		b.WriteString("    if (f.bg_active) {\n        bd = t.b.Sample(t.pos);\n        bd_tex = 2u;\n    }\n")
+	case 1:
+		b.WriteString("    if (f.bg_active) {\n        bd = t.a.Sample(t.pos);\n        bd_tex = 1u;\n    }\n")
+	}
+	b.WriteString("    float4 out_c = f.bg_active ? (fg + bd * (1.0 - fg.a)) : fg;\n")
+	b.WriteString(`    for (uint i = 0u; i < f.count; i++) {
+        Pv1Entry e = pv1_entry(f, i);
+        e.c.backdrop = bd;
+        e.c.bd_tex = bd_tex;
+`)
+	if hasMask {
+		fmt.Fprintf(&b, "        if (e.clip_idx != NO_CLIP && e.clip_idx < f.count && pv1_inside(e, %d.0))\n            e.c.clip = pv1_eval_mask(pv1_entry(f, e.clip_idx));\n", maxFxMargin)
+	}
+	b.WriteString("        switch (e.effect) {\n")
+	for i, l := range effects {
+		st := l.Decl.EffectiveStage()
+		if st != StageFx && st != StageFg {
+			continue
+		}
+		fmt.Fprintf(&b, "        case %du:\n            if (pv1_inside(e, %d.0))\n                out_c = %s.pawbar_draw(out_c, e.c, e.params);\n            break;\n",
+			i+1, l.Decl.Margin, module(l.Name))
+	}
+	b.WriteString("        default:\n            break;\n        }\n    }\n    return pv1_unpremul(out_c);\n}\n")
 	return b.String()
 }

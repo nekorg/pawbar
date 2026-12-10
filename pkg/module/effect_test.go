@@ -16,7 +16,7 @@ import (
 	"go.rockorager.dev/vaxis"
 )
 
-const testManifest = `{"version": 3, "left_out": ["broken"], "effects": [
+const testManifest = `{"version": 4, "left_out": ["broken"], "effects": [
 	{"name": "pulse", "decl": {"params": [{"name": "speed", "kind": "float", "n": 1, "offset": 0},
 		{"name": "tint", "kind": "float", "n": 3, "color": "#ffffff", "offset": 4}]}},
 	{"name": "flash", "decl": {"trigger": 300, "params": [{"name": "data", "kind": "bulk", "n": 1, "max": 2, "offset": 0}]}},
