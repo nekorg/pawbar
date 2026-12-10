@@ -9,6 +9,7 @@ package module
 import (
 	"fmt"
 	"image"
+	"strings"
 
 	"go.rockorager.dev/vaxis"
 )
@@ -26,12 +27,16 @@ type Segment struct {
 	Effects []Applied
 	// HoverGlow overrides the bar's hover glow on this segment, nil for default
 	HoverGlow *EffectSpec
+	// PadLeftPx, PadRightPx are pixel padding edges on this segment (logical px)
+	PadLeftPx  int
+	PadRightPx int
 }
 
 // Equal reports whether two segments would draw identically. The runtime
 // uses it to skip re-publishing unchanged output.
 func (s Segment) Equal(o Segment) bool {
 	if s.Style != o.Style || s.Region != o.Region || s.Shape != o.Shape ||
+		s.PadLeftPx != o.PadLeftPx || s.PadRightPx != o.PadRightPx ||
 		!sameEffects(s.Effects, o.Effects) || !sameEffectSpec(s.HoverGlow, o.HoverGlow) {
 		return false
 	}
@@ -107,6 +112,7 @@ func (s Segment) Str() string {
 type Resolved struct {
 	Style        vaxis.Style
 	Shape        vaxis.MouseShape
+	Padding      Padding
 	Formatter    Formatter
 	ApplyEffects func([]Applied) []Applied
 	Glow         *EffectSpec
@@ -188,6 +194,7 @@ func (w *Writer) Text(data P, opts ...SegOpt) {
 				segs = append(segs, seg)
 			}
 		}
+		segs = w.padSegments(segs, o, r)
 		levels = append(levels, segs)
 	}
 	w.ops = append(w.ops, op{levels: levels})
@@ -196,7 +203,10 @@ func (w *Writer) Text(data P, opts ...SegOpt) {
 // Raw emits literal text as one rigid segment, still styled by the cascade.
 func (w *Writer) Raw(s string, opts ...SegOpt) {
 	o := applyOpts(opts)
-	w.emit(s, 0, o, w.resolve(o.states))
+	r := w.resolve(o.states)
+	if seg, ok := w.segment(s, 0, o, r); ok {
+		w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r)}})
+	}
 }
 
 // Icon emits an image segment: the runtime draws img as a Kitty graphic
@@ -219,14 +229,37 @@ func (w *Writer) Icon(img image.Image, key string, cells int, opts ...SegOpt) {
 	if r.ApplyEffects != nil {
 		fx = r.ApplyEffects(fx)
 	}
-	w.fixed(Segment{
+	seg := Segment{
 		Style:     r.Style,
 		Region:    o.region,
 		Shape:     shape,
 		Content:   Image{Img: img, Key: key, Cells: cells},
 		Effects:   fx,
 		HoverGlow: r.Glow,
-	})
+	}
+	w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r)}})
+}
+
+func (w *Writer) padSegments(segs []Segment, o segOpts, r Resolved) []Segment {
+	if len(segs) == 0 || r.Padding.IsZero() {
+		return segs
+	}
+	pad := r.Padding
+	if pad.Left.Value > 0 {
+		if pad.Left.Px {
+			segs[0].PadLeftPx += pad.Left.Value
+		} else if pseg, ok := w.segment(strings.Repeat(" ", pad.Left.Value), 0, o, r); ok {
+			segs = append([]Segment{pseg}, segs...)
+		}
+	}
+	if pad.Right.Value > 0 {
+		if pad.Right.Px {
+			segs[len(segs)-1].PadRightPx += pad.Right.Value
+		} else if pseg, ok := w.segment(strings.Repeat(" ", pad.Right.Value), 0, o, r); ok {
+			segs = append(segs, pseg)
+		}
+	}
+	return segs
 }
 
 // Levels returns the module's output at each detail level, widest first.

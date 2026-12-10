@@ -194,10 +194,10 @@ func normalizeData(m map[string]any) {
 }
 
 // returns a factory suitable for core.Engine.SetModuleFactory.
-// spacer modules keep their real implementation so gap suppression still matches production.
+// spacer and sessioncontrols keep their real implementation (no external services).
 func ModuleFactory(f *Fixture) func(*config.Instance) module.Module {
 	return func(inst *config.Instance) module.Module {
-		if inst.Def.Spacer {
+		if inst.Def.Spacer || inst.Name == "sessioncontrols" {
 			return inst.Def.New()
 		}
 		mf, ok := f.Modules[inst.Name]

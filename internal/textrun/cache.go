@@ -89,9 +89,14 @@ func (r *Run) Ellipsis(cells int, fg color.NRGBA) (*image.NRGBA, string) {
 
 func (r *Run) image(lo, hi, cells int, dropStart, dropEnd bool, fg color.NRGBA) (*image.NRGBA, string) {
 	s := r.s
+	ox := r.originX
+	if dropStart || (lo == 0 && hi == 0 && dropEnd) {
+		ox = 0
+	}
 	key := r.text + "\x00" + strconv.Itoa(lo) + ":" + strconv.Itoa(hi) +
 		":" + strconv.Itoa(cells) + ":" + boolKey(dropStart) + boolKey(dropEnd) +
-		":" + strconv.Itoa(int(r.aspect.Weight)) + ":" + strconv.Itoa(int(r.aspect.Style))
+		":" + strconv.Itoa(int(r.aspect.Weight)) + ":" + strconv.Itoa(int(r.aspect.Style)) +
+		":" + strconv.Itoa(ox)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -106,7 +111,7 @@ func (r *Run) image(lo, hi, cells int, dropStart, dropEnd bool, fg color.NRGBA) 
 			text += s.ellipse
 		}
 		c = &cached{
-			mask: s.mask(s.shapeLine([]rune(text), r.fams, r.aspect), cells),
+			mask: s.mask(s.shapeLine([]rune(text), r.fams, r.aspect), cells, ox),
 			imgs: map[color.NRGBA]*image.NRGBA{},
 		}
 		sweep(s.images, cacheCap, func(v *cached) *bool { return &v.used })
@@ -133,6 +138,12 @@ func (r *Run) fit(cells int, dropStart, dropEnd bool) (int, int) {
 	}
 
 	budget := fixed.I(cells * r.s.cellW)
+	if !dropStart && r.originX > 0 {
+		budget -= fixed.I(r.originX)
+	}
+	if !dropEnd && r.padR > 0 {
+		budget -= fixed.I(r.padR)
+	}
 	if dropStart {
 		budget -= r.ellipse
 	}

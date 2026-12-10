@@ -7,8 +7,11 @@
 package menus
 
 import (
+	"os"
+
 	"github.com/codelif/outputs"
 	"github.com/nekorg/katnip"
+	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/monitor"
 )
 
@@ -122,6 +125,9 @@ func panelConfig(mon outputs.Monitor) katnip.Config {
 		// instead of inheriting it.
 		cfg.Env = monitor.WithOutput(nil, mon.Name)
 	}
+	if dir := os.Getenv(effects.Env); dir != "" {
+		cfg.Env = append(cfg.Env, effects.Env+"="+dir)
+	}
 	return cfg
 }
 
@@ -148,9 +154,13 @@ func spawnHostPanel(mon outputs.Monitor) (*katnip.Panel, error) {
 // process rather than the window. It does not need to: a spare is parked past
 // its output's right edge, which is where the hidden ones map themselves
 // anyway.
-func Spawner(host *katnip.Host) func(outputs.Monitor) (*katnip.Panel, error) {
+func Spawner(host *katnip.Host, extraEnv ...string) func(outputs.Monitor) (*katnip.Panel, error) {
 	return func(mon outputs.Monitor) (*katnip.Panel, error) {
-		kn := host.NewPanel(hostInstance, panelConfig(mon))
+		cfg := panelConfig(mon)
+		if len(extraEnv) > 0 {
+			cfg.Env = append(cfg.Env, extraEnv...)
+		}
+		kn := host.NewPanel(hostInstance, cfg)
 		if err := kn.Start(); err != nil {
 			return nil, err
 		}

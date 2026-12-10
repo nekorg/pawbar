@@ -30,8 +30,13 @@ type Anchor struct {
 const panelPad = 6
 
 var metrics struct {
-	mu         sync.Mutex
-	ppcX, ppcY float64
+	mu                       sync.Mutex
+	ppcX, ppcY               float64
+	edge                     string
+	marginTop, marginBottom  int
+	marginLeft, marginRight  int
+	thicknessPx              int
+	barXPixel, barYPixel     int
 }
 
 // SetCellMetrics records the bar's physical pixels-per-cell, taken from
@@ -44,7 +49,32 @@ func SetCellMetrics(cols, rows, xPixel, yPixel int) {
 	metrics.mu.Lock()
 	metrics.ppcX = float64(xPixel) / float64(cols)
 	metrics.ppcY = float64(yPixel) / float64(rows)
+	metrics.barXPixel = xPixel
+	metrics.barYPixel = yPixel
 	metrics.mu.Unlock()
+}
+
+// SetBarGeometry records the bar's layer-shell edge, outer margins, and logical
+// pixel thickness (0 when cell-sized) so popup menus anchor flush against the bar.
+func SetBarGeometry(edge string, marginTop, marginBottom, marginLeft, marginRight, thicknessPx int) {
+	metrics.mu.Lock()
+	metrics.edge = edge
+	metrics.marginTop = marginTop
+	metrics.marginBottom = marginBottom
+	metrics.marginLeft = marginLeft
+	metrics.marginRight = marginRight
+	metrics.thicknessPx = thicknessPx
+	metrics.mu.Unlock()
+}
+
+func barGeom() (edge string, mT, mB, mL, mR, thickPx, bx, by int) {
+	metrics.mu.Lock()
+	defer metrics.mu.Unlock()
+	edge = metrics.edge
+	if edge == "" {
+		edge = "top"
+	}
+	return edge, metrics.marginTop, metrics.marginBottom, metrics.marginLeft, metrics.marginRight, metrics.thicknessPx, metrics.barXPixel, metrics.barYPixel
 }
 
 // cellMetrics returns physical pixels per cell, falling back to an
@@ -81,11 +111,49 @@ func clampRoot(at Anchor, wCells, hCells int) (int, int, wire.Geometry) {
 	f := scale.Factor()
 	x, y := scale.Logical(at.XPixel, at.YPixel)
 	ppcX, ppcY := cellMetrics()
+	edge, mT, mB, mL, mR, thickPx, bx, by := barGeom()
 
 	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad}
-	geo.AnchorX, geo.AnchorY = x, y
-	if mon, ok := output(); ok {
+	mon, hasMon := output()
+	if hasMon {
 		geo.MonW, geo.MonH = mon.ScaledWidth, mon.ScaledHeight
+	}
+	barWLog := int(math.Ceil(float64(bx) / f))
+	barHLog := int(math.Ceil(float64(by) / f))
+	switch edge {
+	case "bottom":
+		if thickPx > barHLog {
+			barHLog = thickPx
+		}
+		x += mL
+		geo.OpenUp = true
+		if hasMon {
+			y = mon.ScaledHeight - barHLog - mB
+		}
+	case "left":
+		if thickPx > barWLog {
+			barWLog = thickPx
+		}
+		x = mL + barWLog
+		y += mT
+	case "right":
+		if thickPx > barWLog {
+			barWLog = thickPx
+		}
+		geo.OpenLeft = true
+		if hasMon {
+			x = mon.ScaledWidth - barWLog - mR
+		}
+		y += mT
+	default:
+		if thickPx > barHLog {
+			barHLog = thickPx
+		}
+		x += mL
+		y = mT + barHLog
+	}
+	geo.AnchorX, geo.AnchorY = x, y
+	if hasMon {
 		x, y = clampAt(x, y, wCells, hCells, geo)
 	}
 	geo.PanelX, geo.PanelY = x, y
@@ -101,6 +169,12 @@ func clampAt(x, y, wCells, hCells int, geo wire.Geometry) (int, int) {
 	}
 	w := cellsToLogical(wCells, geo.PPCX, geo.Scale) + 2*geo.Pad
 	h := cellsToLogical(hCells, geo.PPCY, geo.Scale) + 2*geo.Pad
+	if geo.OpenUp {
+		y -= cellsToLogical(hCells, geo.PPCY, geo.Scale)
+	}
+	if geo.OpenLeft {
+		x -= cellsToLogical(wCells, geo.PPCX, geo.Scale)
+	}
 	return clamp(x, 0, geo.MonW-w), clamp(y, 0, geo.MonH-h)
 }
 

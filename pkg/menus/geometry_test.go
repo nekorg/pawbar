@@ -269,3 +269,31 @@ func TestPlaceStillUsesOwnMetricsForARoot(t *testing.T) {
 		t.Errorf("x = %d, want %d (clamped with the panel's own metrics)", x, want)
 	}
 }
+
+func TestClampAtOpenUpAndOpenLeft(t *testing.T) {
+	// bottom bar anchor at y=460; 5-row menu is 50 logical tall -> top at 410
+	geo := testGeo(0, 0)
+	geo.AnchorX, geo.AnchorY = 200, 460
+	geo.OpenUp = true
+	x, y := clampAt(geo.AnchorX, geo.AnchorY, 20, 5, geo)
+	if x != 200 || y != 410 {
+		t.Fatalf("OpenUp clampAt = (%d,%d), want (200,410)", x, y)
+	}
+
+	// resizing taller keeps bottom edge anchored at 460
+	geo.PanelX, geo.PanelY = x, y
+	s := placedSession(geo)
+	_, y2, _, moved := s.place(20, 10)
+	if !moved || y2 != 360 {
+		t.Fatalf("OpenUp resize = y:%d moved:%v, want y:360 true", y2, moved)
+	}
+
+	// right bar anchor at x=960; 20-cell menu is 100 logical wide -> left at 860
+	geoR := testGeo(0, 0)
+	geoR.AnchorX, geoR.AnchorY = 960, 100
+	geoR.OpenLeft = true
+	rx, ry := clampAt(geoR.AnchorX, geoR.AnchorY, 20, 5, geoR)
+	if rx != 860 || ry != 100 {
+		t.Fatalf("OpenLeft clampAt = (%d,%d), want (860,100)", rx, ry)
+	}
+}

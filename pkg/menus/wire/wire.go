@@ -83,6 +83,49 @@ type Geometry struct {
 	ParentX, ParentY int // submenu: where its parent panel sits
 	ParentW          int // submenu: parent width in cells; 0 means this is a root
 	Row              int // submenu: the parent row it hangs from
+
+	// bar anchor direction for root re-clamping on resize
+	OpenUp   bool `cbor:",omitempty"`
+	OpenLeft bool `cbor:",omitempty"`
+}
+
+// MenuEffectVal is one serialized shader parameter value sent to a menu host.
+type MenuEffectVal struct {
+	Nums  []float64 `cbor:",omitempty"`
+	Color string    `cbor:",omitempty"`
+	Theme string    `cbor:",omitempty"`
+}
+
+// MenuEffect is one shader effect enabled on popup menus.
+type MenuEffect struct {
+	Name   string                   `cbor:",omitempty"`
+	Off    bool                     `cbor:",omitempty"`
+	Params map[string]MenuEffectVal `cbor:",omitempty"`
+}
+
+// MenuTheme carries menu colors, opacity, cell padding, and shaders from bar.menus.
+type MenuTheme struct {
+	HasOpacity  bool         `cbor:",omitempty"`
+	Opacity     float64      `cbor:",omitempty"`
+	HasBg       bool         `cbor:",omitempty"`
+	Bg          uint32       `cbor:",omitempty"`
+	HasFg       bool         `cbor:",omitempty"`
+	Fg          uint32       `cbor:",omitempty"`
+	HasHoverBg  bool         `cbor:",omitempty"`
+	HoverBg     uint32       `cbor:",omitempty"`
+	HasHoverFg  bool         `cbor:",omitempty"`
+	HoverFg     uint32       `cbor:",omitempty"`
+	HasPressBg  bool         `cbor:",omitempty"`
+	PressBg     uint32       `cbor:",omitempty"`
+	HasPressFg  bool         `cbor:",omitempty"`
+	PressFg     uint32       `cbor:",omitempty"`
+	HasDisabled bool         `cbor:",omitempty"`
+	DisabledFg  uint32       `cbor:",omitempty"`
+	HasSep      bool         `cbor:",omitempty"`
+	SeparatorFg uint32       `cbor:",omitempty"`
+	PadX        int          `cbor:",omitempty"`
+	PadY        int          `cbor:",omitempty"`
+	Effects     []MenuEffect `cbor:",omitempty"`
 }
 
 // IsSub reports whether g places a submenu against a parent panel rather
@@ -96,6 +139,8 @@ type Msg struct {
 	ItemID     int32     `cbor:",omitempty"`
 	Row        int       `cbor:",omitempty"`
 	Cols, Rows int       `cbor:",omitempty"` // panel size in cells (MsgOpen, MsgResized)
-	Geo        *Geometry `cbor:",omitempty"`
-	Origin     float64   `cbor:",omitempty"` // normalized 0..1 x along top strip (MsgStripHover)
+	Geo        *Geometry  `cbor:",omitempty"`
+	Theme      *MenuTheme `cbor:",omitempty"`
+	Edge       string     `cbor:",omitempty"` // bar edge for MsgStrip ("top" or "bottom")
+	Origin     float64    `cbor:",omitempty"` // normalized 0..1 x along top strip (MsgStripHover)
 }

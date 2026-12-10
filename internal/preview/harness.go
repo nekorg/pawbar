@@ -37,6 +37,7 @@ type ShotSpec struct {
 	Wallpaper  string  `yaml:"wallpaper"`
 	Hover      string  `yaml:"hover"` // module or module:region
 	Press      string  `yaml:"press"` // module or module:region
+	Click      string  `yaml:"click"` // module or module:region (press + release, e.g. opens menu)
 	WaitMs     int     `yaml:"wait_ms"`
 	CropHeight int     `yaml:"crop_height"`
 	Full       bool    `yaml:"full"`
@@ -332,8 +333,16 @@ func (s *Session) Capture(spec ShotSpec) (image.Image, error) {
 			return nil, err
 		}
 	}
+	if spec.Click != "" {
+		mod, reg := splitTarget(spec.Click)
+		if _, err := cli.Do(ControlReq{Op: "click", Module: mod, Region: reg}); err != nil {
+			return nil, err
+		}
+	}
 	waitMs := spec.WaitMs
-	if waitMs == 0 && (spec.Hover != "" || spec.Press != "") {
+	if waitMs == 0 && spec.Click != "" {
+		waitMs = 600
+	} else if waitMs == 0 && (spec.Hover != "" || spec.Press != "") {
 		waitMs = 150
 	}
 	if waitMs > 0 {
@@ -358,14 +367,22 @@ func (s *Session) Capture(spec ShotSpec) (image.Image, error) {
 			if barLogH < 20 {
 				barLogH = 36
 			}
-			// small strip of wallpaper underneath so bar edge & transparency show
-			cropH = barLogH + 16
+			margin := info.MarginTop
+			if info.Edge == "bottom" {
+				margin = info.MarginBottom
+			}
+			// small strip of wallpaper alongside bar so edges & transparency show
+			cropH = barLogH + margin + 16
 		}
 		maxLogH := int(float64(s.curH)/s.curScale + 0.5)
 		if cropH > maxLogH {
 			cropH = maxLogH
 		}
-		grimArgs = append(grimArgs, "-g", fmt.Sprintf("0,0 %dx%d", logW, cropH))
+		cropY := 0
+		if info.Edge == "bottom" {
+			cropY = max(maxLogH-cropH, 0)
+		}
+		grimArgs = append(grimArgs, "-g", fmt.Sprintf("0,%d %dx%d", cropY, logW, cropH))
 	}
 	grimArgs = append(grimArgs, shotPath)
 

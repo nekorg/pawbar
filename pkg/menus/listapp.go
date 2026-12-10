@@ -9,6 +9,7 @@ package menus
 import (
 	"time"
 
+	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 	"go.rockorager.dev/vaxis"
 )
@@ -242,11 +243,15 @@ func (st *listState) rebind() {
 // submenu) runs it, fed items over the wire.
 func listApp(s *Session) int {
 	st := newListState()
+	theme := s.Theme()
+	padX := max(theme.PadX, 0)
+	padY := max(theme.PadY, 0)
+
 	st.send = func(m wire.Msg) { s.Send(m) }
 	// The submenu request carries this panel's measured cell metrics so the
 	// bar places the submenu against real row positions, not estimates.
 	st.req = func(id int32, row int) wire.Msg {
-		m := wire.Msg{Type: wire.MsgSubmenuReq, ItemID: id, Row: row}
+		m := wire.Msg{Type: wire.MsgSubmenuReq, ItemID: id, Row: row + padY}
 		if px, py := s.MeasuredPPC(); px > 0 && py > 0 {
 			m.Geo = &wire.Geometry{PPCX: px, PPCY: py}
 		}
@@ -254,7 +259,21 @@ func listApp(s *Session) int {
 	}
 
 	fg := s.Foreground()
-	r := newListRenderer(s.Window(), fg)
+	r := newListRenderer(s.Window(), fg, theme)
+
+	var (
+		frameTicker *time.Ticker
+		frameTick   <-chan time.Time
+		hoverSince  time.Time
+		lastHover   = -1
+	)
+	stopTicker := func() {
+		if frameTicker != nil {
+			frameTicker.Stop()
+			frameTicker, frameTick = nil, nil
+		}
+	}
+	defer stopTicker()
 
 	click := func() {
 		if it := st.current(); it != nil && st.selectable(st.row) {
@@ -269,11 +288,21 @@ func listApp(s *Session) int {
 
 	draw := func() {
 		r.draw(st)
+		moving := drawMenuEffects(s, theme, st, padY, &lastHover, &hoverSince)
+		if moving && frameTicker == nil {
+			frameTicker = time.NewTicker(16 * time.Millisecond)
+			frameTick = frameTicker.C
+		} else if !moving && frameTicker != nil {
+			stopTicker()
+		}
 		s.Render()
 	}
 
 	for {
 		select {
+		case <-frameTick:
+			draw()
+
 		case ev, ok := <-s.Events():
 			if !ok {
 				return 0
@@ -285,11 +314,12 @@ func listApp(s *Session) int {
 				draw()
 
 			case vaxis.Resize:
-				r = newListRenderer(s.Window(), fg)
+				r = newListRenderer(s.Window(), fg, theme)
 				r.win.Clear()
 				draw()
 
 			case vaxis.Mouse:
+				itemRow := ev.Row - padY
 				switch ev.EventType {
 				case vaxis.EventLeave:
 					st.pointerLeft()
@@ -299,8 +329,8 @@ func listApp(s *Session) int {
 						if st.mouseOnSurface {
 							st.pointerLeft()
 						}
-					} else if st.row != ev.Row || !st.mouseOnSurface {
-						st.pointerTo(ev.Row)
+					} else if st.row != itemRow || !st.mouseOnSurface {
+						st.pointerTo(itemRow)
 					}
 				case vaxis.EventPress:
 					if ev.Button == vaxis.MouseLeftButton {
@@ -364,10 +394,10 @@ func listApp(s *Session) int {
 			st.items = m.Items
 			st.rebind()
 			// New items mean new wire IDs; drop the stale icon cache.
-			r = newListRenderer(s.Window(), fg)
+			r = newListRenderer(s.Window(), fg, theme)
 			r.win.Clear()
 			draw()
-			w, h := listDims(st.items)
+			w, h := listDimsPadded(st.items, padX, padY)
 			cols, rows := r.win.Size()
 			switch {
 			case cols != w || rows != h:
@@ -384,6 +414,91 @@ func listApp(s *Session) int {
 			// its applet rebuild, which would put it back over the submenu
 			// that just opened in front of it.
 			st.placed = true
+		}
+	}
+}
+
+func drawMenuEffects(s *Session, theme wire.MenuTheme, st *listState, padY int, lastHover *int, hoverSince *time.Time) bool {
+	fx := s.Effects()
+	if fx == nil || len(theme.Effects) == 0 {
+		return s.DrawEffects(nil)
+	}
+	sz := s.Vx().Size()
+	if sz.XPixel <= 0 || sz.YPixel <= 0 || sz.Rows <= 0 {
+		return false
+	}
+
+	var entries []effects.Entry
+	moving := false
+	glowOff := false
+	var glowSpec *wire.MenuEffect
+
+	for i := range theme.Effects {
+		me := &theme.Effects[i]
+		if me.Name == "glow" {
+			glowSpec = me
+			if me.Off {
+				glowOff = true
+			}
+			continue
+		}
+		if me.Off {
+			continue
+		}
+		p, ok := fx.New(me.Name)
+		if !ok {
+			continue
+		}
+		applyMenuEffectParams(p, me.Params)
+		moving = moving || p.Decl().Animated
+		entries = append(entries, effects.Entry{
+			X0: 0, X1: sz.XPixel,
+			Y0: 0, Y1: sz.YPixel,
+			Params: p,
+		})
+	}
+
+	if st.row != *lastHover {
+		*lastHover = st.row
+		*hoverSince = time.Now()
+	}
+	if !glowOff && glowSpec != nil && st.selectable(st.row) {
+		if p, ok := fx.New("glow"); ok {
+			applyMenuEffectParams(p, glowSpec.Params)
+			rowH := sz.YPixel / sz.Rows
+			y0 := (st.row + padY) * rowH
+			y1 := y0 + rowH
+			state := effects.Hover
+			if st.mousePressed {
+				state |= effects.Press
+			}
+			since := time.Duration(0)
+			if !hoverSince.IsZero() {
+				since = time.Since(*hoverSince)
+			}
+			entries = append(entries, effects.Entry{
+				X0: 0, X1: sz.XPixel,
+				Y0: y0, Y1: y1,
+				State: state, Since: since,
+				Params: p, Pointer: true,
+			})
+		}
+	}
+	if s.DrawEffects(entries) {
+		moving = true
+	}
+	return moving
+}
+
+func applyMenuEffectParams(p effects.Params, params map[string]wire.MenuEffectVal) {
+	for k, v := range params {
+		switch {
+		case v.Theme != "":
+			_ = p.SetTheme(k, v.Theme)
+		case v.Color != "":
+			_ = p.SetColorHex(k, v.Color)
+		case len(v.Nums) > 0:
+			_ = p.Set(k, v.Nums...)
 		}
 	}
 }

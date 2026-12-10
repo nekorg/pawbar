@@ -74,8 +74,20 @@ type BarSettings struct {
 	// Text tunes how text that a cell grid cannot hold is drawn.
 	Text TextSettings `yaml:"text"`
 	// FullscreenReveal promotes the bar over fullscreen windows when the
-	// pointer dwells on the top edge. Off by default.
+	// pointer dwells on the bar edge. Off by default.
 	FullscreenReveal FullscreenRevealSettings `yaml:"fullscreen_reveal"`
+	// Edge anchors the bar to a monitor edge: top (default), bottom, left, right.
+	Edge string `yaml:"edge"`
+	// Margin offsets the bar from monitor edges in logical pixels.
+	Margin MarginSettings `yaml:"margin"`
+	// Height is the bar thickness in cells or logical pixels ("36px").
+	Height SizeSpec `yaml:"height"`
+	// ExclusiveZone controls Wayland layer-shell space reservation (auto, none, or int).
+	ExclusiveZone ExclusiveZoneSpec `yaml:"exclusive_zone"`
+	// Opacity scales the bar OS window background opacity (0.0 to 1.0).
+	Opacity *float64 `yaml:"opacity"`
+	// Bg sets the bar window background color, "#rrggbb[aa]", "@var", or "transparent".
+	Bg string `yaml:"bg"`
 }
 
 const (
@@ -317,6 +329,18 @@ type MenuSettings struct {
 	// monitor the pointer is on and one spare on each of the others; 0
 	// turns pooling off and every menu cold starts.
 	Max *int `yaml:"max"`
+
+	Opacity     *float64        `yaml:"opacity"`
+	Bg          string          `yaml:"bg"`
+	Fg          string          `yaml:"fg"`
+	HoverBg     string          `yaml:"hover_bg"`
+	HoverFg     string          `yaml:"hover_fg"`
+	PressBg     string          `yaml:"press_bg"`
+	PressFg     string          `yaml:"press_fg"`
+	DisabledFg  string          `yaml:"disabled_fg"`
+	SeparatorFg string          `yaml:"separator_fg"`
+	Padding     MenuPadding     `yaml:"padding"`
+	Effects     *module.Effects `yaml:"effects"`
 }
 
 func (m *MenuSettings) fillDefaults() {
@@ -326,11 +350,42 @@ func (m *MenuSettings) fillDefaults() {
 }
 
 func (m *MenuSettings) validate(n *yaml.Node, issues *Issues) {
+	if n != nil && n.Kind == yaml.MappingNode {
+		checkKeys(n, "bar.menus", tagsOf(MenuSettings{}), issues)
+	}
 	if m.Target < 0 {
 		issues.add("bar.menus.target", n, "cannot be negative, got %d", m.Target)
 	}
 	if m.Max != nil && *m.Max < 0 {
 		issues.add("bar.menus.max", n, "cannot be negative, got %d", *m.Max)
+	}
+	if m.Opacity != nil && (*m.Opacity < 0 || *m.Opacity > 1) {
+		issues.add("bar.menus.opacity", subNodeOr(n, "opacity", n), "must be between 0 and 1, got %v", *m.Opacity)
+	}
+	if m.Padding.X < 0 {
+		issues.add("bar.menus.padding", subNodeOr(n, "padding", n), "x padding cannot be negative, got %d", m.Padding.X)
+	}
+	if m.Padding.Y < 0 {
+		issues.add("bar.menus.padding", subNodeOr(n, "padding", n), "y padding cannot be negative, got %d", m.Padding.Y)
+	}
+	for _, cf := range []struct {
+		key, val string
+	}{
+		{"bg", m.Bg},
+		{"fg", m.Fg},
+		{"hover_bg", m.HoverBg},
+		{"hover_fg", m.HoverFg},
+		{"press_bg", m.PressBg},
+		{"press_fg", m.PressFg},
+		{"disabled_fg", m.DisabledFg},
+		{"separator_fg", m.SeparatorFg},
+	} {
+		if cf.val == "" {
+			continue
+		}
+		if _, err := ParseSurfaceColor(cf.val); err != nil {
+			issues.add("bar.menus."+cf.key, subNodeOr(n, cf.key, n), "%v", err)
+		}
 	}
 }
 
@@ -419,6 +474,11 @@ func (b *BarSettings) fillDefaults() {
 	if b.ShrinkMin == 0 {
 		b.ShrinkMin = 3
 	}
+	if b.Edge == "" {
+		b.Edge = "top"
+	}
+	b.Height.fillDefaults()
+	b.ExclusiveZone.fillDefaults()
 	b.Outputs.fillDefaults()
 	b.Kitty.fillDefaults()
 	b.Menus.fillDefaults()
@@ -426,12 +486,29 @@ func (b *BarSettings) fillDefaults() {
 }
 
 func (b *BarSettings) validate(n *yaml.Node, issues *Issues) {
+	switch b.Edge {
+	case "top", "bottom", "left", "right":
+	default:
+		issues.add("bar.edge", subNodeOr(n, "edge", n),
+			`invalid edge %q, valid options are: ["top", "bottom", "left", "right"]`, b.Edge)
+	}
+	b.Margin.validate(subNodeOr(n, "margin", n), issues)
+	b.Height.validate(subNodeOr(n, "height", n), issues)
+	if b.Opacity != nil && (*b.Opacity < 0 || *b.Opacity > 1) {
+		issues.add("bar.opacity", subNodeOr(n, "opacity", n),
+			"must be between 0 and 1, got %v", *b.Opacity)
+	}
+	if b.Bg != "" {
+		if _, err := ParseSurfaceColor(b.Bg); err != nil {
+			issues.add("bar.bg", subNodeOr(n, "bg", n), "%v", err)
+		}
+	}
 	if b.Text.BaselineNudge < -64 || b.Text.BaselineNudge > 64 {
 		issues.add("bar.text.baseline_nudge", n,
 			"must be within a cell, got %d pixels", b.Text.BaselineNudge)
 	}
 	b.Kitty.validate(subNodeOr(n, "kitty", n), issues)
-	b.Menus.validate(subNodeOr(n, "menus", n), issues)
+	b.Menus.validate(subNodeOr(n, "menus", nil), issues)
 	b.Outputs.validate(subNodeOr(n, "outputs", n), issues)
 	b.FullscreenReveal.validate(subNodeOr(n, "fullscreen_reveal", nil), issues)
 	if b.ShrinkMin < 1 {
@@ -500,6 +577,13 @@ func Load(data []byte, path string) (*File, Issues) {
 		return f, issues
 	}
 
+	// parse theme first so @vars expand in bar and outputs before decoding
+	for k, v := range mappingPairs(root) {
+		if k.Value == "theme" && !isNull(v) {
+			parseTheme(v, &f.Theme, &issues)
+		}
+	}
+
 	var barNode *yaml.Node
 	for k, v := range mappingPairs(root) {
 		if isNull(v) { // `left:` with nothing under it is an empty section
@@ -508,12 +592,13 @@ func Load(data []byte, path string) (*File, Issues) {
 		switch k.Value {
 		case "bar":
 			barNode = v
+			expandVars(barNode, f.Theme.Vars)
 			if err := v.Decode(&f.Bar); err != nil {
 				issues.add("bar", v, "%s", yamlErr(err))
 			}
 			checkKeys(v, "bar", tagsOf(BarSettings{}), &issues)
 		case "theme":
-			parseTheme(v, &f.Theme, &issues)
+			// already parsed above
 		case "left":
 			f.Left = parseEntries(v, "left", &issues)
 		case "middle":
@@ -521,7 +606,7 @@ func Load(data []byte, path string) (*File, Issues) {
 		case "right":
 			f.Right = parseEntries(v, "right", &issues)
 		case "outputs":
-			f.Outputs = parseOutputs(v, &issues)
+			f.Outputs = parseOutputs(v, f.Theme.Vars, &issues)
 		default:
 			issues.addHint("", k, didYouMean(k.Value, topLevelKeys),
 				"unknown key %q", k.Value)

@@ -240,10 +240,10 @@ func TestEncodeState(t *testing.T) {
 	enc, _ := shader.NewEncoder(make([]byte, 400*3), fieldBytes)
 	encode(enc, []Entry{{X1: 10, Params: p, state: st, slots: 7}, {X1: 10, Params: p, state: st, slots: -1}})
 	d := enc.Data()
-	if binary.BigEndian.Uint16(d[10:]) != 7 || binary.BigEndian.Uint16(d[22:]) != noSlots {
-		t.Fatalf("slot fields % x", d[:24])
+	if binary.BigEndian.Uint16(d[10:]) != 7 || binary.BigEndian.Uint16(d[entryBytes+10:]) != noSlots {
+		t.Fatalf("slot fields % x", d[:2*entryBytes])
 	}
-	if o0, o1 := binary.BigEndian.Uint16(d[8:]), binary.BigEndian.Uint16(d[20:]); o1-o0 != uint16(4+len(st)) {
+	if o0, o1 := binary.BigEndian.Uint16(d[8:]), binary.BigEndian.Uint16(d[entryBytes+8:]); o1-o0 != uint16(4+len(st)) {
 		t.Fatalf("blocks at %d and %d, want state after params", o0, o1)
 	}
 }

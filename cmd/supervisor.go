@@ -114,6 +114,8 @@ type supervisor struct {
 	// kitty decides whether panels share one kitty process, menus how many
 	// of them are kept warm.
 	kitty config.KittySettings
+	// cfgFile is the latest parsed config, for per-output bar geometry at spawn time.
+	cfgFile *config.File
 	// font is bar.font, pinned on every kitty pawbar starts.
 	font string
 	// shaders is the kitty option loading pawbar's shader effects, nil
@@ -145,26 +147,39 @@ type supervisor struct {
 	startPanel  func(name string) (*barPanel, error)
 }
 
-func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.OutputSel, bar config.BarSettings) *supervisor {
+func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.OutputSel, f *config.File) *supervisor {
+	bar := f.Bar
 	s := &supervisor{
-		log:          log,
-		flagSel:      flagSel,
-		sel:          sel,
-		kitty:        bar.Kitty,
-		shadersAsked: bar.Shaders,
-		effectsDir:   bar.ResolveEffectsDir(configPath()),
+		log:              log,
+		flagSel:          flagSel,
+		sel:              sel,
+		kitty:            bar.Kitty,
+		cfgFile:          f,
+		shadersAsked:     bar.Shaders,
+		effectsDir:       bar.ResolveEffectsDir(configPath()),
 		font:             bar.Font,
 		menus:            menus.PoolSettings{Target: bar.Menus.Target, Max: bar.Menus.PoolMax()},
 		fullscreenReveal: bar.FullscreenReveal,
 		running:          make(map[string]*barPanel),
-		fails:        make(map[string]int),
-		retryAt:      make(map[string]time.Time),
-		exits:        make(chan panelExit, 4),
-		hostExits:    make(chan struct{}, 1),
+		fails:            make(map[string]int),
+		retryAt:          make(map[string]time.Time),
+		exits:            make(chan panelExit, 4),
+		hostExits:        make(chan struct{}, 1),
 	}
 	s.listOutputs = connectedOutputs
 	s.startPanel = s.startKitty
 	return s
+}
+
+func (s *supervisor) barFor(output string) config.BarSettings {
+	if s.cfgFile == nil {
+		var b config.BarSettings
+		return b
+	}
+	if output == "" {
+		return s.cfgFile.Bar
+	}
+	return s.cfgFile.For(output).Bar
 }
 
 // run reconciles panels against the connected outputs until a signal
@@ -185,6 +200,9 @@ func (s *supervisor) run() int {
 	// There is no instance yet: the first bar brings it up. Until then the
 	// pool has nowhere to put a spare, which is what a nil spawner means.
 	s.panels = startBroker(s.log, s.kitty.Shared(), s.menus)
+	if s.cfgFile != nil {
+		s.panels.setBarEdge(s.cfgFile.Bar.Edge)
+	}
 	s.syncFullscreenReveal(s.fullscreenReveal)
 	s.shaders = s.shaderOverrides()
 	var effectsCh <-chan struct{}
@@ -257,7 +275,11 @@ func (s *supervisor) startHost(cfg katnip.Config) (*katnip.Panel, error) {
 	}()
 
 	// The pool had nowhere to put a spare until now.
-	s.panels.rehost(s.host, s.persist)
+	var menuEnv []string
+	if s.shaders != nil {
+		menuEnv = append(menuEnv, effects.Env+"="+shaderDir())
+	}
+	s.panels.rehost(s.host, s.persist, menuEnv...)
 	return first, nil
 }
 
@@ -291,6 +313,8 @@ func (s *supervisor) reloadSelection() bool {
 		s.log.Warn().Msg("config: unreadable, keeping the current output selection")
 		return false
 	}
+	s.cfgFile = f
+	s.panels.setBarEdge(f.Bar.Edge)
 	if on := f.Bar.Shaders; on != s.shadersAsked {
 		s.shadersAsked = on
 		s.log.Info().Msgf("config: bar.shaders is now %v, restart pawbar for it to apply", on)
@@ -426,7 +450,7 @@ func (s *supervisor) spawn(name string) {
 // log stream and reaper. It goes into the shared instance, starting it when
 // this is the first bar, and gets a kitty process of its own otherwise.
 func (s *supervisor) startKitty(name string) (*barPanel, error) {
-	cfg := barPanelConfig(name)
+	cfg := barPanelConfig(name, s.barFor(name))
 	cfg.Env = monitor.WithOutput(nil, name)
 	if s.shaders != nil {
 		cfg.Env = append(cfg.Env, effects.Env+"="+shaderDir())

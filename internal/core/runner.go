@@ -279,6 +279,7 @@ func (r *runner) render() {
 		return module.Resolved{
 			Style:        b.Style(),
 			Shape:        b.Shape(),
+			Padding:      b.Pad(),
 			Formatter:    b.Formatter(),
 			ApplyEffects: applyFx,
 			Glow:         b.Effects.GlowSpec(),

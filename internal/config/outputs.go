@@ -112,7 +112,7 @@ var outputKeys = []string{"bar", "theme", "left", "middle", "right"}
 
 // parseOutputs parses the top-level `outputs:` mapping of output name to
 // overrides.
-func parseOutputs(n *yaml.Node, issues *Issues) map[string]*Override {
+func parseOutputs(n *yaml.Node, baseVars map[string]string, issues *Issues) map[string]*Override {
 	if n.Kind != yaml.MappingNode {
 		issues.add("outputs", n, "outputs must be a mapping of output name to overrides")
 		return nil
@@ -135,6 +135,18 @@ func parseOutputs(n *yaml.Node, issues *Issues) map[string]*Override {
 			issues.add(path, v, "must be a mapping of bar/theme/left/middle/right")
 			continue
 		}
+		// parse output theme first so @vars expand in output bar overrides
+		for ok, ov := range mappingPairs(v) {
+			if ok.Value == "theme" && !isNull(ov) {
+				parseTheme(ov, &o.Theme, issues)
+			}
+		}
+		vars := baseVars
+		if len(o.Theme.Vars) > 0 {
+			vars = make(map[string]string, len(baseVars)+len(o.Theme.Vars))
+			maps.Copy(vars, baseVars)
+			maps.Copy(vars, o.Theme.Vars)
+		}
 		for ok, ov := range mappingPairs(v) {
 			opath := path + "." + ok.Value
 			switch ok.Value {
@@ -142,6 +154,7 @@ func parseOutputs(n *yaml.Node, issues *Issues) map[string]*Override {
 				if isNull(ov) {
 					continue
 				}
+				expandVars(ov, vars)
 				o.Bar = ov
 				checkKeys(ov, opath, tagsOf(BarSettings{}), issues)
 				if sel := subNode(ov, "outputs"); sel != nil {
@@ -155,10 +168,7 @@ func parseOutputs(n *yaml.Node, issues *Issues) map[string]*Override {
 					issues.add(opath, ov, "%s", yamlErr(err))
 				}
 			case "theme":
-				if isNull(ov) {
-					continue
-				}
-				parseTheme(ov, &o.Theme, issues)
+				// already parsed above
 			case "left", "middle", "right":
 				entries := []ModuleEntry(nil)
 				if !isNull(ov) {

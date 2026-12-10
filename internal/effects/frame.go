@@ -356,6 +356,10 @@ func (p Params) put(q Param, v ...float64) {
 type Entry struct {
 	// X0, X1 are content pixels, X1 exclusive
 	X0, X1 int
+	// Y0, Y1 are panel pixels, Y1 exclusive; Y1 == 0 spans the full panel height
+	Y0, Y1 int
+	// PadL, PadR are horizontal pixel padding insets passed to shaders as c.pad_px
+	PadL, PadR int
 	// State is HOVER and PRESS bits
 	State uint8
 	// Since is the time since State changed, or since the trigger
@@ -383,9 +387,9 @@ const (
 )
 
 const (
-	format     = 1
+	format     = 2
 	fieldBytes = 2
-	entryBytes = 12
+	entryBytes = 18
 	maxEntries = 255
 	noSlots    = 0xffff
 	// bit 15 of a Bulk's length marks an offset into the paged store
@@ -515,6 +519,10 @@ func encodeWith(
 			slots = e.slots
 		}
 		shader.PutU16(t[10:], uint16(slots))
+		shader.PutU16(t[12:], clampU16(e.Y0))
+		shader.PutU16(t[14:], clampU16(e.Y1))
+		t[16] = uint8(min(max(e.PadL, 0), 255))
+		t[17] = uint8(min(max(e.PadR, 0), 255))
 		off += copy(data[dataOff+off:], e.Params.b)
 		off += copy(data[dataOff+off:], e.state)
 	}

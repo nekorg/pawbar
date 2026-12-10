@@ -52,6 +52,9 @@ type cell struct {
 	fx []module.Applied
 	// glow overrides the bar's hover glow on this cell, nil for default
 	glow *module.EffectSpec
+	// pixel-padding insets/values from textrun, for shader alignment
+	insetL, insetR int
+	padL, padR     int
 }
 
 // iconInset leaves a pixel of breathing room around a drawn tray icon.
@@ -319,6 +322,20 @@ func (lay *Layout) Span(hit Hit) (c0, c1 int, ok bool) {
 	return c0, c1, c0 >= 0
 }
 
+// SpanPx returns the pixel horizontal bounds [x0, x1) of the interactive unit behind hit.
+func (lay *Layout) SpanPx(hit Hit, cw int) (x0, x1 int, ok bool) {
+	c0, c1, ok := lay.Span(hit)
+	if !ok || cw <= 0 {
+		return 0, 0, false
+	}
+	x0 = c0*cw + lay.state[c0].insetL
+	x1 = c1*cw - lay.state[c1-1].insetR
+	if x1 < x0 {
+		x1 = x0
+	}
+	return x0, x1, true
+}
+
 // HoverGlow returns the resolved hover-glow override for the unit behind hit,
 // or nil for the default hover glow.
 func (lay *Layout) HoverGlow(hit Hit) *module.EffectSpec {
@@ -352,8 +369,11 @@ func (lay *Layout) slotHasRegions(side, idx int) bool {
 // make one run.
 type EffectRun struct {
 	C0, C1 int // columns, C1 exclusive
-	Hit    Hit
-	Effect module.Applied
+	// pixel-padding insets inside [C0*cw, C1*cw) and raw physical pad_px
+	InsetL, InsetR int
+	PadL, PadR     int
+	Hit            Hit
+	Effect         module.Applied
 	// Content is a hash of what the run covers, it changes when that does
 	Content uint64
 }
@@ -385,12 +405,19 @@ func (lay *Layout) EffectRuns() []EffectRun {
 			if i >= 0 {
 				r := open[i]
 				r.C1 = col + 1
+				r.InsetR = c.insetR
+				r.PadR = c.padR
 				r.Content = r.Content*31 + c.content()
 				next = append(next, r)
 				open = slices.Delete(open, i, i+1)
 				continue
 			}
-			next = append(next, EffectRun{C0: col, C1: col + 1, Hit: c.hit, Effect: a, Content: c.content()})
+			next = append(next, EffectRun{
+				C0: col, C1: col + 1,
+				InsetL: c.insetL, InsetR: c.insetR,
+				PadL: c.padL, PadR: c.padR,
+				Hit: c.hit, Effect: a, Content: c.content(),
+			})
 		}
 		out = append(out, open...)
 		open = next

@@ -103,6 +103,8 @@ public struct Ctx {
     public float2 px;
     // the module: x0, y0, x1, y1 in content pixels, x1 and y1 exclusive
     public float4 rect;
+    // horizontal pixel padding (left, right) requested by the module
+    public float2 pad_px;
     // the content area in pixels
     public float2 size;
     public uint state;
@@ -129,8 +131,9 @@ public struct Ctx {
     // the bar as kitty drew it at content pixel p, premultiplied
     public float4 sample(float2 p) {
         float2 vp = float2(d.viewport_size_pixels);
-        // keep off row 0 where the katnip metadata strip sits
-        float2 q = s.origin + float2(p.x, max(p.y, 1.5));
+        // keep off the strip row where katnip metadata sits
+        float qy = abs(p.y - s.origin.y) < 1.0 ? s.origin.y + 1.5 : p.y;
+        float2 q = float2(s.origin.x + p.x, qy);
         return t.backbuffer.Sample(float2(q.x / vp.x, 1.0 - q.y / vp.y));
     }
 
@@ -147,20 +150,20 @@ public struct Ctx {
     // the bar as it was, fading, at content pixel p, premultiplied.
     // transparent unless the effect declares History and kitty keeps state
     public float4 history(float2 p) {
-        return st.valid ? store_image(st, t, d, p) : float4(0.0);
+        return st.valid ? store_image(st, t, d, float2(p.x, p.y - s.origin.y)) : float4(0.0);
     }
 
     // per-pixel state at content pixel p, premultiplied.
     // transparent unless the effect declares Pixels and kitty keeps state
     public float4 pixels(float2 p) {
-        return st.valid ? store_image(st, t, d, p) : float4(0.0);
+        return st.valid ? store_image(st, t, d, float2(p.x, p.y - s.origin.y)) : float4(0.0);
     }
 };
 
 // what follows is for the code pawbar generates, effects have no use for it
 
-static const uint FORMAT = 1u;
-static const uint ENTRY = 12u;
+static const uint FORMAT = 2u;
+static const uint ENTRY = 18u;
 // pawbar's fields, the store's follow
 static const uint FIELDS = 2u;
 public static const uint NO_SLOTS = 0xffffu;
@@ -245,14 +248,17 @@ pv1_entry(Pv1Frame f, uint i) {
     Pv1Entry e;
     e.effect = data_byte(f.s, f.t, f.d, o + 4u);
     e.params = data_u16(f.s, f.t, f.d, o + 8u);
-    e.c.px = float2(f.t.pos.x * vp.x, (1.0 - f.t.pos.y) * vp.y) - f.s.origin;
-    // kitty centres the cell grid, the padding is the same top and bottom
-    e.c.size = float2(float(f.s.width), vp.y - 2.0 * f.s.origin.y);
-    e.c.rect = float4(float(data_u16(f.s, f.t, f.d, o)), 0.0, float(data_u16(f.s, f.t, f.d, o + 2u)), e.c.size.y);
+    e.c.px = float2(f.t.pos.x * vp.x - f.s.origin.x, (1.0 - f.t.pos.y) * vp.y);
+    e.c.size = float2(float(f.s.width), vp.y);
+    uint y0 = data_u16(f.s, f.t, f.d, o + 12u);
+    uint y1 = data_u16(f.s, f.t, f.d, o + 14u);
+    float fy1 = y1 > 0u ? float(y1) : e.c.size.y;
+    e.c.rect = float4(float(data_u16(f.s, f.t, f.d, o)), float(y0), float(data_u16(f.s, f.t, f.d, o + 2u)), fy1);
+    e.c.pad_px = float2(float(data_byte(f.s, f.t, f.d, o + 16u)), float(data_byte(f.s, f.t, f.d, o + 17u)));
     e.c.state = data_byte(f.s, f.t, f.d, o + 5u);
     e.c.since = float(data_u16(f.s, f.t, f.d, o + 6u)) / 1000.0;
     float4 m = f.d.mouse_pos;
-    e.c.mouse = float2(m.x * vp.x, (1.0 - m.y) * vp.y) - f.s.origin;
+    e.c.mouse = float2(m.x * vp.x - f.s.origin.x, (1.0 - m.y) * vp.y);
     e.c.fg = f.d.foreground;
     e.c.bg = f.d.background;
     e.c.time = f.d.wrapped_time(3600u);

@@ -7,8 +7,11 @@
 package tui
 
 import (
+	"math"
+	"strings"
 	"unicode/utf8"
 
+	"github.com/nekorg/pawbar/internal/scale"
 	"github.com/nekorg/pawbar/internal/textrun"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
@@ -91,10 +94,10 @@ func (lay *Layout) slotRuns(side, idx int, spacer bool) []run {
 			if c.Img == nil || c.Cells <= 0 {
 				continue
 			}
-			out = append(out, run{cells: withEffects(imageCells(c, seg.Style, hit, spacer), seg.Effects, seg.HoverGlow)})
+			out = append(out, run{cells: withEffects(lay.padImageCells(imageCells(c, seg.Style, hit, spacer), seg, hit, spacer), seg.Effects, seg.HoverGlow)})
 		case module.Text:
 			out = append(out, run{
-				cells:  withEffects(lay.textToCells(c.S, seg.Style, hit, true, spacer), seg.Effects, seg.HoverGlow),
+				cells:  withEffects(lay.textSegCells(c.S, seg, hit, true, spacer), seg.Effects, seg.HoverGlow),
 				shrink: c.Shrink,
 			})
 		}
@@ -191,6 +194,91 @@ func imageCells(img module.Image, style vaxis.Style, hit Hit, spacer bool) []cel
 	return out
 }
 
+func (lay *Layout) padPxPhys(logical int) int {
+	if logical <= 0 {
+		return 0
+	}
+	f := 1.0
+	if lay.term != nil {
+		f = scale.Factor()
+	}
+	return int(math.Round(float64(logical) * f))
+}
+
+func (lay *Layout) padImageCells(cells []cell, seg module.Segment, hit Hit, spacer bool) []cell {
+	if seg.PadLeftPx <= 0 && seg.PadRightPx <= 0 {
+		return cells
+	}
+	padL, padR := lay.padPxPhys(seg.PadLeftPx), lay.padPxPhys(seg.PadRightPx)
+	cw := 8
+	if lay.shaper != nil {
+		if w, _ := lay.shaper.CellSize(); w > 0 {
+			cw = w
+		}
+	}
+	blank := func(n int) []cell {
+		return lay.plainCells(strings.Repeat(" ", n), seg.Style, hit, true, spacer)
+	}
+	if padL > 0 {
+		n := (padL + cw - 1) / cw
+		p := blank(n)
+		p[0].insetL = max(n*cw-padL, 0)
+		p[0].padL = padL
+		cells = append(p, cells...)
+	}
+	if padR > 0 {
+		n := (padR + cw - 1) / cw
+		p := blank(n)
+		p[len(p)-1].insetR = max(n*cw-padR, 0)
+		p[len(p)-1].padR = padR
+		cells = append(cells, p...)
+	}
+	return cells
+}
+
+func (lay *Layout) textSegCells(s string, seg module.Segment, hit Hit, hasMod, spacer bool) []cell {
+	if seg.PadLeftPx <= 0 && seg.PadRightPx <= 0 {
+		return lay.textToCells(s, seg.Style, hit, hasMod, spacer)
+	}
+	padL, padR := lay.padPxPhys(seg.PadLeftPx), lay.padPxPhys(seg.PadRightPx)
+	bold := seg.Style.Attribute&vaxis.AttrBold != 0
+	italic := seg.Style.Attribute&vaxis.AttrItalic != 0
+	if r := lay.shaper.ShapePadded(s, bold, italic, padL, padR); r != nil {
+		cells := runCells(r, seg.Style, hit, hasMod, spacer)
+		if len(cells) > 0 {
+			il, ir := r.Insets()
+			cells[0].insetL = il
+			cells[0].padL = padL
+			cells[len(cells)-1].insetR = ir
+			cells[len(cells)-1].padR = padR
+		}
+		return cells
+	}
+	// fallback before shaper is ready or in headless tests without shaper
+	cw := 8
+	if lay.shaper != nil {
+		if w, _ := lay.shaper.CellSize(); w > 0 {
+			cw = w
+		}
+	}
+	cells := lay.textToCells(s, seg.Style, hit, hasMod, spacer)
+	if padL > 0 {
+		n := (padL + cw - 1) / cw
+		p := lay.plainCells(strings.Repeat(" ", n), seg.Style, hit, hasMod, spacer)
+		p[0].insetL = max(n*cw-padL, 0)
+		p[0].padL = padL
+		cells = append(p, cells...)
+	}
+	if padR > 0 {
+		n := (padR + cw - 1) / cw
+		p := lay.plainCells(strings.Repeat(" ", n), seg.Style, hit, hasMod, spacer)
+		p[len(p)-1].insetR = max(n*cw-padR, 0)
+		p[len(p)-1].padR = padR
+		cells = append(cells, p...)
+	}
+	return cells
+}
+
 // textToCells splits text into grapheme cells carrying hit metadata. Scripts
 // a cell grid cannot hold are split off first and laid out as rasterised
 // runs; everything else stays real terminal text.
@@ -250,6 +338,13 @@ func (lay *Layout) SegmentsWidth(segs []module.Segment) int {
 			continue
 		case module.Text:
 			text = c.S
+			if seg.PadLeftPx > 0 || seg.PadRightPx > 0 {
+				padL, padR := lay.padPxPhys(seg.PadLeftPx), lay.padPxPhys(seg.PadRightPx)
+				if r := lay.shaper.ShapePadded(text, false, false, padL, padR); r != nil {
+					w += r.Cells()
+					continue
+				}
+			}
 		default:
 			continue
 		}

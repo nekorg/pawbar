@@ -118,6 +118,7 @@ type Catchers struct {
 	outputs     []string
 	modes       map[string]CatcherMode
 	defaultMode CatcherMode
+	edge        string
 	closed      bool
 
 	// recycling: catchers being replaced, still updated with the rest until
@@ -144,6 +145,26 @@ func NewCatchers(onClick func()) *Catchers {
 		onClick:  onClick,
 		monitors: outputs.GetMonitors,
 	}
+}
+
+// SetEdge sets the bar edge ("top" or "bottom") where fullscreen reveal hover strips sit.
+func (cs *Catchers) SetEdge(edge string) {
+	if edge != "bottom" {
+		edge = "top"
+	}
+	cs.mu.Lock()
+	cs.edge = edge
+	cs.mu.Unlock()
+}
+
+func (cs *Catchers) stripEdge() string {
+	cs.mu.Lock()
+	e := cs.edge
+	cs.mu.Unlock()
+	if e == "" {
+		return "top"
+	}
+	return e
 }
 
 // SetStripHandler installs the callback fired when the pointer enters or
@@ -268,7 +289,7 @@ func (cs *Catchers) start(name string, mon outputs.Monitor) *catcher {
 			fn(out, on, origin)
 		}
 	}
-	go c.run(cs.spawn, mon, cs.onClick, onStrip, func() { cs.forget(name, c) })
+	go c.run(cs.spawn, mon, cs.onClick, onStrip, cs.stripEdge, func() { cs.forget(name, c) })
 	return c
 }
 
@@ -464,7 +485,7 @@ func (c *catcher) want(mode CatcherMode) {
 func (c *catcher) stop() { c.quitOnce.Do(func() { close(c.quit) }) }
 
 // run owns one catcher process from spawn to reap.
-func (c *catcher) run(spawn func(outputs.Monitor) (*katnip.Panel, error), mon outputs.Monitor, onClick func(), onStrip func(string, bool, float64), gone func()) {
+func (c *catcher) run(spawn func(outputs.Monitor) (*katnip.Panel, error), mon outputs.Monitor, onClick func(), onStrip func(string, bool, float64), stripEdge func() string, gone func()) {
 	defer close(c.done)
 	defer gone()
 
@@ -510,7 +531,11 @@ func (c *catcher) run(spawn func(outputs.Monitor) (*katnip.Panel, error), mon ou
 	for {
 		select {
 		case mode := <-c.state:
-			if err := enc.Encode(wire.Msg{Type: mode.msgType()}); err != nil {
+			msg := wire.Msg{Type: mode.msgType()}
+			if mode == CatcherStrip && stripEdge != nil {
+				msg.Edge = stripEdge()
+			}
+			if err := enc.Encode(msg); err != nil {
 				logging.Log.Debug().Msgf("menus: telling the catcher on %s: %v", mon.Name, err)
 			}
 		case <-c.quit:
@@ -572,6 +597,7 @@ func runCatcher(k *katnip.Kitty, rw io.ReadWriter) int {
 	}()
 
 	mode := wire.MsgHide
+	stripEdge := "top"
 	hovered := false
 	xPixels := 0
 	pendingShrink := false
@@ -658,12 +684,15 @@ func runCatcher(k *katnip.Kitty, rw io.ReadWriter) int {
 			case wire.MsgHideOverlay:
 				parkCatcher(k, "overlay")
 			case wire.MsgStrip:
+				if m.Edge != "" {
+					stripEdge = m.Edge
+				}
 				k.SetOpacity(0)
 				if cols, _ := vx.Window().Size(); cols > 1 {
-					stripCatcher(k, "1px")
+					stripCatcher(k, stripEdge, "1px")
 				} else {
 					// kitty keeps stale 1-col grid if resized straight to 1px
-					stripCatcher(k, "1")
+					stripCatcher(k, stripEdge, "1")
 					pendingShrink = true
 					if shrinkTimer == nil {
 						shrinkTimer = time.NewTimer(150 * time.Millisecond)
@@ -723,12 +752,15 @@ func parkCatcher(k *katnip.Kitty, layer string) {
 
 // stripCatcher places the catcher along the top edge on overlay; exclusive-zone
 // -1 lets it sit at y=0 instead of below the bar's exclusive zone.
-func stripCatcher(k *katnip.Kitty, lines string) {
+func stripCatcher(k *katnip.Kitty, edge, lines string) {
+	if edge != "bottom" {
+		edge = "top"
+	}
 	k.Dispatch("resize-os-window", map[string]any{
 		"action":      "os-panel",
 		"incremental": true,
 		"os_panel": []string{
-			"edge=top",
+			"edge=" + edge,
 			"layer=overlay",
 			"lines=" + lines,
 			"margin-left=0",

@@ -204,7 +204,8 @@ func (t *tree) spawn(p *panelConn, kind string, wCells, hCells, subRow int, geo 
 		hCells: hCells,
 		subRow: subRow,
 	}
-	if err := h.Send(wire.Msg{Type: wire.MsgOpen, Kind: kind, Geo: &geo, Cols: wCells, Rows: hCells}); err != nil {
+	theme := currentTheme()
+	if err := h.Send(wire.Msg{Type: wire.MsgOpen, Kind: kind, Geo: &geo, Theme: &theme, Cols: wCells, Rows: hCells}); err != nil {
 		logging.Log.Warn().Msgf("menus: sending open: %v", err)
 	}
 	t.panels = append(t.panels, h)

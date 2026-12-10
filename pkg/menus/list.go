@@ -120,7 +120,8 @@ func (lh *ListHandle) Done() <-chan struct{} { return lh.root.Done() }
 func openList(o owner, at Anchor, l *List) (*ListHandle, error) {
 	c := newListCtrl()
 	wi := c.wireLevel(rootLevel, l.Items)
-	w, h := listDims(wi)
+	t := currentTheme()
+	w, h := listDimsPadded(wi, t.PadX, t.PadY)
 	root, err := openRoot(o, "pawmenu", at, w, h, true)
 	if err != nil || root == nil {
 		return nil, err
@@ -493,7 +494,8 @@ func (c *listCtrl) run(h *Handle, lvl int32) {
 			}
 			child := c.newLevel()
 			wi := c.wireLevel(child, sub)
-			w, ht := listDims(wi)
+			t := currentTheme()
+			w, ht := listDimsPadded(wi, t.PadX, t.PadY)
 			sh, err := h.OpenSub("pawmenu", m.Row, w, ht)
 			if err != nil {
 				logging.Log.Warn().Msgf("menus: opening submenu: %v", err)
@@ -517,17 +519,22 @@ func (c *listCtrl) run(h *Handle, lvl int32) {
 // the menu. Kept in one place because parent (initial spawn) and child
 // (resize on update) must agree.
 func listDims(items []wire.Item) (int, int) {
+	return listDimsPadded(items, 0, 0)
+}
+
+func listDimsPadded(items []wire.Item, padX, padY int) (int, int) {
 	maxLen := 0
 	for _, it := range items {
 		if n := labelCells(it.Label); n > maxLen {
 			maxLen = n
 		}
 	}
-	w := maxLen + gutterCells + rightPadCells
+	w := maxLen + gutterCells + rightPadCells + 2*max(padX, 0)
 	h := len(items)
 	if h < 1 {
 		h = 1
 	}
+	h += 2 * max(padY, 0)
 	return w, h
 }
 

@@ -24,6 +24,7 @@ type Block struct {
 	Reverse       *bool     `yaml:"reverse"`
 	Strikethrough *bool     `yaml:"strikethrough"`
 	Cursor        *Cursor   `yaml:"cursor"`
+	Padding       *Padding  `yaml:"padding"`
 	Format        *Format   `yaml:"format"`
 	Template      *Template `yaml:"template"`
 	Effects       *Effects  `yaml:"effects"`
@@ -63,6 +64,9 @@ func (b Block) Over(base Block) Block {
 	}
 	if b.Cursor != nil {
 		out.Cursor = b.Cursor
+	}
+	if b.Padding != nil {
+		out.Padding = b.Padding
 	}
 	if b.Format != nil {
 		out.Format = b.Format
@@ -123,6 +127,14 @@ func (b Block) Shape() vaxis.MouseShape {
 		return vaxis.MouseShapeDefault
 	}
 	return b.Cursor.Go()
+}
+
+// Pad returns the resolved horizontal padding (zero when unset).
+func (b Block) Pad() Padding {
+	if b.Padding == nil {
+		return Padding{}
+	}
+	return *b.Padding
 }
 
 // Formatter returns the active formatting engine, Template winning over

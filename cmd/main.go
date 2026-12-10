@@ -11,9 +11,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,9 +31,11 @@ import (
 	_ "github.com/nekorg/pawbar/internal/modules/builtin"
 	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/internal/preview"
+	"github.com/nekorg/pawbar/internal/scale"
 	"github.com/nekorg/pawbar/internal/textrun"
 	"github.com/nekorg/pawbar/internal/tui"
 	"github.com/nekorg/pawbar/pkg/menus"
+	"github.com/nekorg/pawbar/pkg/menus/wire"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
 )
@@ -131,7 +135,7 @@ func supervise(flagSel *config.OutputSel, exitWithoutMonitors bool) int {
 	}
 	log.Info().Msgf("monitors: %s", sel)
 
-	s := newSupervisor(log, sel, flagSel, f.Bar)
+	s := newSupervisor(log, sel, flagSel, f)
 	// The flag only ever turns waiting off, so it needs no "was it set"
 	// bookkeeping: either side asking to leave is enough.
 	s.exitWithoutMonitors = exitWithoutMonitors || f.Bar.ExitWithoutMonitors
@@ -141,12 +145,150 @@ func supervise(flagSel *config.OutputSel, exitWithoutMonitors bool) int {
 // barPanelConfig is the kitty panel every bar runs in, pinned to output.
 // The kitty tuning is not here: it is instance-wide (see hostOverrides),
 // because a panel sharing an instance cannot carry its own.
-func barPanelConfig(output string) katnip.Config {
-	return katnip.Config{
-		Size:        katnip.Vector{X: 0, Y: 1},
+func barPanelConfig(output string, bar config.BarSettings) katnip.Config {
+	hVal := bar.Height.Value
+	if hVal <= 0 {
+		hVal = 1
+	}
+	unit := katnip.UnitCells
+	if bar.Height.Px {
+		unit = katnip.UnitPixels
+	}
+	sz := katnip.Vector{X: 0, Y: hVal}
+	if bar.Edge == "left" || bar.Edge == "right" {
+		sz = katnip.Vector{X: hVal, Y: 0}
+	}
+	cfg := katnip.Config{
+		Size:        sz,
+		SizeUnit:    unit,
+		Margin:      bar.Margin.Katnip(),
+		Edge:        bar.KatnipEdge(),
 		FocusPolicy: katnip.FocusNotAllowed,
 		OutputName:  output,
 	}
+	if !bar.ExclusiveZone.Auto {
+		ez := bar.ExclusiveZone.Value
+		cfg.ExclusiveZone = &ez
+		cfg.OverrideExclusiveZone = true
+	}
+	return cfg
+}
+
+func applyBarSurface(k *katnip.Kitty, bar config.BarSettings) {
+	bgRGB, hasBg, opacity := bar.ResolvedSurface()
+	if hasBg {
+		_ = k.SetColors(map[string]any{"background": bgRGB})
+	}
+	_ = k.SetOpacity(opacity)
+}
+
+func applyBarSpacing(k *katnip.Kitty, bar config.BarSettings, sz vaxis.Resize, lastPad *float64) {
+	padPt := 0.0
+	if bar.Height.Px && bar.Height.Value > 0 && (bar.Edge == "top" || bar.Edge == "bottom" || bar.Edge == "") && sz.Rows > 0 && sz.YPixel > 0 {
+		f := scale.Factor()
+		cellHLog := float64(sz.YPixel) / float64(sz.Rows) / f
+		padLog := (float64(bar.Height.Value) - float64(sz.Rows)*cellHLog) / 2.0
+		if padLog > 0.5 {
+			// kitty set-spacing takes points (96 dpi -> 0.75 pt per logical px)
+			padPt = padLog * 0.75
+		}
+	}
+	if math.Abs(padPt-*lastPad) <= 0.1 {
+		return
+	}
+	*lastPad = padPt
+	_ = k.SetSpacing(map[string]any{"padding-top": padPt, "padding-bottom": padPt})
+}
+
+func applyBarPanelGeometry(k *katnip.Kitty, prev, next config.BarSettings) {
+	if prev.Edge == next.Edge && prev.Margin == next.Margin &&
+		prev.Height.Equal(next.Height) && prev.ExclusiveZone.Equal(next.ExclusiveZone) {
+		return
+	}
+	hVal := next.Height.Value
+	if hVal <= 0 {
+		hVal = 1
+	}
+	suffix := ""
+	if next.Height.Px {
+		suffix = "px"
+	}
+	settings := []string{
+		"edge=" + next.KatnipEdge().String(),
+		fmt.Sprintf("margin-top=%d", next.Margin.Top),
+		fmt.Sprintf("margin-bottom=%d", next.Margin.Bottom),
+		fmt.Sprintf("margin-left=%d", next.Margin.Left),
+		fmt.Sprintf("margin-right=%d", next.Margin.Right),
+	}
+	if next.Edge == "left" || next.Edge == "right" {
+		settings = append(settings, "columns="+strconv.Itoa(hVal)+suffix, "lines=0")
+	} else {
+		settings = append(settings, "lines="+strconv.Itoa(hVal)+suffix, "columns=0")
+	}
+	if !next.ExclusiveZone.Auto {
+		settings = append(settings,
+			fmt.Sprintf("exclusive-zone=%d", next.ExclusiveZone.Value),
+			"override-exclusive-zone=yes",
+		)
+	} else {
+		settings = append(settings, "override-exclusive-zone=no")
+	}
+	_ = k.SetPanelSettings(settings)
+}
+
+func barThicknessPx(b config.BarSettings) int {
+	if b.Height.Px && b.Height.Value > 0 {
+		return b.Height.Value
+	}
+	return 0
+}
+
+func compileMenuTheme(m config.MenuSettings) wire.MenuTheme {
+	t := wire.MenuTheme{
+		PadX: m.Padding.X,
+		PadY: m.Padding.Y,
+	}
+	if m.Opacity != nil {
+		t.HasOpacity = true
+		t.Opacity = *m.Opacity
+	}
+	setCol := func(raw string, dst *uint32, has *bool) {
+		if raw == "" {
+			return
+		}
+		if sc, err := config.ParseSurfaceColor(raw); err == nil && sc.HasRGB {
+			*dst = sc.RGB
+			*has = true
+		}
+	}
+	setCol(m.Bg, &t.Bg, &t.HasBg)
+	setCol(m.Fg, &t.Fg, &t.HasFg)
+	setCol(m.HoverBg, &t.HoverBg, &t.HasHoverBg)
+	setCol(m.HoverFg, &t.HoverFg, &t.HasHoverFg)
+	setCol(m.PressBg, &t.PressBg, &t.HasPressBg)
+	setCol(m.PressFg, &t.PressFg, &t.HasPressFg)
+	setCol(m.DisabledFg, &t.DisabledFg, &t.HasDisabled)
+	setCol(m.SeparatorFg, &t.SeparatorFg, &t.HasSep)
+	if m.Effects != nil {
+		for _, name := range m.Effects.Order {
+			spec := m.Effects.Items[name]
+			me := wire.MenuEffect{Name: name, Off: spec.Off}
+			if len(spec.Params) > 0 {
+				me.Params = make(map[string]wire.MenuEffectVal, len(spec.Params))
+				for k, v := range spec.Params {
+					ev := wire.MenuEffectVal{Nums: slices.Clone(v.Nums)}
+					if strings.HasPrefix(v.Color, "@") {
+						ev.Theme = v.Color
+					} else if v.Color != "" {
+						ev.Color = v.Color
+					}
+					me.Params[k] = ev
+				}
+			}
+			t.Effects = append(t.Effects, me)
+		}
+	}
+	return t
 }
 
 // outputList collects repeated (or comma-separated) --output flags.
@@ -279,6 +421,11 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	// sequences go through vaxis rather than around it.
 	kitty.SetWriter(vx.ControlWriter())
 
+	applyBarSurface(kitty, bar.Settings)
+	menus.SetTheme(compileMenuTheme(bar.Settings.Menus))
+	menus.SetBarGeometry(bar.Settings.Edge, bar.Settings.Margin.Top, bar.Settings.Margin.Bottom, bar.Settings.Margin.Left, bar.Settings.Margin.Right, barThicknessPx(bar.Settings))
+	var lastVertPad float64
+
 	// the supervisor sets this only when it loaded the pipeline into our kitty
 	var fx *effects.Set
 	if dir := os.Getenv(effects.Env); dir != "" {
@@ -325,6 +472,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	{
 		size := vx.Size()
 		menus.SetCellMetrics(size.Cols, size.Rows, size.XPixel, size.YPixel)
+		applyBarSpacing(kitty, bar.Settings, size, &lastVertPad)
 		shaper = textrun.New(textrun.Options{
 			KittyCmd:      bar.Settings.Kitty.Command,
 			KittyConfig:   bar.Settings.Kitty.ConfigFile(),
@@ -452,13 +600,18 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				moving = true
 			}
 			moving = moving || d.Animated
-			entries = append(entries, effects.Entry{X0: r.C0 * cw, X1: r.C1 * cw, State: state, Since: since, Params: p, Content: r.Content})
+			x0 := r.C0*cw + r.InsetL
+			x1 := r.C1*cw - r.InsetR
+			if x1 < x0 {
+				x1 = x0
+			}
+			entries = append(entries, effects.Entry{X0: x0, X1: x1, PadL: r.PadL, PadR: r.PadR, State: state, Since: since, Params: p, Content: r.Content})
 		}
 		if glowOn {
-			c0, c1, ok := lay.Span(ptr.hoverHit)
+			gx0, gx1, ok := lay.SpanPx(ptr.hoverHit, cw)
 			spec := lay.HoverGlow(ptr.hoverHit)
 			if ptr.hovering && ok && cw > 0 && engine.Interactive(core.Side(ptr.hoverHit.Side), ptr.hoverHit.Index) && (spec == nil || !spec.Off) {
-				anim.Show(c0*cw, c1*cw, now)
+				anim.Show(gx0, gx1, now)
 				lastGlowSpec = spec
 			} else {
 				anim.Hide(now)
@@ -555,6 +708,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			// A resize is how a mode or scale change on this output
 			// reaches the bar; the cached geometry is now stale.
 			monitor.Invalidate()
+			applyBarSpacing(kitty, bar.Settings, vx.Size(), &lastVertPad)
 			fullResize()
 			log.Debug().Msgf("panel size: %d, %d", ev.XPixel, ev.YPixel)
 		case vaxis.Redraw:
@@ -677,7 +831,23 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	)
 	sizeResp := func() preview.ControlResp {
 		sz := vx.Size()
-		return preview.ControlResp{OK: true, Width: sz.XPixel, Height: sz.YPixel, Cols: sz.Cols, Rows: sz.Rows}
+		barH := sz.YPixel
+		if bar.Settings.Height.Px && bar.Settings.Height.Value > 0 {
+			phys := int(math.Round(float64(bar.Settings.Height.Value) * scale.Factor()))
+			if phys > barH {
+				barH = phys
+			}
+		}
+		return preview.ControlResp{
+			OK:           true,
+			Width:        sz.XPixel,
+			Height:       barH,
+			Cols:         sz.Cols,
+			Rows:         sz.Rows,
+			Edge:         bar.Settings.Edge,
+			MarginTop:    bar.Settings.Margin.Top,
+			MarginBottom: bar.Settings.Margin.Bottom,
+		}
 	}
 	maybeReplyReady := func() {
 		if readyRep == nil {
@@ -771,8 +941,14 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				continue
 			}
 			log.Info().Msg("config: reloading")
+			prevSettings := bar.Settings
 			bar = newBar
 			themeVars.Store(&bar.Vars)
+			applyBarPanelGeometry(kitty, prevSettings, bar.Settings)
+			applyBarSurface(kitty, bar.Settings)
+			applyBarSpacing(kitty, bar.Settings, vx.Size(), &lastVertPad)
+			menus.SetTheme(compileMenuTheme(bar.Settings.Menus))
+			menus.SetBarGeometry(bar.Settings.Edge, bar.Settings.Margin.Top, bar.Settings.Margin.Bottom, bar.Settings.Margin.Left, bar.Settings.Margin.Right, barThicknessPx(bar.Settings))
 			revFx, revOn = loadRevealEffect(fx, bar.Settings.FullscreenReveal.Effect, log)
 			if layer, _ := revAnim.SyncEffect(revOn, bar.Settings.FullscreenReveal.Duration); layer != "" {
 				setBarLayer(layer)
@@ -856,6 +1032,17 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 				}
 				handleScreen(vaxis.Mouse{EventType: vaxis.EventMotion, Col: col, Row: 0, XPixel: xPx, YPixel: yPx})
 				handleScreen(vaxis.Mouse{EventType: vaxis.EventPress, Button: vaxis.MouseLeftButton, Col: col, Row: 0, XPixel: xPx, YPixel: yPx})
+				render()
+				call.Reply <- sizeResp()
+			case "click":
+				col, xPx, yPx, ok := synthHitPos(call.Req.Module, call.Req.Region)
+				if !ok {
+					call.Reply <- preview.ControlResp{Error: fmt.Sprintf("module %q not found", call.Req.Module)}
+					break
+				}
+				handleScreen(vaxis.Mouse{EventType: vaxis.EventMotion, Col: col, Row: 0, XPixel: xPx, YPixel: yPx})
+				handleScreen(vaxis.Mouse{EventType: vaxis.EventPress, Button: vaxis.MouseLeftButton, Col: col, Row: 0, XPixel: xPx, YPixel: yPx})
+				handleScreen(vaxis.Mouse{EventType: vaxis.EventRelease, Button: vaxis.MouseLeftButton, Col: col, Row: 0, XPixel: xPx, YPixel: yPx})
 				render()
 				call.Reply <- sizeResp()
 			case "leave":

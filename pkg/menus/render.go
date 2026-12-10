@@ -41,8 +41,9 @@ const submenuArrow = "►"
 
 // listRenderer draws one list panel's items.
 type listRenderer struct {
-	win vaxis.Window
-	fg  color.Color
+	win   vaxis.Window
+	fg    color.Color
+	theme wire.MenuTheme
 	// pixels per cell, for pixel-precise icon placement; 0 when the
 	// terminal didn't report pixel sizes.
 	cellW, cellH int
@@ -53,8 +54,16 @@ type listRenderer struct {
 	icons map[int32]*vaxis.KittyImage
 }
 
-func newListRenderer(win vaxis.Window, fg color.Color) *listRenderer {
-	r := &listRenderer{win: win, fg: fg, icons: make(map[int32]*vaxis.KittyImage)}
+func newListRenderer(win vaxis.Window, fg color.Color, theme wire.MenuTheme) *listRenderer {
+	if theme.HasFg {
+		fg = color.RGBA{
+			R: uint8(theme.Fg >> 16),
+			G: uint8(theme.Fg >> 8),
+			B: uint8(theme.Fg),
+			A: 255,
+		}
+	}
+	r := &listRenderer{win: win, fg: fg, theme: theme, icons: make(map[int32]*vaxis.KittyImage)}
 	if size := win.Vx.Size(); size.Cols > 0 && size.Rows > 0 {
 		r.cellW = size.XPixel / size.Cols
 		r.cellH = size.YPixel / size.Rows
@@ -62,68 +71,142 @@ func newListRenderer(win vaxis.Window, fg color.Color) *listRenderer {
 	return r
 }
 
+func (r *listRenderer) baseStyle() vaxis.Style {
+	var st vaxis.Style
+	if r.theme.HasBg {
+		st.Background = vaxis.HexColor(r.theme.Bg)
+	}
+	if r.theme.HasFg {
+		st.Foreground = vaxis.HexColor(r.theme.Fg)
+	}
+	return st
+}
+
 // draw places every icon on every frame: vaxis deletes graphics a frame does
 // not place again. unchanged placements are not resent, so this is free.
 func (r *listRenderer) draw(st *listState) {
+	w, h := r.win.Size()
+	base := r.baseStyle()
+	if r.theme.HasBg || r.theme.HasFg {
+		blank := strings.Repeat(" ", w)
+		for y := range h {
+			r.win.Println(y, vaxis.Segment{Text: blank, Style: base})
+		}
+	}
+	padY := max(r.theme.PadY, 0)
 	for i := range st.items {
 		it := &st.items[i]
 		if it.Separator {
-			r.drawSeparator(i)
+			r.drawSeparator(i + padY)
 		} else {
-			r.drawItem(it, i, st)
+			r.drawItem(it, i, i+padY, st)
 		}
 	}
 }
 
-func (r *listRenderer) drawSeparator(row int) {
+func (r *listRenderer) drawSeparator(winRow int) {
 	w, _ := r.win.Size()
-	r.win.Println(row, vaxis.Segment{
-		Text:  strings.Repeat("─", w),
-		Style: vaxis.Style{Attribute: vaxis.AttrDim},
-	})
+	padX := max(r.theme.PadX, 0)
+	inner := max(w-2*padX, 0)
+	style := r.baseStyle()
+	if r.theme.HasSep {
+		style.Foreground = vaxis.HexColor(r.theme.SeparatorFg)
+	} else {
+		style.Attribute |= vaxis.AttrDim
+	}
+	if inner > 0 {
+		r.win.New(padX, winRow, inner, 1).Println(0, vaxis.Segment{
+			Text:  strings.Repeat("─", inner),
+			Style: style,
+		})
+	}
 }
 
 func (r *listRenderer) itemStyle(it *wire.Item, row int, st *listState) vaxis.Style {
-	var style vaxis.Style
+	style := r.baseStyle()
 	switch {
 	case row == st.row:
 		if st.mousePressed {
-			style.Background = vaxis.ColorBlue
+			if r.theme.HasPressBg {
+				style.Background = vaxis.HexColor(r.theme.PressBg)
+			} else if r.theme.HasHoverBg {
+				style.Background = vaxis.HexColor(r.theme.HoverBg)
+			} else {
+				style.Background = vaxis.ColorBlue
+			}
+			if r.theme.HasPressFg {
+				style.Foreground = vaxis.HexColor(r.theme.PressFg)
+			} else if r.theme.HasHoverFg {
+				style.Foreground = vaxis.HexColor(r.theme.HoverFg)
+			}
 		} else {
-			style.Background = vaxis.ColorGray
+			if r.theme.HasHoverBg {
+				style.Background = vaxis.HexColor(r.theme.HoverBg)
+			} else {
+				style.Background = vaxis.ColorGray
+			}
+			if r.theme.HasHoverFg {
+				style.Foreground = vaxis.HexColor(r.theme.HoverFg)
+			}
 		}
 	case row == st.openRow:
 		// The row an open submenu hangs from stays lit while the pointer is
 		// over in it, where this panel has no row of its own selected.
-		style.Background = vaxis.ColorGray
+		if r.theme.HasHoverBg {
+			style.Background = vaxis.HexColor(r.theme.HoverBg)
+		} else {
+			style.Background = vaxis.ColorGray
+		}
+		if r.theme.HasHoverFg {
+			style.Foreground = vaxis.HexColor(r.theme.HoverFg)
+		}
 	}
 	if it.Disabled {
-		style.Background = 0
-		style.Attribute |= vaxis.AttrDim
+		style = r.baseStyle()
+		if r.theme.HasDisabled {
+			style.Foreground = vaxis.HexColor(r.theme.DisabledFg)
+		} else {
+			style.Attribute |= vaxis.AttrDim
+		}
 	}
 	return style
 }
 
-func (r *listRenderer) drawItem(it *wire.Item, row int, st *listState) {
+func (r *listRenderer) drawItem(it *wire.Item, row, winRow int, st *listState) {
 	style := r.itemStyle(it, row, st)
 	iconColor := r.fg
+	if (row == st.row || row == st.openRow) && !it.Disabled {
+		if st.mousePressed && r.theme.HasPressFg {
+			iconColor = color.RGBA{R: uint8(r.theme.PressFg >> 16), G: uint8(r.theme.PressFg >> 8), B: uint8(r.theme.PressFg), A: 255}
+		} else if r.theme.HasHoverFg {
+			iconColor = color.RGBA{R: uint8(r.theme.HoverFg >> 16), G: uint8(r.theme.HoverFg >> 8), B: uint8(r.theme.HoverFg), A: 255}
+		}
+	}
 	if it.Disabled {
-		iconColor = colornames.Gray
+		if r.theme.HasDisabled {
+			iconColor = color.RGBA{R: uint8(r.theme.DisabledFg >> 16), G: uint8(r.theme.DisabledFg >> 8), B: uint8(r.theme.DisabledFg), A: 255}
+		} else {
+			iconColor = colornames.Gray
+		}
 	}
 
 	// Background first so the highlight spans the full row.
 	w, _ := r.win.Size()
-	r.win.Println(row, vaxis.Segment{Text: strings.Repeat(" ", w), Style: style})
+	padX := max(r.theme.PadX, 0)
+	r.win.Println(winRow, vaxis.Segment{Text: strings.Repeat(" ", w), Style: style})
 
-	r.win.Println(row, vaxis.Segment{Text: gutterText(it) + it.Label, Style: style})
+	inner := max(w-2*padX, 0)
+	if inner > 0 {
+		r.win.New(padX, winRow, inner, 1).Println(0, vaxis.Segment{Text: gutterText(it) + it.Label, Style: style})
+	}
 
-	if it.HasSubmenu && w >= 1 {
-		r.win.New(w-1, row, 1, 1).Println(0, vaxis.Segment{Text: submenuArrow, Style: style})
+	if it.HasSubmenu && w-padX >= 1 {
+		r.win.New(w-padX-1, winRow, 1, 1).Println(0, vaxis.Segment{Text: submenuArrow, Style: style})
 	}
 
 	if gutterMark(it) == "" &&
 		(it.IconData != nil || it.IconPath != "" || it.IconName != "") {
-		r.renderIcon(it, row, iconColor)
+		r.renderIcon(it, winRow, padX, iconColor)
 	}
 }
 
@@ -156,7 +239,7 @@ func gutterText(it *wire.Item) string {
 	return strings.Repeat(" ", left) + mark + strings.Repeat(" ", gutterCells-left-1)
 }
 
-func (r *listRenderer) renderIcon(it *wire.Item, row int, defaultColor color.Color) {
+func (r *listRenderer) renderIcon(it *wire.Item, row, padX int, defaultColor color.Color) {
 	kimg, cached := r.icons[it.ID]
 
 	var img image.Image
@@ -198,7 +281,7 @@ func (r *listRenderer) renderIcon(it *wire.Item, row int, defaultColor color.Col
 		logging.Log.Debug().Msgf(
 			"menus: icon cell=%dx%d px=%dx%d gutter=%d col=%d off=(%d,%d)",
 			r.cellW, r.cellH, pw, ph, gutterW, col, xOff, yOff)
-		kimg.Draw(r.win.New(col, row, gutterCells-col, iconCellHeight))
+		kimg.Draw(r.win.New(padX+col, row, gutterCells-col, iconCellHeight))
 		return
 	}
 
@@ -214,7 +297,7 @@ func (r *listRenderer) renderIcon(it *wire.Item, row int, defaultColor color.Col
 	if iw < gutterCells {
 		x = (gutterCells - iw + 1) / 2
 	}
-	kimg.Draw(r.win.New(x, row, iw, ih))
+	kimg.Draw(r.win.New(padX+x, row, iw, ih))
 }
 
 func loadIcon(path, name string, c color.Color) (image.Image, error) {

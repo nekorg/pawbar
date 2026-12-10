@@ -19,6 +19,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 	"github.com/nekorg/katnip"
+	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
@@ -103,6 +104,10 @@ type Session struct {
 	geoMu sync.Mutex
 	geo   wire.Geometry
 
+	theme   wire.MenuTheme
+	fx      *effects.Set
+	painter *effects.Painter
+
 	szMu             sync.Mutex
 	cols, rows       int
 	xPixels, yPixels int
@@ -139,6 +144,21 @@ func (s *Session) Window() vaxis.Window { return s.vx.Window() }
 // Foreground is the terminal's default foreground color, queried once
 // during warm-up so apps don't pay the OSC round-trip on the open path.
 func (s *Session) Foreground() color.RGBA { return s.fg }
+
+// Theme returns the visual theme sent on MsgOpen.
+func (s *Session) Theme() wire.MenuTheme { return s.theme }
+
+// Effects returns the loaded shader set for this menu host, or nil when shaders are off.
+func (s *Session) Effects() *effects.Set { return s.fx }
+
+// DrawEffects writes shader strip entries for this menu panel and reports whether
+// an animation frame tick is needed.
+func (s *Session) DrawEffects(entries []effects.Entry) bool {
+	if s.painter == nil {
+		return false
+	}
+	return s.painter.Draw(entries)
+}
 
 // Render flushes the current frame. The first call also reveals the
 // panel: it was rendered off-screen at its target size, so a single
@@ -213,6 +233,9 @@ func (s *Session) park() {
 
 	// Only now is it safe to blank the screen: the panel is off it, so the
 	// last frame the user saw was the menu rather than an empty box.
+	if s.painter != nil {
+		s.painter.Draw(nil)
+	}
 	s.vx.Window().Clear()
 	s.vx.Render()
 	drainEvents(s.vx)
@@ -357,6 +380,21 @@ func runHost(k *katnip.Kitty, rw io.ReadWriter) int {
 
 	fg := queryForeground(vx)
 
+	var fx *effects.Set
+	var painter *effects.Painter
+	if dir := os.Getenv(effects.Env); dir != "" {
+		if loaded, err := effects.Load(dir); err == nil {
+			if err := k.ShaderEvent(effects.Event); err == nil {
+				fx = loaded
+				painter = effects.NewPainter(vx, fx)
+			} else {
+				logging.Log.Warn().Msgf("menus: shader event: %v", err)
+			}
+		} else {
+			logging.Log.Warn().Msgf("menus: shaders: %v", err)
+		}
+	}
+
 	var enc *cbor.Encoder
 	ctrl := make(chan wire.Msg, 16)
 	if rw != nil {
@@ -404,6 +442,8 @@ func runHost(k *katnip.Kitty, rw io.ReadWriter) int {
 			vx:       vx,
 			k:        k,
 			fg:       fg,
+			fx:       fx,
+			painter:  painter,
 			enc:      enc,
 			events:   make(chan vaxis.Event, 32),
 			msgs:     make(chan wire.Msg, 16),
@@ -413,6 +453,10 @@ func runHost(k *katnip.Kitty, rw io.ReadWriter) int {
 		if open.Geo != nil {
 			s.geo = *open.Geo
 		}
+		if open.Theme != nil {
+			s.theme = *open.Theme
+		}
+		applyMenuSurface(k, s.theme)
 		// Seed the panel's measured cell metrics from the settled size. The
 		// spare is pinned to its output, so it is already at the on-screen
 		// scale even while parked; revealing it fires no resize event, so
@@ -597,4 +641,22 @@ func queryForeground(vx *vaxis.Vaxis) color.RGBA {
 	c := vx.QueryForeground()
 	rgb := c.Params()
 	return color.RGBA{R: rgb[0], G: rgb[1], B: rgb[2], A: 255}
+}
+
+func applyMenuSurface(k *katnip.Kitty, t wire.MenuTheme) {
+	if t.HasOpacity {
+		_ = k.SetOpacity(t.Opacity)
+	} else {
+		_ = k.SetOpacity(1.0)
+	}
+	cols := map[string]any{}
+	if t.HasBg {
+		cols["background"] = t.Bg
+	}
+	if t.HasFg {
+		cols["foreground"] = t.Fg
+	}
+	if len(cols) > 0 {
+		_ = k.SetColors(cols)
+	}
 }

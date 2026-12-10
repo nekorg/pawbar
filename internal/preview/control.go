@@ -19,12 +19,15 @@ type ControlReq struct {
 }
 
 type ControlResp struct {
-	OK     bool   `json:"ok"`
-	Error  string `json:"error,omitempty"`
-	Width  int    `json:"width,omitempty"`
-	Height int    `json:"height,omitempty"`
-	Cols   int    `json:"cols,omitempty"`
-	Rows   int    `json:"rows,omitempty"`
+	OK           bool   `json:"ok"`
+	Error        string `json:"error,omitempty"`
+	Width        int    `json:"width,omitempty"`
+	Height       int    `json:"height,omitempty"`
+	Cols         int    `json:"cols,omitempty"`
+	Rows         int    `json:"rows,omitempty"`
+	Edge         string `json:"edge,omitempty"`
+	MarginTop    int    `json:"margin_top,omitempty"`
+	MarginBottom int    `json:"margin_bottom,omitempty"`
 }
 
 type ControlCall struct {

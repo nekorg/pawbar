@@ -131,7 +131,7 @@ func startBroker(log zerolog.Logger, shared bool, pool menus.PoolSettings) *pane
 // none: nil suspends them until there is an instance to put a panel in again.
 // persist says the instance's pipeline uses kitty's persist texture, which
 // catchers that covered their output keep at that size until recycled.
-func (b *panelBroker) rehost(host *katnip.Host, persist bool) {
+func (b *panelBroker) rehost(host *katnip.Host, persist bool, extraEnv ...string) {
 	if b == nil {
 		return
 	}
@@ -146,8 +146,15 @@ func (b *panelBroker) rehost(host *katnip.Host, persist bool) {
 		recycle = menus.RecycleAfter
 	}
 	b.catchers.SetRecycle(recycle)
-	b.broker.Rehost(menus.Spawner(host))
+	b.broker.Rehost(menus.Spawner(host, extraEnv...))
 	b.catchers.Rehost(menus.CatcherSpawner(host))
+}
+
+func (b *panelBroker) setBarEdge(edge string) {
+	if b == nil {
+		return
+	}
+	b.catchers.SetEdge(edge)
 }
 
 // setMenu records whether c has a menu up, and keeps the catchers on screen

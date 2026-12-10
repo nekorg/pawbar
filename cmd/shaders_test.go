@@ -27,7 +27,7 @@ func shaderSupervisor(t *testing.T, on bool, avail error) (*supervisor, *[]strin
 	notify = func(summary, body string) { notes = append(notes, summary+": "+body) }
 	t.Setenv("XDG_CACHE_HOME", "/cache")
 	k := config.KittySettings{Host: config.KittyHostNone}
-	return newSupervisor(zerolog.New(io.Discard), config.OutputSel{}, nil, config.BarSettings{Kitty: k, Shaders: on}), &notes
+	return newSupervisor(zerolog.New(io.Discard), config.OutputSel{}, nil, &config.File{Bar: config.BarSettings{Kitty: k, Shaders: on}}), &notes
 }
 
 func TestShadersOffByConfigLoadNothingAndSayNothing(t *testing.T) {

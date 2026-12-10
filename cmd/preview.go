@@ -22,7 +22,8 @@ func runPreviewCmd(args []string) int {
 	wallpaper := fs.String("wallpaper", "#1a1f2b", "background hex (#rrggbb) or image path")
 	hover := fs.String("hover", "", "simulate hover on module or module:region")
 	press := fs.String("press", "", "simulate press on module or module:region")
-	waitMs := fs.Int("wait", 0, "milliseconds to wait after hover/press before capture")
+	click := fs.String("click", "", "simulate click (press+release) on module or module:region")
+	waitMs := fs.Int("wait", 0, "milliseconds to wait after hover/press/click before capture")
 	cropH := fs.Int("height", 0, "crop height in logical pixels (0 = auto bar height + margin)")
 	full := fs.Bool("full", false, "capture full virtual output instead of cropping to bar")
 	software := fs.Bool("software", false, "force software GL (llvmpipe)")
@@ -66,6 +67,7 @@ func runPreviewCmd(args []string) int {
 		Wallpaper:  *wallpaper,
 		Hover:      *hover,
 		Press:      *press,
+		Click:      *click,
 		WaitMs:     *waitMs,
 		CropHeight: *cropH,
 		Full:       *full,

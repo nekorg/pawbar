@@ -93,7 +93,7 @@ func TestEncodeTable(t *testing.T) {
 	g.Set("amount", 0.5)
 	m, _ := s.New("mix")
 	n := encode(enc, []Entry{
-		{X0: 10, X1: 50, State: Hover, Since: 1500 * time.Millisecond, Params: g},
+		{X0: 10, X1: 50, Y0: 4, Y1: 24, PadL: 6, PadR: 8, State: Hover, Since: 1500 * time.Millisecond, Params: g},
 		{X0: 1, X1: 2},
 		{X0: 60, X1: 90, Params: m},
 	})
@@ -104,12 +104,12 @@ func TestEncodeTable(t *testing.T) {
 	if f[0] != format || f[1] != 2 {
 		t.Fatalf("fields % x", f[:2])
 	}
-	want := []byte{0, 10, 0, 50, 1, Hover, 0x05, 0xdc, 0, 24, 0xff, 0xff}
-	if string(d[:12]) != string(want) {
-		t.Fatalf("entry 0 % x, want % x", d[:12], want)
+	want := []byte{0, 10, 0, 50, 1, Hover, 0x05, 0xdc, 0, 36, 0xff, 0xff, 0, 4, 0, 24, 6, 8}
+	if string(d[:18]) != string(want) {
+		t.Fatalf("entry 0 % x, want % x", d[:18], want)
 	}
-	if d[16] != 2 || binary.BigEndian.Uint16(d[20:]) != 28 || f32(d, 24) != 0.5 {
-		t.Fatalf("entry 1 or glow's block: % x", d[12:28])
+	if d[22] != 2 || binary.BigEndian.Uint16(d[26:]) != 40 || f32(d, 36) != 0.5 {
+		t.Fatalf("entry 1 or glow's block: % x", d[18:40])
 	}
 	// out of room: the table and every block have to fit, the last goes
 	small := make([]byte, 20*3)
@@ -433,15 +433,15 @@ func TestEncodeBulk(t *testing.T) {
 		t.Fatalf("encoded %d", n)
 	}
 	d := enc.Data()
-	// table 24, meter's block 16, glow's 4, then the bulk
-	if binary.BigEndian.Uint16(d[8:]) != 24 || binary.BigEndian.Uint16(d[20:]) != 40 {
-		t.Fatalf("block offsets % x", d[:24])
+	// table 36, meter's block 16, glow's 4, then the bulk
+	if binary.BigEndian.Uint16(d[8:]) != 36 || binary.BigEndian.Uint16(d[entryBytes+8:]) != 52 {
+		t.Fatalf("block offsets % x", d[:36])
 	}
-	at, n := binary.BigEndian.Uint16(d[24:]), binary.BigEndian.Uint16(d[26:])
-	if at != 44 || n != 3 || string(d[at:at+n]) != "\x0a\x14\x1e" {
-		t.Fatalf("bulk at %d len %d: % x", at, n, d[24:50])
+	at, n := binary.BigEndian.Uint16(d[36:]), binary.BigEndian.Uint16(d[38:])
+	if at != 56 || n != 3 || string(d[at:at+n]) != "\x0a\x14\x1e" {
+		t.Fatalf("bulk at %d len %d: % x", at, n, d[36:62])
 	}
-	if f32(d, 28) != 1 || f32(d, 40) != 1 {
+	if f32(d, 40) != 1 || f32(d, 52) != 1 {
 		t.Fatal("blocks around the descriptor moved")
 	}
 	// m's own block keeps a zero descriptor, encode patches the strip only
@@ -462,12 +462,12 @@ func TestEncodeDropOrder(t *testing.T) {
 		bytes int
 		x0s   []uint16
 	}{
-		// meter 12+16+4, glow 12+4 twice: 64 with bulk, 60 without
-		{"fits", 66, []uint16{1, 2, 3}},
-		{"bulk goes first", 60, []uint16{1, 2, 3}},
-		{"then the last non pointer entry", 57, []uint16{1, 2}},
-		{"pointer entries last", 30, []uint16{2}},
-		{"nothing fits", 15, []uint16{}},
+		// meter 18+16+4, glow 18+4 twice: 82 with bulk, 78 without
+		{"fits", 84, []uint16{1, 2, 3}},
+		{"bulk goes first", 78, []uint16{1, 2, 3}},
+		{"then the last non pointer entry", 75, []uint16{1, 2}},
+		{"pointer entries last", 36, []uint16{2}},
+		{"nothing fits", 21, []uint16{}},
 	} {
 		enc, err := shader.NewEncoder(make([]byte, (shader.HeaderPixels+1)*3+tc.bytes), fieldBytes)
 		if err != nil || len(enc.Data()) != tc.bytes {
@@ -488,7 +488,7 @@ func TestEncodeDropOrder(t *testing.T) {
 		// meter's levels descriptor, first in its block
 		if n > 0 && got[0] == 1 {
 			sent := binary.BigEndian.Uint16(enc.Data()[n*entryBytes+2:]) == 4
-			if sent != (tc.bytes >= 64) {
+			if sent != (tc.bytes >= 82) {
 				t.Errorf("%s: bulk sent %v", tc.name, sent)
 			}
 		}

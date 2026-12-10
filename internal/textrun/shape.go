@@ -80,8 +80,9 @@ type fontset struct {
 }
 
 type runKey struct {
-	text   string
-	aspect font.Aspect
+	text       string
+	aspect     font.Aspect
+	padL, padR int
 }
 
 type iconKey struct {
@@ -227,6 +228,11 @@ type Run struct {
 	width   fixed.Int26_6
 	ellipse fixed.Int26_6
 	cells   int
+	padL    int
+	padR    int
+	originX int
+	insetL  int
+	insetR  int
 	used    bool
 	// icon runs draw one centered glyph instead of a shaped phrase.
 	icon     bool
@@ -311,6 +317,11 @@ func (s *fontset) resolveIcon(r rune, cells int) *Run {
 // terminal cells for that frame and repaints when Notify fires. A nil Shaper
 // never shapes, which is what a bar with no shaper of its own does.
 func (sh *Shaper) Shape(text string, bold, italic bool) *Run {
+	return sh.ShapePadded(text, bold, italic, 0, 0)
+}
+
+// shapes text with explicit left/right physical pixel padding.
+func (sh *Shaper) ShapePadded(text string, bold, italic bool, padL, padR int) *Run {
 	if sh == nil {
 		return nil
 	}
@@ -318,7 +329,9 @@ func (sh *Shaper) Shape(text string, bold, italic bool) *Run {
 	if !ok {
 		return nil
 	}
-	key := runKey{text, aspectOf(bold, italic)}
+	padL = max(padL, 0)
+	padR = max(padR, 0)
+	key := runKey{text: text, aspect: aspectOf(bold, italic), padL: padL, padR: padR}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -326,7 +339,7 @@ func (sh *Shaper) Shape(text string, bold, italic bool) *Run {
 		r.used = true
 		return r
 	}
-	r := s.measure(text, key.aspect)
+	r := s.measure(text, key.aspect, padL, padR)
 	r.used = true
 	sweep(s.runs, cacheCap, func(v *Run) *bool { return &v.used })
 	s.runs[key] = r
@@ -342,10 +355,26 @@ func (r *Run) Cells() int {
 	return r.cells
 }
 
+// returns pixel insets inside the allocated cell span for shader alignment.
+func (r *Run) Insets() (int, int) {
+	if r == nil {
+		return 0, 0
+	}
+	return r.insetL, r.insetR
+}
+
+// returns physical pixel padding applied to this run.
+func (r *Run) PadPx() (int, int) {
+	if r == nil {
+		return 0, 0
+	}
+	return r.padL, r.padR
+}
+
 // measure shapes the whole phrase once and reads the cluster boundaries and
 // per-cluster advances back off the glyphs. Callers hold s.mu.
-func (s *fontset) measure(text string, aspect font.Aspect) *Run {
-	r := &Run{s: s, text: text, runes: []rune(text), aspect: aspect}
+func (s *fontset) measure(text string, aspect font.Aspect, padL, padR int) *Run {
+	r := &Run{s: s, text: text, runes: []rune(text), aspect: aspect, padL: padL, padR: padR}
 	r.fams = s.families(text)
 
 	line := s.shapeLine(r.runes, r.fams, aspect)
@@ -373,9 +402,24 @@ func (s *fontset) measure(text string, aspect font.Aspect) *Run {
 		r.ellipse += out.Advance
 	}
 
-	r.cells = (r.width.Ceil() + s.cellW - 1) / s.cellW
+	totalPx := padL + r.width.Ceil() + padR
+	r.cells = (totalPx + s.cellW - 1) / s.cellW
 	if r.cells < 1 {
 		r.cells = 1
+	}
+	if padL > 0 || padR > 0 {
+		slack := max(r.cells*s.cellW-totalPx, 0)
+		switch {
+		case padL > 0 && padR > 0:
+			r.insetL = slack / 2
+			r.insetR = slack - r.insetL
+			r.originX = r.insetL + padL
+		case padL > 0:
+			r.insetL = slack
+			r.originX = slack + padL
+		default:
+			r.insetR = slack
+		}
 	}
 	return r
 }
