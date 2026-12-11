@@ -7,6 +7,8 @@
 package tui
 
 import (
+	"fmt"
+	"image"
 	"strings"
 	"testing"
 
@@ -250,5 +252,60 @@ func TestSpanIsTheColumnsAModuleWasDrawnIn(t *testing.T) {
 	}
 	if _, _, ok := lay.Span(Hit{Side: 1, Index: 0}); ok {
 		t.Error("a slot that drew nothing has a span")
+	}
+}
+
+func TestIconCacheRetainsToggledIconsAndEvictsLRU(t *testing.T) {
+	t.Parallel()
+	win := vaxis.NewOffscreenWindowPixels(20, 1, 8, 16)
+	lay := New(win.Vx, nil, 20, config.BarSettings{
+		TruncatePriority: []string{"left", "middle", "right"},
+	}, vaxis.Style{})
+	cp := cellPx{w: 8, h: 16}
+	pix := image.NewNRGBA(image.Rect(0, 0, 16, 16))
+
+	touch := func(name string, size cellPx) *vaxis.KittyImage {
+		lay.iconFrame++
+		k := imgKey{key: name, w: size.w, h: size.h}
+		entry, ok := lay.icons[k]
+		if !ok {
+			entry = iconEntry{img: win.Vx.NewKittyPixels(pix)}
+		}
+		entry.lastFrame = lay.iconFrame
+		lay.icons[k] = entry
+		lay.pruneIcons(size)
+		return entry.img
+	}
+
+	// toggling A -> B -> A reuses the same cached image
+	imgA := touch("a", cp)
+	_ = touch("b", cp)
+	if len(lay.icons) != 2 {
+		t.Fatalf("cached icons after toggle = %d, want 2", len(lay.icons))
+	}
+	if got := touch("a", cp); got != imgA {
+		t.Fatal("toggled icon was not reused from cache")
+	}
+
+	// exceeding cap evicts oldest unseen entries while keeping newest
+	for i := range iconCacheCap + 5 {
+		touch(fmt.Sprintf("k%d", i), cp)
+	}
+	if len(lay.icons) != iconCacheCap {
+		t.Fatalf("cached icons = %d, want cap %d", len(lay.icons), iconCacheCap)
+	}
+	if _, ok := lay.icons[imgKey{key: "b", w: cp.w, h: cp.h}]; ok {
+		t.Fatal("oldest unseen icon was not evicted")
+	}
+	lastKey := imgKey{key: fmt.Sprintf("k%d", iconCacheCap+4), w: cp.w, h: cp.h}
+	if _, ok := lay.icons[lastKey]; !ok {
+		t.Fatal("most recent icon was evicted")
+	}
+
+	// cell resize flushes unseen entries from the old cell size
+	cp2 := cellPx{w: 10, h: 20}
+	touch("resized", cp2)
+	if len(lay.icons) != 1 {
+		t.Fatalf("icons after cell resize = %d, want 1", len(lay.icons))
 	}
 }

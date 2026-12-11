@@ -10,6 +10,7 @@
 package tui
 
 import (
+	"cmp"
 	"hash/maphash"
 	"image"
 	"image/color"
@@ -84,6 +85,13 @@ type imgKey struct {
 	w, h int
 }
 
+const iconCacheCap = 256
+
+type iconEntry struct {
+	img       *vaxis.KittyImage
+	lastFrame uint64
+}
+
 // cellPx is the terminal's cell size in pixels. Asking vaxis for it takes its
 // lock, so Render asks once and hands it down.
 type cellPx struct{ w, h int }
@@ -147,8 +155,10 @@ type Layout struct {
 	// there and writing them again is the most expensive nothing there is.
 	occ []bool
 
-	icons map[imgKey]*vaxis.KittyImage
-	seen  map[imgKey]bool
+	icons       map[imgKey]iconEntry
+	iconFrame   uint64
+	lastCellPx  cellPx
+	evictUnseen bool
 
 	// The rgb the terminal reports for indexed and default colours, which a
 	// rasterised run needs and a cell does not.
@@ -164,8 +174,7 @@ func New(vx *vaxis.Vaxis, sh *textrun.Shaper, w int, settings config.BarSettings
 	lay := &Layout{
 		term:         vx,
 		shaper:       sh,
-		icons:        map[imgKey]*vaxis.KittyImage{},
-		seen:         map[imgKey]bool{},
+		icons:        map[imgKey]iconEntry{},
 		colorCache:   map[vaxis.Color]color.NRGBA{},
 		colorPending: map[vaxis.Color]bool{},
 	}
@@ -1018,7 +1027,7 @@ func (lay *Layout) placeBlock(rows [][]cell, x int, mark func(int, int)) {
 // them. Nothing here decides anything; every position was settled by layout.
 func (lay *Layout) paint(win vaxis.Window) {
 	win.Clear()
-	clear(lay.seen)
+	lay.iconFrame++
 
 	var cp cellPx
 	if size := win.Vx.Size(); size.Cols > 0 && size.Rows > 0 {
@@ -1071,7 +1080,7 @@ func (lay *Layout) paint(win vaxis.Window) {
 		}
 	}
 
-	lay.pruneIcons()
+	lay.pruneIcons(cp)
 }
 
 // drawIcon places an icon segment's Kitty graphic over span columns from
@@ -1081,12 +1090,9 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 	rows := max(ic.rows, 1)
 
 	cacheKey := imgKey{key: ic.key, w: cellW, h: cellH}
-	lay.seen[cacheKey] = true
-
-	kimg, cached := lay.icons[cacheKey]
+	entry, cached := lay.icons[cacheKey]
 	if !cached {
-		kimg = win.Vx.NewKittyGraphic(ic.img)
-		lay.icons[cacheKey] = kimg
+		kimg := win.Vx.NewKittyGraphic(ic.img)
 		if cellW > 0 && cellH > 0 {
 			// vaxis resamples with a high-quality filter, so this yields a
 			// crisp icon fitted to the gutter box.
@@ -1094,7 +1100,11 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 		} else {
 			kimg.Resize(ic.span, 1)
 		}
+		entry = iconEntry{img: kimg}
 	}
+	entry.lastFrame = lay.iconFrame
+	lay.icons[cacheKey] = entry
+	kimg := entry.img
 
 	if cellW <= 0 || cellH <= 0 {
 		kimg.Draw(win.New(col, row, ic.span, rows))
@@ -1113,13 +1123,42 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 	kimg.Draw(win.New(col+ox/cellW, row+rowOff, ic.span-ox/cellW, max(rows-rowOff, 1)))
 }
 
-// pruneIcons frees Kitty graphics whose segments were not drawn this frame
-// (e.g. a tray item disappeared), so terminal image memory doesn't grow.
-func (lay *Layout) pruneIcons() {
-	for key, kimg := range lay.icons {
-		if !lay.seen[key] {
-			kimg.Destroy()
-			delete(lay.icons, key)
+// evicts unseen kitty graphics on cell resize, theme change, or above cap
+func (lay *Layout) pruneIcons(cp cellPx) {
+	resized := cp.w > 0 && cp.h > 0 && lay.lastCellPx != (cellPx{}) && cp != lay.lastCellPx
+	if cp.w > 0 && cp.h > 0 {
+		lay.lastCellPx = cp
+	}
+	if resized || lay.evictUnseen {
+		lay.evictUnseen = false
+		for key, entry := range lay.icons {
+			if entry.lastFrame != lay.iconFrame {
+				entry.img.Destroy()
+				delete(lay.icons, key)
+			}
 		}
+	}
+	if len(lay.icons) <= iconCacheCap {
+		return
+	}
+	type stale struct {
+		key   imgKey
+		frame uint64
+	}
+	var old []stale
+	for key, entry := range lay.icons {
+		if entry.lastFrame != lay.iconFrame {
+			old = append(old, stale{key: key, frame: entry.lastFrame})
+		}
+	}
+	slices.SortFunc(old, func(a, b stale) int {
+		return cmp.Compare(a.frame, b.frame)
+	})
+	for _, s := range old {
+		if len(lay.icons) <= iconCacheCap {
+			break
+		}
+		lay.icons[s.key].img.Destroy()
+		delete(lay.icons, s.key)
 	}
 }

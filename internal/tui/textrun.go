@@ -133,13 +133,13 @@ func (lay *Layout) drawTextRun(win vaxis.Window, col, row int, group []cell) {
 	}
 
 	cacheKey := imgKey{key: key, w: cellW, h: cellH * runRows}
-	lay.seen[cacheKey] = true
-	kimg, cached := lay.icons[cacheKey]
+	entry, cached := lay.icons[cacheKey]
 	if !cached {
-		kimg = win.Vx.NewKittyPixels(img)
-		lay.icons[cacheKey] = kimg
+		entry = iconEntry{img: win.Vx.NewKittyPixels(img)}
 	}
-	kimg.Draw(win.New(col, row, span, runRows))
+	entry.lastFrame = lay.iconFrame
+	lay.icons[cacheKey] = entry
+	entry.img.Draw(win.New(col, row, span, runRows))
 }
 
 // fgOf is the colour a run's ink takes. A rasterised run needs real rgb where
@@ -199,4 +199,5 @@ func (lay *Layout) ForgetColors() {
 	// Rasterised runs bake a resolved fg into the image key, so cached
 	// cells are keyed on colours that no longer exist.
 	lay.Invalidate()
+	lay.evictUnseen = true
 }
