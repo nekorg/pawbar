@@ -234,6 +234,13 @@ func parseDecl(reflection []byte, param, state string, update, pixelsFn, maskFn 
 	if params == nil || params.Type.Kind != "struct" {
 		return Decl{}, errors.New("no Params struct")
 	}
+	return parseDeclVars(params, st, update, pixelsFn, maskFn)
+}
+
+func parseDeclVars(params, st *reflVar, update, pixelsFn, maskFn bool) (Decl, error) {
+	if params == nil || params.Type.Kind != "struct" {
+		return Decl{}, errors.New("no Params struct")
+	}
 	var d Decl
 	paramsSettle := 0
 	for _, a := range append(params.Type.UserAttribs, params.UserAttribs...) {

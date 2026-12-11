@@ -1,7 +1,7 @@
 // Package effects is pawbar's shader effects: effect files declaring their
-// parameters in plain slang, checked one by one with slangc and combined
-// into one kitty pipeline, and the strip that tells the pipeline which
-// module runs which effect with what values.
+// parameters in plain slang, checked with slangc and combined into one kitty
+// pipeline, and the strip that tells the pipeline which module runs which
+// effect with what values.
 package effects
 
 import (
@@ -128,66 +128,36 @@ type loaded struct {
 	Decl Decl
 }
 
-// Install checks every effect on its own, leaves out the ones that fail and
-// writes the rest into one pipeline in o.Dir. An error means no pipeline at
-// all; a failing effect is a Problem and the others still load.
+// Install checks every effect, leaves out the ones that fail and writes the
+// rest into one pipeline in o.Dir. An error means no pipeline at all; a
+// failing effect is a Problem and the others still load.
 func Install(o Options, list []Effect) (Result, error) {
 	var res Result
-	seen := map[string]bool{}
-	var ok []Effect
-	for _, e := range list {
-		switch {
-		case !ValidName(e.Name):
-			res.Problems = append(res.Problems, Problem{e.Name, e.File, errors.New("not a valid effect name")})
-		case seen[e.Name]:
-			res.Problems = append(res.Problems, Problem{e.Name, e.File, errors.New("another effect has this name")})
-		case len(ok) == maxEffects:
-			res.Problems = append(res.Problems, Problem{e.Name, e.File, fmt.Errorf("more than %d effects", maxEffects)})
-		default:
-			seen[e.Name] = true
-			ok = append(ok, e)
-		}
-	}
+	ok, initProblems := filterEffects(list)
+	res.Problems = append(res.Problems, initProblems...)
 
 	c, err := shader.NewChecker(filepath.Join(o.Cache, "lib"), o.Kitty, map[string][]byte{library: librarySource})
 	if err != nil {
 		return res, err
 	}
-	checked := make([]checkResult, len(ok))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, runtime.NumCPU())
-	for i, e := range ok {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			checked[i] = check(c, o.Cache, e)
-		}()
-	}
-	wg.Wait()
+	defer c.Close()
 
-	var effects []loaded
-	var quiet []string
+	candidates, quiet, problems := prepareAndVerify(c, o.Cache, o.Persist, ok)
+	res.Problems = append(res.Problems, problems...)
+
+	effects := make([]loaded, 0, len(candidates))
 	files := fstest.MapFS{library: {Data: librarySource}}
 	modules := []string{library}
-	for i, e := range ok {
-		r := checked[i]
-		if r.err != nil {
-			res.Problems = append(res.Problems, Problem{e.Name, e.File, r.err})
-			continue
+	precompiled := map[string][]byte{}
+	for _, cand := range candidates {
+		effects = append(effects, cand.loaded)
+		files[cand.modFile] = &fstest.MapFile{Data: cand.modSrc}
+		modules = append(modules, cand.modFile)
+		if len(cand.modBytes) > 0 {
+			precompiled[strings.TrimSuffix(cand.modFile, ".slang")+".slang-module"] = cand.modBytes
 		}
-		// update and Pixels run in the update pass, which needs persist. not a
-		// problem: the effect is fine, this kitty is not
-		if (r.decl.Update || r.decl.Pixels) && !o.Persist {
-			quiet = append(quiet, e.Name)
-			continue
-		}
-		effects = append(effects, loaded{e, r.decl})
-		name := module(e.Name) + ".slang"
-		files[name] = &fstest.MapFile{Data: []byte(moduleSource(e, r.decl))}
-		modules = append(modules, name)
 	}
+
 	slots, bulk, pixels, history := false, false, false, 0
 	hasBg, hasBgPost := false, false
 	for _, l := range effects {
@@ -205,6 +175,13 @@ func Install(o Options, list []Effect) (Result, error) {
 	needBg := hasBg || hasBgPost
 	files[dispatcher] = &fstest.MapFile{Data: []byte(dispatcherSource(effects, needBg, hasBgPost))}
 	store := o.Persist && (slots || bulk || pixels || history > 0)
+
+	for name, b := range c.LibModules() {
+		if name == "store.slang-module" && !store {
+			continue
+		}
+		precompiled[name] = b
+	}
 
 	var textures []string
 	if store || needBg {
@@ -244,10 +221,11 @@ func Install(o Options, list []Effect) (Result, error) {
 	addGroup("", dispatcher)
 
 	pl := shader.Pipeline{
-		Textures: textures,
-		Files:    files,
-		Modules:  modules,
-		Groups:   groups,
+		Textures:    textures,
+		Files:       files,
+		Modules:     modules,
+		Groups:      groups,
+		Precompiled: precompiled,
 	}
 	res.Override, err = shader.Install(o.Dir, pl)
 	if err != nil {
@@ -272,9 +250,49 @@ func Install(o Options, list []Effect) (Result, error) {
 	return res, nil
 }
 
-type checkResult struct {
-	decl Decl
-	err  error
+// WarmCache precompiles and caches check results and .slang-module files for
+// list into o.Cache without installing a pipeline.
+func WarmCache(o Options, list []Effect) error {
+	ok, _ := filterEffects(list)
+	if len(ok) == 0 {
+		return nil
+	}
+	c, err := shader.NewChecker(filepath.Join(o.Cache, "lib"), o.Kitty, map[string][]byte{library: librarySource})
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	_, _, _ = prepareAndVerify(c, o.Cache, o.Persist, ok)
+	return nil
+}
+
+func filterEffects(list []Effect) (ok []Effect, problems []Problem) {
+	seen := map[string]bool{}
+	for _, e := range list {
+		switch {
+		case !ValidName(e.Name):
+			problems = append(problems, Problem{e.Name, e.File, errors.New("not a valid effect name")})
+		case seen[e.Name]:
+			problems = append(problems, Problem{e.Name, e.File, errors.New("another effect has this name")})
+		case len(ok) == maxEffects:
+			problems = append(problems, Problem{e.Name, e.File, fmt.Errorf("more than %d effects", maxEffects)})
+		default:
+			seen[e.Name] = true
+			ok = append(ok, e)
+		}
+	}
+	return ok, problems
+}
+
+type prepared struct {
+	loaded
+	checkPath string
+	verified  bool
+	quiet     bool
+	err       error
+	modFile   string
+	modSrc    []byte
+	modBytes  []byte
 }
 
 type cached struct {
@@ -282,73 +300,298 @@ type cached struct {
 	Decl  Decl   `json:"decl"`
 }
 
-// check reads the effect's declaration and compiles it the way kitty will,
-// both with slangc, so a run costs a few hundred ms. Results are cached by
-// everything they depend on, failures too: the same input fails the same.
-func check(c *shader.Checker, cache string, e Effect) checkResult {
+func checkCachePath(c *shader.Checker, cache string, e Effect) string {
 	h := sha256.New()
 	h.Write(c.Key())
-	// the stub carries the effect and how it gets wrapped
 	fmt.Fprintf(h, "%d\x00", genVersion)
 	h.Write([]byte(stubSource(e)))
-	path := filepath.Join(cache, "check", hex.EncodeToString(h.Sum(nil))+".json")
-	if b, err := os.ReadFile(path); err == nil {
+	return filepath.Join(cache, "check", hex.EncodeToString(h.Sum(nil))+".json")
+}
+
+func modCachePath(c *shader.Checker, cache string, modSrc []byte) string {
+	h := sha256.New()
+	h.Write(c.Key())
+	fmt.Fprintf(h, "%d\x00", genVersion)
+	h.Write(modSrc)
+	return filepath.Join(cache, "mod", hex.EncodeToString(h.Sum(nil))+".slang-module")
+}
+
+func writeCheckCache(path string, decl Decl, err error) {
+	var out cached
+	if err != nil {
+		out.Error = err.Error()
+	} else {
+		out.Decl = decl
+	}
+	b, merr := json.Marshal(out)
+	if merr != nil {
+		return
+	}
+	writeFileAtomic(path, b)
+}
+
+func writeFileAtomic(path string, data []byte) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		os.Remove(tmpName)
+	}
+}
+
+// prepareAndVerify resolves decls, compiles per-effect .slang-module ir, and
+// optimistically batch-links assembled passes. falls back to per-effect link
+// isolation only when a batch link fails.
+func prepareAndVerify(c *shader.Checker, cache string, persist bool, ok []Effect) (kept []prepared, quiet []string, problems []Problem) {
+	prep := make([]prepared, len(ok))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, runtime.NumCPU())
+	for i, e := range ok {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			prep[i] = prepareOne(c, cache, persist, e)
+		}()
+	}
+	wg.Wait()
+
+	var candidates []prepared
+	needVerify := false
+	for _, p := range prep {
+		if p.err != nil {
+			problems = append(problems, Problem{p.Name, p.File, p.err})
+			continue
+		}
+		if p.quiet {
+			quiet = append(quiet, p.Name)
+			continue
+		}
+		if !p.verified {
+			needVerify = true
+		}
+		candidates = append(candidates, p)
+	}
+	if !needVerify || len(candidates) == 0 {
+		return candidates, quiet, problems
+	}
+
+	if batchLink(c, candidates) == nil {
+		for i := range candidates {
+			if !candidates[i].verified {
+				candidates[i].verified = true
+				writeCheckCache(candidates[i].checkPath, candidates[i].Decl, nil)
+			}
+		}
+		return candidates, quiet, problems
+	}
+
+	// batch link failed: bisect per unverified effect so broken ones drop out
+	errs := make([]error, len(candidates))
+	for i := range candidates {
+		if candidates[i].verified {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			errs[i] = linkOne(c, candidates[i].loaded)
+		}()
+	}
+	wg.Wait()
+
+	kept = make([]prepared, 0, len(candidates))
+	for i, cand := range candidates {
+		if cand.verified {
+			kept = append(kept, cand)
+			continue
+		}
+		if errs[i] != nil {
+			writeCheckCache(cand.checkPath, Decl{}, errs[i])
+			problems = append(problems, Problem{cand.Name, cand.File, errs[i]})
+			continue
+		}
+		cand.verified = true
+		writeCheckCache(cand.checkPath, cand.Decl, nil)
+		kept = append(kept, cand)
+	}
+	return kept, quiet, problems
+}
+
+func prepareOne(c *shader.Checker, cache string, persist bool, e Effect) prepared {
+	p := prepared{
+		loaded:    loaded{Effect: e},
+		checkPath: checkCachePath(c, cache, e),
+	}
+	if b, err := os.ReadFile(p.checkPath); err == nil {
 		var r cached
 		if json.Unmarshal(b, &r) == nil {
 			if r.Error != "" {
-				return checkResult{err: errors.New(r.Error)}
+				p.err = errors.New(r.Error)
+				return p
 			}
-			return checkResult{decl: r.Decl}
+			p.Decl = r.Decl
+			p.verified = true
 		}
 	}
 
-	r := checkFresh(c, e)
-	var out cached
-	if r.err != nil {
-		out.Error = r.err.Error()
-	} else {
-		out.Decl = r.decl
+	if !p.verified {
+		d, err := resolveDecl(c, e)
+		if err != nil {
+			writeCheckCache(p.checkPath, Decl{}, err)
+			p.err = err
+			return p
+		}
+		p.Decl = d
 	}
-	if b, err := json.Marshal(out); err == nil && os.MkdirAll(filepath.Dir(path), 0o755) == nil {
-		os.WriteFile(path, b, 0o644)
+
+	// update and Pixels run in the update pass, which needs persist. not a
+	// problem: the effect is fine, this kitty is not
+	if (p.Decl.Update || p.Decl.Pixels) && !persist {
+		p.quiet = true
+		return p
 	}
-	return r
+
+	m := module(e.Name)
+	p.modFile = m + ".slang"
+	p.modSrc = []byte(moduleSource(e, p.Decl))
+	modFile := m + ".slang-module"
+	mPath := modCachePath(c, cache, p.modSrc)
+	if b, err := os.ReadFile(mPath); err == nil && len(b) > 0 {
+		if err := c.PutModule(modFile, b); err == nil {
+			p.modBytes = b
+			return p
+		}
+	}
+	modBytes, err := c.CompileModule(p.modFile, p.modSrc)
+	if err != nil {
+		writeCheckCache(p.checkPath, Decl{}, err)
+		p.err = err
+		return p
+	}
+	writeFileAtomic(mPath, modBytes)
+	p.modBytes = modBytes
+	return p
 }
 
-func checkFresh(c *shader.Checker, e Effect) checkResult {
+func resolveDecl(c *shader.Checker, e Effect) (Decl, error) {
+	if d, ok := builtinDecl(e.Name, e.Source); ok {
+		return d, nil
+	}
+	if d, err, ok := parseDeclFast(e.Source); ok {
+		return d, err
+	}
 	m := module(e.Name)
 	refl, err := c.Reflect("chk_"+m+".slang", []byte(stubSource(e)), checkEntry)
 	if err != nil {
-		return checkResult{err: err}
+		return Decl{}, err
 	}
 	_, update, pixels, hasMask, usesRects := shape(e.Source)
 	d, err := parseDecl(refl, paramsVar, stateVar, update, pixels, hasMask)
 	if err != nil {
-		return checkResult{err: err}
+		return Decl{}, err
 	}
 	d.UsesRects = usesRects
-	// the generated part can fail too, on names slang reserves for instance
-	if err := c.Module(m+".slang", []byte(moduleSource(e, d))); err != nil {
-		return checkResult{err: err}
+	return d, nil
+}
+
+func batchLink(c *shader.Checker, candidates []prepared) error {
+	effects := make([]loaded, len(candidates))
+	var needFx, needBg, needBgPost, needUpd bool
+	var hasBg, hasBgPost bool
+	history := 0
+	for i, cand := range candidates {
+		effects[i] = cand.loaded
+		st := cand.Decl.EffectiveStage()
+		if st == StageBg {
+			hasBg = true
+		} else if st == StageBgPost {
+			hasBgPost = true
+		}
+		history = max(history, cand.Decl.History)
+		if cand.verified {
+			continue
+		}
+		if st == StageFx || st == StageFg || cand.Decl.HasMask {
+			needFx = true
+		}
+		if st == StageBg {
+			needBg = true
+		}
+		if st == StageBgPost {
+			needBgPost = true
+		}
+		if len(cand.Decl.State) > 0 || cand.Decl.History > 0 || cand.Decl.Pixels {
+			needUpd = true
+		}
 	}
-	l := loaded{e, d}
-	if err := c.Link("lnk_"+m+".slang", []byte(linkSource(l)), checkEntry); err != nil {
-		return checkResult{err: err}
+	if needFx {
+		src := dispatcherSource(effects, hasBg || hasBgPost, hasBgPost) + entrySource
+		if err := c.Link("batch_fx.slang", []byte(src), checkEntry); err != nil {
+			return err
+		}
 	}
-	switch d.EffectiveStage() {
+	if needBg {
+		src := bgSource(effects) + entrySource
+		if err := c.Link("batch_bg.slang", []byte(src), checkEntry); err != nil {
+			return err
+		}
+	}
+	if needBgPost {
+		src := bgPostSource(effects) + entrySource
+		if err := c.Link("batch_bgp.slang", []byte(src), checkEntry); err != nil {
+			return err
+		}
+	}
+	if needUpd {
+		src := updateSource(effects, history) + entrySource
+		if err := c.Link("batch_upd.slang", []byte(src), checkEntry); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func linkOne(c *shader.Checker, l loaded) error {
+	m := module(l.Name)
+	st := l.Decl.EffectiveStage()
+	if st == StageFx || st == StageFg || l.Decl.HasMask {
+		if err := c.Link("lnk_"+m+".slang", []byte(linkSource(l)), checkEntry); err != nil {
+			return err
+		}
+	}
+	switch st {
 	case StageBg:
 		if err := c.Link("bg_"+m+".slang", []byte(linkBgSource(l)), checkEntry); err != nil {
-			return checkResult{err: err}
+			return err
 		}
 	case StageBgPost:
 		if err := c.Link("bgp_"+m+".slang", []byte(linkBgPostSource(l)), checkEntry); err != nil {
-			return checkResult{err: err}
+			return err
 		}
 	}
-	if len(d.State) > 0 || d.History > 0 || d.Pixels {
+	if len(l.Decl.State) > 0 || l.Decl.History > 0 || l.Decl.Pixels {
 		if err := c.Link("upd_"+m+".slang", []byte(linkUpdateSource(l)), checkEntry); err != nil {
-			return checkResult{err: err}
+			return err
 		}
 	}
-	return checkResult{decl: d}
+	return nil
 }
