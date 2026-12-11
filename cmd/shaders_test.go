@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nekorg/katnip/shader"
 	"github.com/nekorg/pawbar/internal/config"
@@ -254,5 +255,112 @@ func TestShaderStartupFastPathSkipsProbeAndInstall(t *testing.T) {
 	s.shaderOverrides()
 	if probes != 3 || installs != 3 || !s.persist || s.pipelineDir != previousDir {
 		t.Fatalf("restored cache: probes=%d installs=%d persist=%v dir=%s", probes, installs, s.persist, s.pipelineDir)
+	}
+}
+
+func TestAsyncShadersCompileInBackgroundWithPrewarm(t *testing.T) {
+	cache := t.TempDir()
+	s, notes := shaderSupervisor(t, true, nil)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	s.effectsDir = t.TempDir()
+	s.kitty.Host = config.KittyHostOwn
+	s.shaderSettings.Async = true
+	s.shaderSettings.PrewarmUnused = true
+
+	oldP, oldW := prewarmKitty, warmEffectCache
+	t.Cleanup(func() { prewarmKitty, warmEffectCache = oldP, oldW })
+
+	prewarmed := make(chan string, 1)
+	prewarmKitty = func(_, pl string) error {
+		prewarmed <- pl
+		return nil
+	}
+	unusedWarmed := make(chan int, 1)
+	warmEffectCache = func(_ effects.Options, list []effects.Effect) error {
+		unusedWarmed <- len(list)
+		return nil
+	}
+
+	done := make(chan struct{})
+	defer close(done)
+	if ov := s.initShaders(done); ov != nil {
+		t.Fatalf("async initShaders returned %v immediately, want nil", ov)
+	}
+	if s.shadersReadyCh == nil {
+		t.Fatal("async initShaders did not start background build")
+	}
+
+	select {
+	case res := <-s.shadersReadyCh:
+		if res.err != nil || res.override == "" {
+			t.Fatalf("async result = %+v", res)
+		}
+		ov := s.applyBuildResult(res)
+		if len(ov) != 1 || len(*notes) != 0 {
+			t.Fatalf("applyBuildResult ov=%v notes=%v", ov, *notes)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for async shader result")
+	}
+
+	select {
+	case pl := <-prewarmed:
+		if !strings.HasSuffix(pl, "katnip.pipeline") {
+			t.Fatalf("prewarmed path = %q", pl)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("expected kitty cache prewarm in async mode")
+	}
+
+	select {
+	case n := <-unusedWarmed:
+		if n == 0 {
+			t.Fatal("expected unused effects to be warmed")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for prewarm_unused")
+	}
+}
+
+func TestShadersWarmupCommand(t *testing.T) {
+	cache := t.TempDir()
+	cfgDir := t.TempDir()
+	cfgPath := filepath.Join(cfgDir, "pawbar.yaml")
+	if err := os.WriteFile(cfgPath, []byte("bar:\n  shaders: true\n  effects: glow\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("PAWBAR_CONFIG", cfgPath)
+
+	oldA, oldI, oldP, oldW := probeKitty, installEffects, prewarmKitty, warmEffectCache
+	t.Cleanup(func() { probeKitty, installEffects, prewarmKitty, warmEffectCache = oldA, oldI, oldP, oldW })
+
+	probeKitty = func(string) (shader.Kitty, error) { return shader.Kitty{Version: [3]int{0, 52, 0}}, nil }
+	installCalls, prewarmCalls, unusedCalls := 0, 0, 0
+	installEffects = func(o effects.Options, list []effects.Effect) (effects.Result, error) {
+		installCalls++
+		return effects.Result{Override: "custom_shaders=" + filepath.Join(o.Dir, "katnip.pipeline")}, nil
+	}
+	prewarmKitty = func(_, _ string) error {
+		prewarmCalls++
+		return nil
+	}
+	warmEffectCache = func(_ effects.Options, list []effects.Effect) error {
+		unusedCalls += len(list)
+		return nil
+	}
+
+	if code := runShadersCmd([]string{"warmup", "--no-kitty"}); code != 0 {
+		t.Fatalf("warmup --no-kitty exited %d", code)
+	}
+	if installCalls != 1 || prewarmCalls != 0 || unusedCalls != 0 {
+		t.Fatalf("no-kitty: install=%d prewarm=%d unused=%d", installCalls, prewarmCalls, unusedCalls)
+	}
+
+	if code := runShadersCmd([]string{"warmup", "--all"}); code != 0 {
+		t.Fatalf("warmup --all exited %d", code)
+	}
+	if installCalls != 2 || prewarmCalls != 1 || unusedCalls == 0 {
+		t.Fatalf("all: install=%d prewarm=%d unused=%d", installCalls, prewarmCalls, unusedCalls)
 	}
 }

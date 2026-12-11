@@ -60,6 +60,7 @@ type effectHost interface {
 // Effect returns a handle on the named effect. Call it once, in Init.
 func (c *Ctx) Effect(name string) *Effect {
 	fx := &Effect{ctx: c, name: name}
+	c.effects = append(c.effects, fx)
 	h, ok := c.host.(effectHost)
 	if !ok {
 		return fx
@@ -76,6 +77,34 @@ func (c *Ctx) Effect(name string) *Effect {
 		h.Fail(fmt.Sprintf("no effect %q", name))
 	}
 	return fx
+}
+
+// RebindEffects attaches unbound handles created before shaders became ready.
+// runner goroutine only.
+func (c *Ctx) RebindEffects() {
+	h, ok := c.host.(effectHost)
+	if !ok {
+		return
+	}
+	set := h.EffectSet()
+	if set == nil {
+		return
+	}
+	for _, fx := range c.effects {
+		if fx.p.Decl() != nil {
+			continue
+		}
+		if p, ok := set.New(fx.name); ok {
+			fx.p = p
+			if p.Decl().Trigger == 0 {
+				fx.start = time.Now()
+			}
+			continue
+		}
+		if !set.Missing(fx.name) {
+			h.Fail(fmt.Sprintf("no effect %q", fx.name))
+		}
+	}
 }
 
 func (fx *Effect) fail(err error) {

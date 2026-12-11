@@ -126,6 +126,7 @@ type supervisor struct {
 	persist        bool
 	shaderSettings config.ShaderSettings
 	pipelineDir    string
+	shadersReadyCh <-chan shaderBuildResult
 	omittedEffects []string
 	pendingEffects []string
 	// effectsDir is where user .slang files are loaded from.
@@ -205,7 +206,7 @@ func (s *supervisor) run() int {
 		s.panels.setBarEdge(s.cfgFile.Bar.Edge)
 	}
 	s.syncFullscreenReveal(s.fullscreenReveal)
-	s.shaders = s.shaderOverrides()
+	s.shaders = s.initShaders(ctx.Done())
 	var effectsCh <-chan struct{}
 	if s.shaders != nil {
 		effectsCh = watchEffects(ctx.Done(), s.effectsDir, s.log)
@@ -236,6 +237,25 @@ func (s *supervisor) run() int {
 		case <-reloadCh:
 			if s.reloadSelection() {
 				s.reconcile()
+			}
+
+		case res := <-s.shadersReadyCh:
+			s.shadersReadyCh = nil
+			if ov := s.applyBuildResult(res); ov != nil {
+				s.shaders = ov
+				effectsCh = watchEffects(ctx.Done(), s.effectsDir, s.log)
+				if s.host != nil {
+					if err := s.host.LoadConfig(ov...); err != nil {
+						s.log.Warn().Msgf("shaders: live load failed: %v", err)
+						notify("pawbar: shader effects are off", err.Error())
+						s.shaders = nil
+						s.pipelineDir = ""
+					} else {
+						s.panels.rehost(s.host, s.persist, effects.Env+"="+s.pipelineDir)
+						s.panels.setShadersDir(s.pipelineDir)
+						s.log.Info().Msg("shaders: activated live")
+					}
+				}
 			}
 
 		case <-effectsCh:
@@ -316,7 +336,7 @@ func (s *supervisor) reloadSelection() bool {
 	}
 	s.cfgFile = f
 	s.panels.setBarEdge(f.Bar.Edge)
-	if f.Bar.Shaders != s.shaderSettings {
+	if !f.Bar.Shaders.Equal(s.shaderSettings) {
 		s.shaderSettings = f.Bar.Shaders
 		s.log.Info().Msg("config: bar.shaders changed, restart pawbar for it to apply")
 	}

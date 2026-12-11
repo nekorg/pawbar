@@ -9,6 +9,8 @@ import (
 )
 
 func TestShaderSettings(t *testing.T) {
+	bFalse := false
+	bTrue := true
 	for _, tc := range []struct {
 		value string
 		want  ShaderSettings
@@ -18,13 +20,16 @@ func TestShaderSettings(t *testing.T) {
 		{"{compile_all: true}", ShaderSettings{Enabled: true, CompileAll: true}},
 		{"{enabled: false, compile_all: true}", ShaderSettings{CompileAll: true}},
 		{"{enabled: true, compile_all: false}", ShaderSettings{Enabled: true}},
+		{"{async: true}", ShaderSettings{Enabled: true, Async: true}},
+		{"{async: true, prewarm_kitty: false, prewarm_unused: true}", ShaderSettings{Enabled: true, Async: true, PrewarmKitty: &bFalse, PrewarmUnused: true}},
+		{"{prewarm_kitty: true}", ShaderSettings{Enabled: true, PrewarmKitty: &bTrue}},
 	} {
 		f, issues := Load([]byte("bar: {shaders: "+tc.value+"}"), "")
-		if len(issues) != 0 || f.Bar.Shaders != tc.want {
+		if len(issues) != 0 || !f.Bar.Shaders.Equal(tc.want) {
 			t.Errorf("shaders: %s = %+v, issues %v, want %+v", tc.value, f.Bar.Shaders, issues, tc.want)
 		}
 	}
-	for _, value := range []string{"{compile_all: [true]}", "{compile_alll: true}"} {
+	for _, value := range []string{"{compile_all: [true]}", "{compile_alll: true}", "{async: [true]}"} {
 		if _, issues := Load([]byte("bar: {shaders: "+value+"}"), ""); len(issues) == 0 {
 			t.Errorf("shaders: %s accepted, want config issue", value)
 		}

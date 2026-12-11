@@ -52,6 +52,9 @@ const (
 
 	// supervisor -> bar: this output has a fullscreen window (On)
 	MsgFullscreen
+
+	// supervisor -> bar: async shader pipeline is ready at Path
+	MsgShaders
 )
 
 type Msg struct {
@@ -88,6 +91,7 @@ type Client struct {
 	onDismiss    func()
 	onReveal     func(on bool, origin float64, snap bool)
 	onFullscreen func(on bool)
+	onShaders    func(dir string)
 }
 
 // Dial connects and announces which bar this is. onDismiss runs on the
@@ -120,6 +124,14 @@ func (c *Client) OnReveal(fn func(on bool, origin float64, snap bool)) {
 func (c *Client) OnFullscreen(fn func(on bool)) {
 	c.mu.Lock()
 	c.onFullscreen = fn
+	c.mu.Unlock()
+}
+
+// OnShaders sets the callback invoked on the reader goroutine when the
+// supervisor finishes compiling async shaders and loads them into kitty.
+func (c *Client) OnShaders(fn func(dir string)) {
+	c.mu.Lock()
+	c.onShaders = fn
 	c.mu.Unlock()
 }
 
@@ -175,6 +187,13 @@ func (c *Client) read() {
 			c.mu.Unlock()
 			if fn != nil {
 				fn(m.On)
+			}
+		case MsgShaders:
+			c.mu.Lock()
+			fn := c.onShaders
+			c.mu.Unlock()
+			if fn != nil {
+				fn(m.Path)
 			}
 		}
 	}

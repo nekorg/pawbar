@@ -68,13 +68,14 @@ type panelBroker struct {
 	setCatcherMode func(output string, mode menus.CatcherMode)
 	safetyTimeout  time.Duration
 
-	mu        sync.Mutex
-	closed    bool
-	bars      map[*barConn]struct{}
-	outputs   []string
-	revealCfg config.FullscreenRevealSettings
-	wmAware   bool
-	reveal    map[string]*outputReveal
+	mu         sync.Mutex
+	closed     bool
+	bars       map[*barConn]struct{}
+	outputs    []string
+	revealCfg  config.FullscreenRevealSettings
+	wmAware    bool
+	reveal     map[string]*outputReveal
+	shadersDir string
 }
 
 // barConn is one bar's connection. the session goroutine is not its only
@@ -155,6 +156,27 @@ func (b *panelBroker) setBarEdge(edge string) {
 		return
 	}
 	b.catchers.SetEdge(edge)
+}
+
+// setShadersDir remembers the active async shader pipeline dir and broadcasts
+// it to every connected bar so it activates effects in place.
+func (b *panelBroker) setShadersDir(dir string) {
+	if b == nil || dir == "" {
+		return
+	}
+	b.mu.Lock()
+	b.shadersDir = dir
+	to := make([]*barConn, 0, len(b.bars))
+	for bar := range b.bars {
+		to = append(to, bar)
+	}
+	b.mu.Unlock()
+	msg := lease.Msg{Type: lease.MsgShaders, Path: dir}
+	for _, bar := range to {
+		if err := bar.send(msg); err != nil {
+			b.log.Debug().Msgf("shaders: notifying %s: %v", label(bar.output), err)
+		}
+	}
 }
 
 // setMenu records whether c has a menu up, and keeps the catchers on screen
@@ -662,11 +684,17 @@ func (b *panelBroker) session(conn net.Conn) {
 		case lease.MsgHello:
 			b.mu.Lock()
 			bar.output = m.Output
+			sDir := b.shadersDir
 			b.recomputeCatchersLocked()
 			fsOn, fsOff := b.syncFullscreenLocked()
 			b.mu.Unlock()
 			b.sendFullscreen(fsOn, true)
 			b.sendFullscreen(fsOff, false)
+			if sDir != "" {
+				if err := bar.send(lease.Msg{Type: lease.MsgShaders, Path: sDir}); err != nil {
+					b.log.Debug().Msgf("shaders: notifying %s: %v", label(bar.output), err)
+				}
+			}
 
 		case lease.MsgPointer:
 			b.log.Debug().Msgf("menus: pointer %s %s", map[bool]string{true: "entered", false: "left"}[m.On], label(bar.output))

@@ -322,7 +322,7 @@ func (r *runner) warnEffect(key, format string, args ...any) {
 }
 
 func (r *runner) cfgEffect(name string, seen map[string]bool) *cfgEffect {
-	set := r.eng.effects
+	set := r.eng.effects.Load()
 	if set == nil {
 		return nil
 	}
@@ -349,7 +349,7 @@ func (r *runner) cfgEffect(name string, seen map[string]bool) *cfgEffect {
 }
 
 func (r *runner) applyBlockEffects(fx *module.Effects, segFx []module.Applied, data module.P, seen map[string]bool) []module.Applied {
-	if fx == nil || r.eng.effects == nil {
+	if fx == nil || r.eng.effects.Load() == nil {
 		return segFx
 	}
 	out := make([]module.Applied, 0, len(segFx)+len(fx.Order))
@@ -542,7 +542,7 @@ func (h host) Block() module.Block { return h.r.in().Table.ResolveBlock(h.r.acti
 
 func (h host) Refresh() { h.r.postNudge() }
 
-func (h host) EffectSet() *effects.Set { return h.r.eng.effects }
+func (h host) EffectSet() *effects.Set { return h.r.eng.effects.Load() }
 
 // Fail is for module mistakes the SDK catches, like an effect parameter
 // that does not exist. Runner goroutine only, as every module call is.

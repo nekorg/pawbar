@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -21,10 +22,14 @@ import (
 
 // seams for tests
 var (
-	probeKitty     = shader.Probe
-	installEffects = effects.Install
-	binStamp       = shader.BinStamp
-	notify         = func(summary, body string) {
+	probeKitty = func(kittyCmd string) (shader.Kitty, error) {
+		return shader.ProbeCached(effectsCache(), kittyCmd)
+	}
+	installEffects  = effects.Install
+	warmEffectCache = effects.WarmCache
+	prewarmKitty    = shader.PrewarmKitty
+	binStamp        = shader.BinStamp
+	notify          = func(summary, body string) {
 		cmd := exec.Command("notify-send", "-a", "pawbar", summary, body)
 		if cmd.Start() == nil {
 			go cmd.Wait()
@@ -126,37 +131,50 @@ func saveShaderStamp(cacheDir string, st shaderStamp) {
 	_ = os.Rename(name, filepath.Join(cacheDir, startupStampFile))
 }
 
-// shaderOverrides decides whether this run uses shader effects. It returns
-// the kitty option that loads them, nil when they are off, and says why
-// they are off once, in the log and as a notification, when the config
-// asked for them. Effects that fail their check are left out and reported
-// the same way, the rest still load.
-func (s *supervisor) shaderOverrides() []string {
-	if !s.shaderSettings.Enabled {
-		return nil
-	}
-	user, dprobs := effects.Discover(s.effectsDir)
+type shaderPlan struct {
+	list         []effects.Effect
+	omitted      []effects.Effect
+	omittedNames []string
+	dprobs       []effects.Problem
+	pOn, pSet    bool
+	cDir, sDir   string
+	kStamp       string
+	sStamp       string
+}
+
+type shaderBuildResult struct {
+	override    string
+	pipelineDir string
+	persist     bool
+	warnings    []string
+	badNames    []string
+	prewarmErr  error
+	err         error
+}
+
+func planShadersFor(cfg *config.File, effectsDir, kittyCmd string, compileAll bool) (shaderPlan, error) {
+	user, dprobs := effects.Discover(effectsDir)
 	list := effects.Merge(effects.Builtins(), user)
-	s.omittedEffects = nil
-	if !s.shaderSettings.CompileAll {
-		required := s.cfgFile.RequiredEffects()
-		list = slices.DeleteFunc(list, func(effect effects.Effect) bool {
+	var omitted []effects.Effect
+	var omittedNames []string
+	if !compileAll {
+		required := cfg.RequiredEffects()
+		kept := make([]effects.Effect, 0, len(list))
+		for _, effect := range list {
 			if required[effect.Name] {
-				return false
+				kept = append(kept, effect)
+			} else {
+				omitted = append(omitted, effect)
+				omittedNames = append(omittedNames, effect.Name)
 			}
-			s.omittedEffects = append(s.omittedEffects, effect.Name)
-			return true
-		})
-		slices.Sort(s.omittedEffects)
+		}
+		list = kept
+		slices.Sort(omittedNames)
 	}
 	pOn, pSet, pErr := persistOverride()
-	if pErr != nil {
-		s.log.Warn().Msgf("shaders: %v, going by kitty's version", pErr)
-	}
-
 	cDir := effectsCache()
-	kStamp, sStamp := shaderBinStamps(s.kitty.Command)
-	inputs := effects.InputHash(list, s.omittedEffects)
+	kStamp, sStamp := shaderBinStamps(kittyCmd)
+	inputs := effects.InputHash(list, omittedNames)
 	pEnv := ""
 	if pSet {
 		if pOn {
@@ -165,65 +183,278 @@ func (s *supervisor) shaderOverrides() []string {
 			pEnv = "0"
 		}
 	}
-	key := sha256.Sum256(fmt.Appendf(nil, "%q %q %q %q %q", inputs, s.kitty.Command, kStamp, sStamp, pEnv))
+	key := sha256.Sum256(fmt.Appendf(nil, "%q %q %q %q %q", inputs, kittyCmd, kStamp, sStamp, pEnv))
 	sDir := filepath.Join(cacheHome(), "pawbar", "shaders", fmt.Sprintf("%x", key))
+	return shaderPlan{
+		list:         list,
+		omitted:      omitted,
+		omittedNames: omittedNames,
+		dprobs:       dprobs,
+		pOn:          pOn,
+		pSet:         pSet,
+		cDir:         cDir,
+		sDir:         sDir,
+		kStamp:       kStamp,
+		sStamp:       sStamp,
+	}, pErr
+}
 
-	// a cached pipeline can be reused by any session with these inputs
-	if len(dprobs) == 0 && kStamp != "" && sStamp != "" {
-		if st, ok := loadShaderStamp(sDir); ok {
-			if ov, ready := effects.PipelineReady(sDir); ready && ov == st.Override {
-				for _, w := range st.Warnings {
-					s.log.Warn().Msg(w)
-				}
-				if len(st.BadNames) > 0 {
-					notify("pawbar: effects left out", strings.Join(st.BadNames, ", ")+": see the log")
-				}
-				s.log.Info().Msgf("shaders: on, persist %s", onOff(st.Persist))
-				s.persist = st.Persist
-				s.pipelineDir = sDir
-				return []string{st.Override}
-			}
+func buildShaders(plan shaderPlan, k config.KittySettings, doPrewarmKitty bool) shaderBuildResult {
+	persist, err := shaderProblem(k)
+	if err != nil {
+		return shaderBuildResult{err: err}
+	}
+	if plan.pSet {
+		persist = plan.pOn
+	}
+	res, err := installEffects(effects.Options{
+		Dir: plan.sDir, Cache: plan.cDir, Kitty: k.Command, Persist: persist, Omitted: plan.omittedNames,
+	}, plan.list)
+	if err != nil {
+		return shaderBuildResult{err: err}
+	}
+	allProbs := append(slices.Clone(plan.dprobs), res.Problems...)
+	var names, warns []string
+	for _, p := range allProbs {
+		warns = append(warns, fmt.Sprintf("shaders: %v", p))
+		names = append(names, p.Effect)
+	}
+	if len(plan.dprobs) == 0 && plan.kStamp != "" && plan.sStamp != "" {
+		saveShaderStamp(plan.sDir, shaderStamp{
+			Persist:  persist,
+			Override: res.Override,
+			Warnings: warns,
+			BadNames: names,
+		})
+	}
+	var preErr error
+	if doPrewarmKitty {
+		preErr = prewarmKitty(k.Command, filepath.Join(plan.sDir, "katnip.pipeline"))
+	}
+	return shaderBuildResult{
+		override:    res.Override,
+		pipelineDir: plan.sDir,
+		persist:     persist,
+		warnings:    warns,
+		badNames:    names,
+		prewarmErr:  preErr,
+	}
+}
+
+func (s *supervisor) applyCachedShaders(plan shaderPlan) ([]string, bool) {
+	if len(plan.dprobs) != 0 || plan.kStamp == "" || plan.sStamp == "" {
+		return nil, false
+	}
+	st, ok := loadShaderStamp(plan.sDir)
+	if !ok {
+		return nil, false
+	}
+	ov, ready := effects.PipelineReady(plan.sDir)
+	if !ready || ov != st.Override {
+		return nil, false
+	}
+	for _, w := range st.Warnings {
+		s.log.Warn().Msg(w)
+	}
+	if len(st.BadNames) > 0 {
+		notify("pawbar: effects left out", strings.Join(st.BadNames, ", ")+": see the log")
+	}
+	s.log.Info().Msgf("shaders: on, persist %s", onOff(st.Persist))
+	s.persist = st.Persist
+	s.pipelineDir = plan.sDir
+	return []string{st.Override}, true
+}
+
+func (s *supervisor) applyBuildResult(res shaderBuildResult) []string {
+	if res.err != nil {
+		s.log.Warn().Msgf("shaders: %v. shader effects are off", res.err)
+		notify("pawbar: shader effects are off", res.err.Error())
+		return nil
+	}
+	for _, w := range res.warnings {
+		s.log.Warn().Msg(w)
+	}
+	if len(res.badNames) > 0 {
+		notify("pawbar: effects left out", strings.Join(res.badNames, ", ")+": see the log")
+	}
+	if res.prewarmErr != nil {
+		s.log.Debug().Msgf("shaders: kitty cache prewarm: %v", res.prewarmErr)
+	}
+	s.log.Info().Msgf("shaders: on, persist %s", onOff(res.persist))
+	s.persist = res.persist
+	s.pipelineDir = res.pipelineDir
+	return []string{res.override}
+}
+
+func (s *supervisor) spawnUnusedPrewarm(plan shaderPlan, persist bool) {
+	if !s.shaderSettings.PrewarmUnused || len(plan.omitted) == 0 {
+		return
+	}
+	kittyCmd := s.kitty.Command
+	go func() {
+		if err := warmEffectCache(effects.Options{
+			Cache: plan.cDir, Kitty: kittyCmd, Persist: persist,
+		}, plan.omitted); err != nil {
+			s.log.Debug().Msgf("shaders: prewarm unused: %v", err)
 		}
+	}()
+}
+
+// initShaders resolves shader overrides for supervisor.run: uses the cached
+// pipeline when warm, compiles in background when async + shared kitty is on,
+// or compiles synchronously otherwise.
+func (s *supervisor) initShaders(done <-chan struct{}) []string {
+	if !s.shaderSettings.Enabled {
+		return nil
+	}
+	plan, pErr := planShadersFor(s.cfgFile, s.effectsDir, s.kitty.Command, s.shaderSettings.CompileAll)
+	if pErr != nil {
+		s.log.Warn().Msgf("shaders: %v, going by kitty's version", pErr)
+	}
+	s.omittedEffects = plan.omittedNames
+
+	if ov, ok := s.applyCachedShaders(plan); ok {
+		s.spawnUnusedPrewarm(plan, s.persist)
+		return ov
 	}
 
-	persist, err := shaderProblem(s.kitty)
-	if err == nil {
-		if pSet {
-			persist = pOn
-		}
-		var res effects.Result
-		res, err = installEffects(effects.Options{
-			Dir: sDir, Cache: cDir, Kitty: s.kitty.Command, Persist: persist, Omitted: s.omittedEffects,
-		}, list)
-		if err == nil {
-			allProbs := append(dprobs, res.Problems...)
-			var names, warns []string
-			for _, p := range allProbs {
-				msg := fmt.Sprintf("shaders: %v", p)
-				s.log.Warn().Msg(msg)
-				warns = append(warns, msg)
-				names = append(names, p.Effect)
+	if s.shaderSettings.Async && s.kitty.Shared() {
+		s.log.Info().Msg("shaders: compiling in background")
+		ch := make(chan shaderBuildResult, 1)
+		s.shadersReadyCh = ch
+		k := s.kitty
+		doPrewarm := s.shaderSettings.PrewarmKittyEnabled()
+		prewarmUnused := s.shaderSettings.PrewarmUnused
+		go func() {
+			res := buildShaders(plan, k, doPrewarm)
+			select {
+			case ch <- res:
+			case <-done:
+				return
 			}
-			if len(names) > 0 {
-				notify("pawbar: effects left out", strings.Join(names, ", ")+": see the log")
+			if res.err == nil && prewarmUnused && len(plan.omitted) > 0 {
+				if err := warmEffectCache(effects.Options{
+					Cache: plan.cDir, Kitty: k.Command, Persist: res.persist,
+				}, plan.omitted); err != nil {
+					s.log.Debug().Msgf("shaders: prewarm unused: %v", err)
+				}
 			}
-			if len(dprobs) == 0 && kStamp != "" && sStamp != "" {
-				saveShaderStamp(sDir, shaderStamp{
-					Persist:  persist,
-					Override: res.Override,
-					Warnings: warns,
-					BadNames: names,
-				})
-			}
-			s.log.Info().Msgf("shaders: on, persist %s", onOff(persist))
-			s.persist = persist
-			s.pipelineDir = sDir
-			return []string{res.Override}
-		}
+		}()
+		return nil
 	}
-	s.log.Warn().Msgf("shaders: %v. shader effects are off", err)
-	notify("pawbar: shader effects are off", err.Error())
-	return nil
+
+	ov := s.applyBuildResult(buildShaders(plan, s.kitty, false))
+	if ov != nil {
+		s.spawnUnusedPrewarm(plan, s.persist)
+	}
+	return ov
+}
+
+// shaderOverrides decides synchronously whether this run uses shader effects.
+func (s *supervisor) shaderOverrides() []string {
+	if !s.shaderSettings.Enabled {
+		return nil
+	}
+	plan, pErr := planShadersFor(s.cfgFile, s.effectsDir, s.kitty.Command, s.shaderSettings.CompileAll)
+	if pErr != nil {
+		s.log.Warn().Msgf("shaders: %v, going by kitty's version", pErr)
+	}
+	s.omittedEffects = plan.omittedNames
+	if ov, ok := s.applyCachedShaders(plan); ok {
+		return ov
+	}
+	return s.applyBuildResult(buildShaders(plan, s.kitty, false))
+}
+
+// runShadersCmd implements `pawbar shaders <subcommand>`.
+func runShadersCmd(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: pawbar shaders warmup [--all] [--no-kitty] [--config path]")
+		return 2
+	}
+	switch args[0] {
+	case "warmup":
+		return runShadersWarmup(args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "unknown shaders command %q (valid: warmup)\n", args[0])
+		return 2
+	}
+}
+
+func runShadersWarmup(args []string) int {
+	fs := flag.NewFlagSet("shaders warmup", flag.ContinueOnError)
+	cfgFlag := fs.String("config", "", "config file `path`")
+	allFlag := fs.Bool("all", false, "also precompile unused built-in and user effects into cache")
+	noKitty := fs.Bool("no-kitty", false, "skip warming kitty's glsl shader cache")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *cfgFlag != "" {
+		os.Setenv("PAWBAR_CONFIG", *cfgFlag)
+	}
+
+	t0 := time.Now()
+	cfgPath := configPath()
+	f, issues := config.Read(cfgPath)
+	if issues.Fatal() {
+		for _, is := range issues {
+			fmt.Fprintf(os.Stderr, "%s:%s\n", cfgPath, is.Error())
+		}
+		return 1
+	}
+
+	effectsDir := f.Bar.ResolveEffectsDir(cfgPath)
+	plan, pErr := planShadersFor(f, effectsDir, f.Bar.Kitty.Command, f.Bar.Shaders.CompileAll)
+	if pErr != nil {
+		fmt.Fprintf(os.Stderr, "shaders: %v, going by kitty's version\n", pErr)
+	}
+
+	tBuild := time.Now()
+	res := buildShaders(plan, f.Bar.Kitty, false)
+	if res.err != nil {
+		fmt.Fprintf(os.Stderr, "shaders warmup: %v\n", res.err)
+		return 1
+	}
+	buildDur := time.Since(tBuild)
+	for _, w := range res.warnings {
+		fmt.Fprintln(os.Stderr, w)
+	}
+
+	var kittyDur time.Duration
+	wantKitty := !*noKitty && f.Bar.Shaders.PrewarmKittyEnabled()
+	if wantKitty {
+		tKitty := time.Now()
+		if err := prewarmKitty(f.Bar.Kitty.Command, filepath.Join(res.pipelineDir, "katnip.pipeline")); err != nil {
+			fmt.Fprintf(os.Stderr, "shaders warmup: kitty cache prewarm failed: %v\n", err)
+			return 1
+		}
+		kittyDur = time.Since(tKitty)
+	}
+
+	var extraDur time.Duration
+	extraCount := 0
+	if *allFlag && len(plan.omitted) > 0 {
+		tExtra := time.Now()
+		if err := warmEffectCache(effects.Options{
+			Cache: plan.cDir, Kitty: f.Bar.Kitty.Command, Persist: res.persist,
+		}, plan.omitted); err != nil {
+			fmt.Fprintf(os.Stderr, "shaders warmup: warming unused effects: %v\n", err)
+			return 1
+		}
+		extraCount = len(plan.omitted)
+		extraDur = time.Since(tExtra)
+	}
+
+	var parts []string
+	parts = append(parts, fmt.Sprintf("%d effect(s) in %s", len(plan.list), buildDur.Round(time.Millisecond)))
+	if wantKitty {
+		parts = append(parts, fmt.Sprintf("kitty cache in %s", kittyDur.Round(time.Millisecond)))
+	}
+	if extraCount > 0 {
+		parts = append(parts, fmt.Sprintf("%d extra effect(s) in %s", extraCount, extraDur.Round(time.Millisecond)))
+	}
+	fmt.Printf("shaders warmup: %s (total %s)\n", strings.Join(parts, ", "), time.Since(t0).Round(time.Millisecond))
+	return 0
 }
 
 func (s *supervisor) reportPendingEffects() {

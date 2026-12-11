@@ -35,9 +35,10 @@ type Host interface {
 // Ctx is a module instance's handle to the runtime. It is only valid on
 // the module goroutine (inside Init, hooks, and source handlers).
 type Ctx struct {
-	host  Host
-	opts  any
-	verbs map[string]func(VerbArgs) error
+	host    Host
+	opts    any
+	verbs   map[string]func(VerbArgs) error
+	effects []*Effect
 }
 
 // NewCtx builds a module context. Runtime use.

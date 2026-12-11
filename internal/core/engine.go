@@ -59,8 +59,8 @@ type Engine struct {
 	hoverRegion string
 	pressed     *runner
 
-	// set before Start, read by every runner
-	effects *effects.Set
+	// read by runners; swapped via SetEffects or ApplyEffects
+	effects atomic.Pointer[effects.Set]
 	factory func(*config.Instance) module.Module
 	vars    atomic.Pointer[map[string]string]
 	barFont atomic.Pointer[module.FontSpec]
@@ -85,7 +85,26 @@ func (e *Engine) DefaultFont() *module.FontSpec {
 
 // SetEffects gives modules the effects the bar's pipeline holds. Call it
 // before Start; nil, the default, makes every effect handle inert.
-func (e *Engine) SetEffects(s *effects.Set) { e.effects = s }
+func (e *Engine) SetEffects(s *effects.Set) { e.effects.Store(s) }
+
+// ApplyEffects swaps the active effect set on a running engine and nudges
+// every live runner to rebind module handles and re-render with config effects.
+func (e *Engine) ApplyEffects(s *effects.Set) {
+	e.effects.Store(s)
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	for _, side := range e.sides {
+		for _, r := range side {
+			r.post(func() {
+				r.cfgFx = nil
+				clear(r.fxWarned)
+				if r.ctx != nil {
+					r.ctx.RebindEffects()
+				}
+			})
+		}
+	}
+}
 
 // overrides module instantiation for deterministic preview fixtures.
 func (e *Engine) SetModuleFactory(fn func(*config.Instance) module.Module) { e.factory = fn }

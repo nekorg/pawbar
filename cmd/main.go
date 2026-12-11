@@ -62,6 +62,8 @@ func Pawbar() {
 			os.Exit(runPreviewCmd(os.Args[2:]))
 		case "screenshot":
 			os.Exit(runScreenshotCmd(os.Args[2:]))
+		case "shaders":
+			os.Exit(runShadersCmd(os.Args[2:]))
 		}
 	}
 
@@ -94,8 +96,10 @@ func Pawbar() {
 			os.Exit(runPreviewCmd(args[1:]))
 		case "screenshot":
 			os.Exit(runScreenshotCmd(args[1:]))
+		case "shaders":
+			os.Exit(runShadersCmd(args[1:]))
 		}
-		fmt.Fprintf(os.Stderr, "unknown command %q (valid: defaults, preview, screenshot)\n", args[0])
+		fmt.Fprintf(os.Stderr, "unknown command %q (valid: defaults, preview, screenshot, shaders)\n", args[0])
 		os.Exit(2)
 	}
 
@@ -476,14 +480,16 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 
 	// the supervisor sets this only when it loaded the pipeline into our kitty
 	var fx *effects.Set
-	if dir := os.Getenv(effects.Env); dir != "" {
+	curShaderDir := os.Getenv(effects.Env)
+	if curShaderDir != "" {
 		var err error
-		if fx, err = effects.Load(dir); err == nil {
+		if fx, err = effects.Load(curShaderDir); err == nil {
 			err = kitty.ShaderEvent(effects.Event)
 		}
 		if err != nil {
 			log.Warn().Msgf("shaders: %v", err)
 			fx = nil
+			curShaderDir = ""
 		}
 	}
 	applyBarSurface(kitty, bar.Settings, fx.HasBg())
@@ -492,8 +498,11 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 	// that swaps it reaches them
 	var themeVars atomic.Pointer[map[string]string]
 	themeVars.Store(&bar.Vars)
-	if fx != nil {
-		fx.Theme = func(name string) (r, g, b float64, ok bool) {
+	bindEffectTheme := func(set *effects.Set) {
+		if set == nil {
+			return
+		}
+		set.Theme = func(name string) (r, g, b float64, ok bool) {
 			v, ok := (*themeVars.Load())[name]
 			if !ok {
 				return 0, 0, 0, false
@@ -505,6 +514,7 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 			return 0, 0, 0, false
 		}
 	}
+	bindEffectTheme(fx)
 
 	defer func() {
 		p := recover()
@@ -1184,6 +1194,17 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 		fullscreenCh <- on
 		fsMu.Unlock()
 	})
+	shadersReadyCh := make(chan string, 1)
+	var shadersMu sync.Mutex
+	menus.SetShadersHandler(func(dir string) {
+		shadersMu.Lock()
+		select {
+		case <-shadersReadyCh:
+		default:
+		}
+		shadersReadyCh <- dir
+		shadersMu.Unlock()
+	})
 	menus.Connect()
 
 	var (
@@ -1373,6 +1394,35 @@ func mainLoop(kitty *katnip.Kitty, rw io.ReadWriter) int {
 
 		case s := <-engine.Restarts():
 			engine.RestartSlot(s)
+
+		case dir := <-shadersReadyCh:
+			if dir == "" || (fx != nil && dir == curShaderDir) {
+				continue
+			}
+			loadedFx, err := effects.Load(dir)
+			if err == nil {
+				err = kitty.ShaderEvent(effects.Event)
+			}
+			if err != nil {
+				log.Warn().Msgf("shaders: live activation: %v", err)
+				continue
+			}
+			fx = loadedFx
+			curShaderDir = dir
+			bindEffectTheme(fx)
+			engine.ApplyEffects(fx)
+			painter = effects.NewPainter(vx, fx)
+			glowOn = fx.Has("glow")
+			glowFx, _ = fx.New("glow")
+			revFx, revOn = loadRevealEffect(fx, bar.Settings.FullscreenReveal.Effect, log)
+			if layer, _ := revAnim.SyncEffect(revOn, bar.Settings.FullscreenReveal.Duration); layer != "" {
+				setBarLayer(layer)
+			}
+			barFx = map[string]*staticFxInst{}
+			groupFx = map[int]map[string]*staticFxInst{}
+			bgBackdropSynced = false
+			applyBarSurface(kitty, bar.Settings, fx.HasBg())
+			render()
 
 		case fsOn := <-fullscreenCh:
 			if revAnim.SetFullscreen(fsOn, revOn, bar.Settings.FullscreenReveal.Duration) {

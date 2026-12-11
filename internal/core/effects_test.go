@@ -228,3 +228,62 @@ left:
 		t.Fatal("expected dynamic template update to change meter params and state")
 	}
 }
+
+func TestApplyEffectsLiveRebind(t *testing.T) {
+	if _, ok := module.Lookup("corefx"); !ok {
+		module.Register(module.Def{
+			Name: "corefx",
+			New:  func() module.Module { return &fxMod{} },
+		})
+	}
+	res, err := effects.Install(effects.Options{
+		Dir:     filepath.Join(t.TempDir(), "fx"),
+		Cache:   filepath.Join(t.TempDir(), "cache"),
+		Persist: false,
+	}, effects.Builtins())
+	if err != nil {
+		t.Skipf("effects install unavailable: %v", err)
+	}
+
+	src := `
+left:
+  - corefx:
+      format: "a"
+      effects:
+        fade: true
+`
+	f, issues := config.Load([]byte(src), "test.yaml")
+	if len(issues) != 0 {
+		t.Fatalf("load: %v", issues)
+	}
+	bar, ci := config.Compile(f)
+	if len(ci) != 0 {
+		t.Fatalf("compile: %v", ci)
+	}
+
+	// start with nil effects (async startup mode)
+	eng := New(bar, zerolog.New(io.Discard))
+	eng.Start()
+	t.Cleanup(eng.Stop)
+
+	select {
+	case u := <-eng.Updates():
+		if len(u.Widest()) == 0 || len(u.Widest()[0].Effects) != 0 {
+			t.Fatalf("before ApplyEffects, got effects %v", effectNames(u.Widest()[0].Effects))
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for initial render")
+	}
+
+	// live-apply effects after startup; both module handle (meter) and config (fade) attach
+	eng.ApplyEffects(res.Set)
+	select {
+	case u := <-eng.Updates():
+		names := effectNames(u.Widest()[0].Effects)
+		if len(names) != 2 || names[0] != "meter" || names[1] != "fade" {
+			t.Fatalf("after ApplyEffects, got %v, want [meter fade]", names)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for post-ApplyEffects render")
+	}
+}

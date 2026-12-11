@@ -108,8 +108,23 @@ const (
 
 // a shader settings map enables shaders by default.
 type ShaderSettings struct {
-	Enabled    bool `yaml:"enabled"`
-	CompileAll bool `yaml:"compile_all"`
+	Enabled       bool  `yaml:"enabled"`
+	CompileAll    bool  `yaml:"compile_all"`
+	Async         bool  `yaml:"async"`
+	PrewarmKitty  *bool `yaml:"prewarm_kitty"`
+	PrewarmUnused bool  `yaml:"prewarm_unused"`
+}
+
+func (s ShaderSettings) PrewarmKittyEnabled() bool {
+	return s.PrewarmKitty == nil || *s.PrewarmKitty
+}
+
+func (s ShaderSettings) Equal(o ShaderSettings) bool {
+	return s.Enabled == o.Enabled &&
+		s.CompileAll == o.CompileAll &&
+		s.Async == o.Async &&
+		s.PrewarmKittyEnabled() == o.PrewarmKittyEnabled() &&
+		s.PrewarmUnused == o.PrewarmUnused
 }
 
 func (s *ShaderSettings) UnmarshalYAML(n *yaml.Node) error {
@@ -122,12 +137,20 @@ func (s *ShaderSettings) UnmarshalYAML(n *yaml.Node) error {
 		*s = ShaderSettings{Enabled: on}
 	case yaml.MappingNode:
 		for k := range mappingPairs(n) {
-			if k.Value != "enabled" && k.Value != "compile_all" {
+			switch k.Value {
+			case "enabled", "compile_all", "async", "prewarm_kitty", "prewarm_unused":
+			default:
 				return fmt.Errorf("shaders: unknown key %q", k.Value)
 			}
 		}
 		type settings ShaderSettings
-		raw := settings{Enabled: true, CompileAll: s.CompileAll}
+		raw := settings{
+			Enabled:       true,
+			CompileAll:    s.CompileAll,
+			Async:         s.Async,
+			PrewarmKitty:  s.PrewarmKitty,
+			PrewarmUnused: s.PrewarmUnused,
+		}
 		if err := n.Decode(&raw); err != nil {
 			return err
 		}

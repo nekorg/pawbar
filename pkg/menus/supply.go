@@ -55,6 +55,7 @@ var (
 	source       panelSource
 	onReveal     func(on bool, origin float64, snap bool)
 	onFullscreen func(on bool)
+	onShaders    func(dir string)
 )
 
 // Connect attaches the bar to the supervisor's panel broker. Call it once
@@ -86,6 +87,18 @@ func SetFullscreenHandler(fn func(on bool)) {
 	}
 }
 
+// SetShadersHandler installs the callback invoked when the supervisor loads
+// an async-compiled shader pipeline into kitty.
+func SetShadersHandler(fn func(dir string)) {
+	sourceMu.Lock()
+	onShaders = fn
+	s := source
+	sourceMu.Unlock()
+	if l, ok := s.(*leased); ok {
+		l.client.OnShaders(fn)
+	}
+}
+
 // PointerPresent reports the pointer entering or leaving this bar. The
 // spares live on the output the pointer is on — there is one cursor, so
 // that is the only bar whose menus can be opened next.
@@ -112,6 +125,9 @@ func dial() panelSource {
 	}
 	if onFullscreen != nil {
 		c.OnFullscreen(onFullscreen)
+	}
+	if onShaders != nil {
+		c.OnShaders(onShaders)
 	}
 	return &leased{client: c}
 }
