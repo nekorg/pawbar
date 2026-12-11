@@ -174,6 +174,23 @@ func TestSproutPureRegistriesLoadedAndUnsafeExcluded(t *testing.T) {
 			t.Errorf("unsafe sprout function %q must not be registered", banned)
 		}
 	}
+
+	// go text/template built-ins (notably slice) must never be shadowed by sprout
+	for name := range goTemplateBuiltins {
+		if _, exists := templateFuncs[name]; exists {
+			t.Errorf("go template builtin %q must not be shadowed in templateFuncs", name)
+		}
+	}
+
+	// recursive string slicing template (go stdlib slice syntax) must still work
+	trimTpl := MustTemplate(`{{define "trimSuffix"}}{{if and (ne . "") (ne . " - Firefox")}}{{slice . 0 1}}{{template "trimSuffix" (slice . 1)}}{{end}}{{end}}{{template "trimSuffix" .title}}`)
+	trimmed, err := trimTpl.Render(P{"title": "Docs - Firefox"})
+	if err != nil {
+		t.Fatalf("trimSuffix failed: %v", err)
+	}
+	if trimmed != "Docs" {
+		t.Fatalf("got %q, want %q", trimmed, "Docs")
+	}
 }
 
 func TestTooltipYAMLAndRender(t *testing.T) {

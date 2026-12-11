@@ -428,6 +428,14 @@ const (
 
 var templateFuncs = buildTemplateFuncs()
 
+// go text/template built-ins that sprout must never shadow
+var goTemplateBuiltins = map[string]bool{
+	"and": true, "call": true, "html": true, "index": true, "slice": true,
+	"js": true, "len": true, "not": true, "or": true,
+	"print": true, "printf": true, "println": true, "urlquery": true,
+	"eq": true, "ge": true, "gt": true, "le": true, "lt": true, "ne": true,
+}
+
 func buildTemplateFuncs() template.FuncMap {
 	fm := make(template.FuncMap)
 	h := sprout.New(sprout.WithRegistries(
@@ -441,6 +449,9 @@ func buildTemplateFuncs() template.FuncMap {
 		sprouttime.NewRegistry(),
 	))
 	for k, v := range h.Build() {
+		if goTemplateBuiltins[k] {
+			continue
+		}
 		fm[k] = v
 	}
 
