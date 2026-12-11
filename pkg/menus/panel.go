@@ -134,10 +134,23 @@ func panelConfig(mon outputs.Monitor) katnip.Config {
 // spawnHostPanel starts a menu host in its own kitty process. Used when
 // panels are not sharing an instance; see [Spawner] for the shared path.
 func spawnHostPanel(mon outputs.Monitor) (*katnip.Panel, error) {
+	return spawnHostPanelWith(mon, os.Getenv("PAWBAR_KITTY_CMD"))
+}
+
+// StandaloneSpawner returns a spawn function that starts each menu host in its
+// own kitty process using kittyCmd.
+func StandaloneSpawner(kittyCmd string) func(outputs.Monitor) (*katnip.Panel, error) {
+	return func(mon outputs.Monitor) (*katnip.Panel, error) {
+		return spawnHostPanelWith(mon, kittyCmd)
+	}
+}
+
+func spawnHostPanelWith(mon outputs.Monitor, kittyCmd string) (*katnip.Panel, error) {
 	cfg := panelConfig(mon)
 	cfg.ConfigFile = "NONE"
 	cfg.StartAsHidden = true
 	cfg.KittyOverrides = PanelOverrides
+	cfg.KittyCmd = kittyCmd
 
 	kn := katnip.NewPanel(hostInstance, cfg)
 	if err := kn.Start(); err != nil {

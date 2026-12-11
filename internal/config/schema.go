@@ -474,6 +474,9 @@ func (k KittySettings) Shared() bool { return k.Host == KittyHostOwn }
 const (
 	KittyHostOwn  = "own"
 	KittyHostNone = "none"
+
+	// KittyCmdEnv overrides bar.kitty.command when set.
+	KittyCmdEnv = "PAWBAR_KITTY_CMD"
 )
 
 func (k *KittySettings) fillDefaults() {
@@ -483,7 +486,9 @@ func (k *KittySettings) fillDefaults() {
 	if k.Config == "" {
 		k.Config = "inherit"
 	}
-	if k.Command == "" {
+	if v := os.Getenv(KittyCmdEnv); v != "" {
+		k.Command = v
+	} else if k.Command == "" {
 		k.Command = "kitty"
 	}
 }

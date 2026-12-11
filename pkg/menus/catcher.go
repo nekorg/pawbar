@@ -65,9 +65,22 @@ func CatcherSpawner(host *katnip.Host) func(outputs.Monitor) (*katnip.Panel, err
 
 // spawnCatcherPanel gives a catcher its own kitty, see-through from the start.
 func spawnCatcherPanel(mon outputs.Monitor) (*katnip.Panel, error) {
+	return spawnCatcherPanelWith(mon, os.Getenv("PAWBAR_KITTY_CMD"))
+}
+
+// StandaloneCatcherSpawner returns a spawn function that starts each catcher in
+// its own kitty process using kittyCmd.
+func StandaloneCatcherSpawner(kittyCmd string) func(outputs.Monitor) (*katnip.Panel, error) {
+	return func(mon outputs.Monitor) (*katnip.Panel, error) {
+		return spawnCatcherPanelWith(mon, kittyCmd)
+	}
+}
+
+func spawnCatcherPanelWith(mon outputs.Monitor, kittyCmd string) (*katnip.Panel, error) {
 	cfg := catcherConfig(mon)
 	cfg.ConfigFile = "NONE"
 	cfg.KittyOverrides = append(slices.Clone(PanelOverrides), "background_opacity=0")
+	cfg.KittyCmd = kittyCmd
 	p := katnip.NewPanel(catcherInstance, cfg)
 	if err := p.Start(); err != nil {
 		return nil, err

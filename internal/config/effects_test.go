@@ -208,3 +208,23 @@ func TestEffectsYAMLRejectsBadValues(t *testing.T) {
 		}
 	}
 }
+
+func TestKittyCmdEnvOverride(t *testing.T) {
+	t.Setenv(KittyCmdEnv, "")
+	f, issues := Load([]byte("bar:\n  kitty:\n    command: /from/yaml\n"), "test.yaml")
+	if issues.Fatal() {
+		t.Fatalf("unexpected issues: %v", issues)
+	}
+	if f.Bar.Kitty.Command != "/from/yaml" {
+		t.Fatalf("yaml command = %q, want /from/yaml", f.Bar.Kitty.Command)
+	}
+
+	t.Setenv(KittyCmdEnv, "/from/env/kitty")
+	f, issues = Load([]byte("bar:\n  kitty:\n    command: /from/yaml\n"), "test.yaml")
+	if issues.Fatal() {
+		t.Fatalf("unexpected issues: %v", issues)
+	}
+	if f.Bar.Kitty.Command != "/from/env/kitty" {
+		t.Fatalf("env override command = %q, want /from/env/kitty", f.Bar.Kitty.Command)
+	}
+}

@@ -201,7 +201,7 @@ func (s *supervisor) run() int {
 
 	// There is no instance yet: the first bar brings it up. Until then the
 	// pool has nowhere to put a spare, which is what a nil spawner means.
-	s.panels = startBroker(s.log, s.kitty.Shared(), s.menus)
+	s.panels = startBroker(s.log, s.kitty.Shared(), s.kitty.Command, s.menus)
 	if s.cfgFile != nil {
 		s.panels.setBarEdge(s.cfgFile.Bar.Edge)
 	}
@@ -251,7 +251,7 @@ func (s *supervisor) run() int {
 						s.shaders = nil
 						s.pipelineDir = ""
 					} else {
-						s.panels.rehost(s.host, s.persist, effects.Env+"="+s.pipelineDir)
+						s.panels.rehost(s.host, s.persist, s.menuEnv()...)
 						s.panels.setShadersDir(s.pipelineDir)
 						s.log.Info().Msg("shaders: activated live")
 					}
@@ -296,12 +296,19 @@ func (s *supervisor) startHost(cfg katnip.Config) (*katnip.Panel, error) {
 	}()
 
 	// The pool had nowhere to put a spare until now.
-	var menuEnv []string
-	if s.shaders != nil {
-		menuEnv = append(menuEnv, effects.Env+"="+s.pipelineDir)
-	}
-	s.panels.rehost(s.host, s.persist, menuEnv...)
+	s.panels.rehost(s.host, s.persist, s.menuEnv()...)
 	return first, nil
+}
+
+func (s *supervisor) menuEnv() []string {
+	var env []string
+	if s.shaders != nil {
+		env = append(env, effects.Env+"="+s.pipelineDir)
+	}
+	if v := os.Getenv(config.KittyCmdEnv); v != "" {
+		env = append(env, config.KittyCmdEnv+"="+v)
+	}
+	return env
 }
 
 // dropHost forgets an instance that died. Every panel went with it, so they
@@ -483,6 +490,9 @@ func (s *supervisor) startKitty(name string) (*barPanel, error) {
 	if v := os.Getenv(preview.ControlEnv); v != "" {
 		cfg.Env = append(cfg.Env, preview.ControlEnv+"="+v)
 	}
+	if v := os.Getenv(config.KittyCmdEnv); v != "" {
+		cfg.Env = append(cfg.Env, config.KittyCmdEnv+"="+v)
+	}
 
 	var (
 		p   *katnip.Panel
@@ -490,6 +500,7 @@ func (s *supervisor) startKitty(name string) (*barPanel, error) {
 	)
 	switch {
 	case !s.kitty.Shared():
+		cfg.KittyCmd = s.kitty.Command
 		cfg.KittyOverrides = append(append(fontOverride(s.font), menus.PanelOverrides...), s.shaders...)
 		p = katnip.NewPanel("pawbar", cfg)
 		err = p.Start()

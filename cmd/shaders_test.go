@@ -331,18 +331,25 @@ func TestShadersWarmupCommand(t *testing.T) {
 	}
 	t.Setenv("XDG_CACHE_HOME", cache)
 	t.Setenv("PAWBAR_CONFIG", cfgPath)
+	t.Setenv(config.KittyCmdEnv, "/custom/kitty-master")
 
 	oldA, oldI, oldP, oldW := probeKitty, installEffects, prewarmKitty, warmEffectCache
 	t.Cleanup(func() { probeKitty, installEffects, prewarmKitty, warmEffectCache = oldA, oldI, oldP, oldW })
 
-	probeKitty = func(string) (shader.Kitty, error) { return shader.Kitty{Version: [3]int{0, 52, 0}}, nil }
+	var gotProbe, gotInstall, gotPrewarm string
+	probeKitty = func(cmd string) (shader.Kitty, error) {
+		gotProbe = cmd
+		return shader.Kitty{Version: [3]int{0, 52, 0}}, nil
+	}
 	installCalls, prewarmCalls, unusedCalls := 0, 0, 0
 	installEffects = func(o effects.Options, list []effects.Effect) (effects.Result, error) {
 		installCalls++
+		gotInstall = o.Kitty
 		return effects.Result{Override: "custom_shaders=" + filepath.Join(o.Dir, "katnip.pipeline")}, nil
 	}
-	prewarmKitty = func(_, _ string) error {
+	prewarmKitty = func(cmd, _ string) error {
 		prewarmCalls++
+		gotPrewarm = cmd
 		return nil
 	}
 	warmEffectCache = func(_ effects.Options, list []effects.Effect) error {
@@ -362,5 +369,8 @@ func TestShadersWarmupCommand(t *testing.T) {
 	}
 	if installCalls != 2 || prewarmCalls != 1 || unusedCalls == 0 {
 		t.Fatalf("all: install=%d prewarm=%d unused=%d", installCalls, prewarmCalls, unusedCalls)
+	}
+	if gotProbe != "/custom/kitty-master" || gotInstall != "/custom/kitty-master" || gotPrewarm != "/custom/kitty-master" {
+		t.Fatalf("kitty cmd propagation: probe=%q install=%q prewarm=%q", gotProbe, gotInstall, gotPrewarm)
 	}
 }

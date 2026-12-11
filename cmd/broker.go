@@ -103,7 +103,7 @@ func (c *barConn) send(m lease.Msg) error {
 // shared says panels live in one kitty instance, which the first bar has yet
 // to start. The pool waits for it rather than spawning a process per spare,
 // which is the thing the instance exists to avoid.
-func startBroker(log zerolog.Logger, shared bool, pool menus.PoolSettings) *panelBroker {
+func startBroker(log zerolog.Logger, shared bool, kittyCmd string, pool menus.PoolSettings) *panelBroker {
 	l, err := lease.Listen()
 	if err != nil {
 		log.Warn().Msgf("menus: cannot serve menu panels (%v); each bar will spawn its own", err)
@@ -124,6 +124,9 @@ func startBroker(log zerolog.Logger, shared bool, pool menus.PoolSettings) *pane
 	if shared {
 		b.broker.Rehost(nil)
 		b.catchers.Rehost(nil)
+	} else if kittyCmd != "" {
+		b.broker.Rehost(menus.StandaloneSpawner(kittyCmd))
+		b.catchers.Rehost(menus.StandaloneCatcherSpawner(kittyCmd))
 	}
 	return b
 }
