@@ -4,6 +4,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 )
 
 func TestChanSourceDeliversAndStops(t *testing.T) {
@@ -111,7 +113,7 @@ func TestAlignedTickerBoundary(t *testing.T) {
 
 func TestOnSubscriptionPlumbing(t *testing.T) {
 	host := &fakeHost{}
-	ctx := NewCtx(host, nil)
+	ctx := NewCtxCore(host, nil)
 
 	ch := make(chan string, 1)
 	var delivered []string
@@ -152,6 +154,8 @@ func (h *fakeHost) Block() Block                      { return Block{} }
 func (h *fakeHost) Refresh()                          {}
 func (h *fakeHost) Go(fn func())                      { fn() }
 func (h *fakeHost) SubscriptionAdded(s *Subscription) { h.subs = append(h.subs, s) }
+func (h *fakeHost) Menus() menu.Menus                 { return nil }
+func (h *fakeHost) Monitor() Monitor                  { return Monitor{} }
 
 func TestChanWakeRunsItsHandlerOnResume(t *testing.T) {
 	ch := make(chan int, 1)

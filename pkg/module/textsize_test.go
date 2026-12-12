@@ -3,13 +3,13 @@ package module
 import (
 	"testing"
 
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"go.rockorager.dev/vaxis"
-	"gopkg.in/yaml.v3"
 )
 
 func TestTextSizeYAMLAndString(t *testing.T) {
 	var ts TextSize
-	if err := yaml.Unmarshal([]byte(`"3/4"`), &ts); err != nil {
+	if err := yamlx.Unmarshal([]byte(`"3/4"`), &ts); err != nil {
 		t.Fatalf("unmarshal fraction: %v", err)
 	}
 	num, den := ts.Go().Fractional()
@@ -18,7 +18,7 @@ func TestTextSizeYAMLAndString(t *testing.T) {
 	}
 
 	var ts2 TextSize
-	if err := yaml.Unmarshal([]byte(`"2x"`), &ts2); err != nil {
+	if err := yamlx.Unmarshal([]byte(`"2x"`), &ts2); err != nil {
 		t.Fatalf("unmarshal 2x: %v", err)
 	}
 	if ts2.Go().Scale() != 2 {
@@ -26,7 +26,7 @@ func TestTextSizeYAMLAndString(t *testing.T) {
 	}
 
 	var ts3 TextSize
-	if err := yaml.Unmarshal([]byte("scale: 2\nwidth: 1\nfraction: \"2/3\"\nvalign: center\nhalign: right\n"), &ts3); err != nil {
+	if err := yamlx.Unmarshal([]byte("scale: 2\nwidth: 1\nfraction: \"2/3\"\nvalign: center\nhalign: right\n"), &ts3); err != nil {
 		t.Fatalf("unmarshal map: %v", err)
 	}
 	if ts3.Go().Scale() != 2 || ts3.Go().Width() != 1 {
@@ -48,7 +48,7 @@ func TestVAlignAndFontSpecYAML(t *testing.T) {
 		Font   FontSpec `yaml:"font"`
 	}
 	raw := "valign: scale\nfont:\n  family: Inter\n  size: 11.5\n  weight: 600\n  proportional: true\n"
-	if err := yaml.Unmarshal([]byte(raw), &cfg); err != nil {
+	if err := yamlx.Unmarshal([]byte(raw), &cfg); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	if cfg.VAlign != VAlignScale {
@@ -59,7 +59,7 @@ func TestVAlignAndFontSpecYAML(t *testing.T) {
 	}
 
 	var bare FontSpec
-	if err := yaml.Unmarshal([]byte(`"JetBrains Mono"`), &bare); err != nil {
+	if err := yamlx.Unmarshal([]byte(`"JetBrains Mono"`), &bare); err != nil {
 		t.Fatalf("unmarshal bare font: %v", err)
 	}
 	if bare.Family != "JetBrains Mono" || bare.Proportional {
@@ -94,7 +94,7 @@ func TestInlineStyleDeltaTextSize(t *testing.T) {
 
 	// writer applies inline TextSize to emitted segments
 	f := MustFormat("hi [size:3/4]sub[/]")
-	w := NewWriter(func(states []string) Resolved {
+	w := NewWriterCore(func(states []string) Resolved {
 		return Resolved{Formatter: f}
 	})
 	w.Text(P{})

@@ -6,6 +6,12 @@
 
 package module
 
+import (
+	"fmt"
+
+	"github.com/nekorg/pawbar/pkg/menus/menu"
+)
+
 // Host is the runtime side of a module context. It is implemented by
 // pawbar's core; module authors never touch it.
 type Host interface {
@@ -30,27 +36,54 @@ type Host interface {
 	// the runtime opens it (immediately if the module is already
 	// running).
 	SubscriptionAdded(s *Subscription)
+	// Menus opens menus on the bar the module lives on, owned by this
+	// instance.
+	Menus() menu.Menus
+	// Monitor returns the bar's monitor as it is now.
+	Monitor() Monitor
+}
+
+// Monitor is the output a bar sits on. Lengths are compositor-logical units
+// unless they say otherwise, the same units panels and menus are placed in.
+type Monitor struct {
+	// Name is the output name (e.g. "DP-1"), "" on the fallback bar pawbar
+	// starts when it cannot list monitors.
+	Name, Description       string
+	X, Y                    int // position in the layout
+	Width, Height           int
+	PixelWidth, PixelHeight int // physical mode size
+	Scale                   float64
+	Primary                 bool
 }
 
 // Ctx is a module instance's handle to the runtime. It is only valid on
 // the module goroutine (inside Init, hooks, and source handlers).
-type Ctx struct {
-	host    Host
-	opts    any
-	verbs   map[string]func(VerbArgs) error
-	effects []*Effect
+type CtxCore struct {
+	host     Host
+	opts     any
+	verbs    map[string]func(VerbArgs) error
+	effects  []*Effect
+	declared map[string]bool
+	teardown []func()
 }
 
 // NewCtx builds a module context. Runtime use.
-func NewCtx(host Host, opts any) *Ctx {
-	return &Ctx{host: host, opts: opts, verbs: make(map[string]func(VerbArgs) error)}
+func NewCtxCore(host Host, opts any) *CtxCore {
+	return &CtxCore{host: host, opts: opts, verbs: make(map[string]func(VerbArgs) error)}
 }
 
+// Menus opens menus on this module's bar.
+func (c *CtxCore) Menus() menu.Menus { return c.host.Menus() }
+
+// Monitor returns this module's bar's monitor. It is always current, so
+// read it when needed rather than caching it across a mode change.
+func (c *CtxCore) Monitor() Monitor { return c.host.Monitor() }
+
 // Name returns the module's registered name.
-func (c *Ctx) Name() string { return c.host.Name() }
+func (c *CtxCore) Name() string { return c.host.Name() }
 
 // Log writes to the pawbar log, prefixed with the module name.
-func (c *Ctx) Log(format string, args ...any) { c.host.Logf(format, args...) }
+func (c *CtxCore) Log(format string, args ...any) { c.host.Logf(format, args...) }
 
 // Options returns the module's resolved options struct: the pointer type
 // Def.Options returned, populated with theme defaults, the user's config
@@ -60,40 +93,63 @@ func (c *Ctx) Log(format string, args ...any) { c.host.Logf(format, args...) }
 //
 // The runtime swaps the value when active states or config change (see
 // StateObserver / Reconfigurer), so don't cache it across hooks.
-func (c *Ctx) Options() any { return c.opts }
+func (c *CtxCore) Options() any { return c.opts }
 
 // SetOptions replaces the resolved options. Runtime use.
-func (c *Ctx) SetOptions(opts any) { c.opts = opts }
+func (c *CtxCore) SetOptions(opts any) { c.opts = opts }
 
-// SetState turns a declared condition state (or user state) on or off,
-// re-resolving styling and options and redrawing as needed.
-func (c *Ctx) SetState(name string, on bool) { c.host.SetState(name, on) }
+// Core returns c, so *CtxCore and every *Ctx[O] are a Context.
+func (c *CtxCore) Core() *CtxCore { return c }
+
+func (c *CtxCore) declare(states []StateDef) {
+	c.declared = make(map[string]bool, len(states))
+	for _, s := range states {
+		c.declared[s.Name] = true
+	}
+}
+
+func (c *CtxCore) setDeclared(name string, on bool) {
+	if !c.declared[name] {
+		panic(fmt.Sprintf("module %s: state %q is not in Def.States", c.Name(), name))
+	}
+	c.host.SetState(name, on)
+}
+
+// OnTeardown queues fn to run when the instance stops, after its Stop
+// hook, last queued first. Service handles use it to release themselves.
+func (c *CtxCore) OnTeardown(fn func()) { c.teardown = append(c.teardown, fn) }
+
+// Teardown runs what OnTeardown queued. Runtime use.
+func (c *CtxCore) Teardown() {
+	for i := len(c.teardown) - 1; i >= 0; i-- {
+		c.teardown[i]()
+	}
+	c.teardown = nil
+}
 
 // States returns the active state names.
-func (c *Ctx) States() []string { return c.host.States() }
+func (c *CtxCore) States() []string { return c.host.States() }
 
 // ActiveBlock returns the style/format Block resolved for the active
 // states. This is how clock reads the effective format to derive its tick.
-func (c *Ctx) ActiveBlock() Block { return c.host.Block() }
+func (c *CtxCore) ActiveBlock() Block { return c.host.Block() }
 
 // Refresh schedules an extra redraw. Rarely needed: every hook and source
 // delivery is followed by an automatic render.
-func (c *Ctx) Refresh() { c.host.Refresh() }
+func (c *CtxCore) Refresh() { c.host.Refresh() }
 
 // Go runs fn on a runtime-tracked helper goroutine for blocking one-shot
 // work. fn must not touch module state directly.
-func (c *Ctx) Go(fn func()) { c.host.Go(fn) }
+func (c *CtxCore) Go(fn func()) { c.host.Go(fn) }
 
-// HandleVerb binds the implementation of a verb declared in Def.Verbs.
-// Call it from Init.
-func (c *Ctx) HandleVerb(name string, fn func(VerbArgs) error) {
+func (c *CtxCore) handleVerb(name string, fn func(VerbArgs) error) {
 	c.verbs[name] = fn
 }
 
 // Verb looks up a bound verb implementation. Runtime use.
-func (c *Ctx) Verb(name string) (func(VerbArgs) error, bool) {
+func (c *CtxCore) Verb(name string) (func(VerbArgs) error, bool) {
 	fn, ok := c.verbs[name]
 	return fn, ok
 }
 
-func (c *Ctx) addSubscription(s *Subscription) { c.host.SubscriptionAdded(s) }
+func (c *CtxCore) addSubscription(s *Subscription) { c.host.SubscriptionAdded(s) }

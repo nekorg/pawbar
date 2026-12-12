@@ -14,7 +14,7 @@ import (
 
 func TestEffectWireRoundTrip(t *testing.T) {
 	h := &fxHost{set: testEffects(t)}
-	c := NewCtx(h, nil)
+	c := NewCtxCore(h, nil)
 	tab := NewEffectTable(c)
 
 	msgs := []string{
@@ -43,7 +43,7 @@ func TestEffectWireRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("use: %v", err)
 	}
-	w := NewWriter(func([]string) Resolved { return Resolved{} })
+	w := NewWriterCore(func([]string) Resolved { return Resolved{} })
 	w.Raw("hi", opts...)
 	segs := w.Segments()
 	if len(segs) != 1 || len(segs[0].Effects) != 3 {
@@ -61,7 +61,7 @@ func TestEffectWireRoundTrip(t *testing.T) {
 
 func TestEffectWireErrors(t *testing.T) {
 	h := &fxHost{set: testEffects(t)}
-	c := NewCtx(h, nil)
+	c := NewCtxCore(h, nil)
 	tab := NewEffectTable(c)
 
 	if err := tab.Apply(EffectMsg{ID: 0, Use: "pulse"}); err == nil {

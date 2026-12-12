@@ -30,13 +30,13 @@ type EffectMsg struct {
 // EffectTable holds one out-of-process module's shader handles keyed by its
 // own positive integer ids.
 type EffectTable struct {
-	ctx     *Ctx
+	ctx     *CtxCore
 	handles map[int]*Effect
 }
 
 // NewEffectTable creates an empty wire effect table bound to ctx.
-func NewEffectTable(ctx *Ctx) *EffectTable {
-	return &EffectTable{ctx: ctx, handles: map[int]*Effect{}}
+func NewEffectTable(ctx Context) *EffectTable {
+	return &EffectTable{ctx: ctx.Core(), handles: map[int]*Effect{}}
 }
 
 // Apply executes one wire message against the table.

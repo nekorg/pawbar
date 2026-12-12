@@ -222,14 +222,14 @@ type Subscription struct {
 // automatically. Call it from Init (or later hooks; new subscriptions are
 // opened immediately). The returned Subscription can be Closed early;
 // otherwise the runtime closes it at module teardown.
-func On[T any](ctx *Ctx, src Source[T], fn func(T)) *Subscription {
+func On[T any](ctx Context, src Source[T], fn func(T)) *Subscription {
 	s := &Subscription{
 		open: func(emit func(any)) (Conn, error) {
 			return src.open(func(v T) { emit(v) })
 		},
 		deliver: func(v any) { fn(v.(T)) },
 	}
-	ctx.addSubscription(s)
+	ctx.Core().addSubscription(s)
 	return s
 }
 

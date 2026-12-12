@@ -11,8 +11,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"go.rockorager.dev/vaxis"
-	"gopkg.in/yaml.v3"
 )
 
 // TextSize wraps vaxis.TextSize for YAML config (OSC 66 text sizing).
@@ -22,31 +23,31 @@ func (t TextSize) Go() vaxis.TextSize { return vaxis.TextSize(t) }
 
 // UnmarshalYAML accepts shorthand strings ("3/4", "scale:2", "2x") or a mapping
 // ({scale, width, fraction, valign, halign}).
-func (t *TextSize) UnmarshalYAML(n *yaml.Node) error {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		if n.Tag == "!!null" {
+func (t *TextSize) UnmarshalYAML(n ast.Node) error {
+	switch yamlx.KindOf(n) {
+	case yamlx.Scalar, yamlx.Null:
+		if yamlx.IsNull(n) {
 			*t = 0
 			return nil
 		}
-		if n.Tag == "!!int" {
-			s, err := strconv.Atoi(n.Value)
+		if yamlx.IsInt(n) {
+			s, err := strconv.Atoi(yamlx.Text(n))
 			if err != nil || s < 1 || s > vaxis.MaxTextScale {
-				return fmt.Errorf("text_size scale must be 1..%d, got %q", vaxis.MaxTextScale, n.Value)
+				return fmt.Errorf("text_size scale must be 1..%d, got %q", vaxis.MaxTextScale, yamlx.Text(n))
 			}
 			*t = TextSize(vaxis.Scaled(s, 0))
 			return nil
 		}
-		if n.Tag != "!!str" {
+		if !yamlx.IsString(n) {
 			return fmt.Errorf("text_size must be a string, integer scale, or mapping")
 		}
-		ts, err := ParseTextSizeString(n.Value)
+		ts, err := ParseTextSizeString(yamlx.Text(n))
 		if err != nil {
 			return err
 		}
 		*t = TextSize(ts)
 		return nil
-	case yaml.MappingNode:
+	case yamlx.Map:
 		var raw struct {
 			Scale    int    `yaml:"scale"`
 			Width    int    `yaml:"width"`
@@ -54,14 +55,14 @@ func (t *TextSize) UnmarshalYAML(n *yaml.Node) error {
 			VAlign   string `yaml:"valign"`
 			HAlign   string `yaml:"halign"`
 		}
-		if err := n.Decode(&raw); err != nil {
+		if err := yamlx.Decode(n, &raw); err != nil {
 			return err
 		}
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			switch n.Content[i].Value {
+		for key := range yamlx.Pairs(n) {
+			switch yamlx.KeyText(key) {
 			case "scale", "width", "fraction", "valign", "halign":
 			default:
-				return fmt.Errorf("text_size: unknown key %q", n.Content[i].Value)
+				return fmt.Errorf("text_size: unknown key %q", yamlx.KeyText(key))
 			}
 		}
 		scale := raw.Scale
@@ -230,13 +231,13 @@ const (
 	VAlignScale
 )
 
-func (v *VAlign) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
+func (v *VAlign) UnmarshalYAML(n ast.Node) error {
+	if yamlx.IsScalar(n) && yamlx.IsNull(n) {
 		*v = VAlignAuto
 		return nil
 	}
 	var s string
-	if err := n.Decode(&s); err != nil {
+	if err := yamlx.Decode(n, &s); err != nil {
 		return err
 	}
 	switch strings.ToLower(strings.TrimSpace(s)) {
@@ -286,20 +287,20 @@ func (f *FontSpec) Equal(o *FontSpec) bool {
 }
 
 // UnmarshalYAML accepts a bare font family string or a mapping.
-func (f *FontSpec) UnmarshalYAML(n *yaml.Node) error {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		if n.Tag == "!!null" {
+func (f *FontSpec) UnmarshalYAML(n ast.Node) error {
+	switch yamlx.KindOf(n) {
+	case yamlx.Scalar, yamlx.Null:
+		if yamlx.IsNull(n) {
 			*f = FontSpec{}
 			return nil
 		}
 		var fam string
-		if err := n.Decode(&fam); err != nil {
+		if err := yamlx.Decode(n, &fam); err != nil {
 			return err
 		}
 		*f = FontSpec{Family: strings.TrimSpace(fam)}
 		return nil
-	case yaml.MappingNode:
+	case yamlx.Map:
 		type rawFont struct {
 			Family       string  `yaml:"family"`
 			Size         float64 `yaml:"size"`
@@ -307,14 +308,14 @@ func (f *FontSpec) UnmarshalYAML(n *yaml.Node) error {
 			Proportional bool    `yaml:"proportional"`
 		}
 		var raw rawFont
-		if err := n.Decode(&raw); err != nil {
+		if err := yamlx.Decode(n, &raw); err != nil {
 			return err
 		}
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			switch n.Content[i].Value {
+		for key := range yamlx.Pairs(n) {
+			switch yamlx.KeyText(key) {
 			case "family", "size", "weight", "proportional":
 			default:
-				return fmt.Errorf("font: unknown key %q", n.Content[i].Value)
+				return fmt.Errorf("font: unknown key %q", yamlx.KeyText(key))
 			}
 		}
 		if raw.Size < 0 {

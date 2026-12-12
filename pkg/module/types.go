@@ -15,23 +15,25 @@ package module
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/lookup/colors"
 	"github.com/nekorg/pawbar/internal/lookup/icons"
 	"github.com/nekorg/pawbar/internal/lookup/units"
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"go.rockorager.dev/vaxis"
-	"gopkg.in/yaml.v3"
 )
 
 // Color is a terminal color usable in yaml config (named, @var, #hex,
 // rgb(r,g,b)).
 type Color vaxis.Color
 
-func (c *Color) UnmarshalYAML(n *yaml.Node) error {
+func (c *Color) UnmarshalYAML(n ast.Node) error {
 	var s string
-	if err := n.Decode(&s); err != nil {
+	if err := yamlx.Decode(n, &s); err != nil {
 		return err
 	}
 	col, err := colors.ParseColor(s)
@@ -70,9 +72,9 @@ func MustColor(s string) *Color {
 // Cursor is a mouse pointer shape name (CSS cursor names).
 type Cursor vaxis.MouseShape
 
-func (c *Cursor) UnmarshalYAML(n *yaml.Node) error {
+func (c *Cursor) UnmarshalYAML(n ast.Node) error {
 	var s string
-	if err := n.Decode(&s); err != nil {
+	if err := yamlx.Decode(n, &s); err != nil {
 		return err
 	}
 	cur, err := ParseCursor(s)
@@ -142,17 +144,25 @@ func ParseCursor(s string) (vaxis.MouseShape, error) {
 	}
 }
 
-// Duration wraps time.Duration for yaml ("5s", "1m30s").
+// Duration wraps time.Duration for yaml ("5s", "1m30s", "200ms"). A unit
+// is required for anything but 0.
 type Duration time.Duration
 
-func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
-	var s string
-	if err := n.Decode(&s); err != nil {
-		return err
+func (d *Duration) UnmarshalYAML(n ast.Node) error {
+	if yamlx.IsNumber(n) {
+		if f, err := strconv.ParseFloat(yamlx.Text(n), 64); err == nil && f == 0 {
+			*d = 0
+			return nil
+		}
+		return fmt.Errorf("duration %s needs a unit, e.g. %sms or %ss", yamlx.Text(n), yamlx.Text(n), yamlx.Text(n))
 	}
+	if !yamlx.IsString(n) {
+		return fmt.Errorf("duration must be a string like 200ms or 1.5s")
+	}
+	s := yamlx.Text(n)
 	td, err := time.ParseDuration(s)
 	if err != nil {
-		return fmt.Errorf("invalid duration %q: %w", s, err)
+		return fmt.Errorf("invalid duration %q, write it like 200ms or 1.5s", s)
 	}
 	*d = Duration(td)
 	return nil
@@ -165,9 +175,9 @@ func (d Duration) MarshalYAML() (any, error) { return time.Duration(d).String(),
 // Percent is an integer bounded to 0-100.
 type Percent int
 
-func (p *Percent) UnmarshalYAML(n *yaml.Node) error {
+func (p *Percent) UnmarshalYAML(n ast.Node) error {
 	var s int
-	if err := n.Decode(&s); err != nil {
+	if err := yamlx.Decode(n, &s); err != nil {
 		return err
 	}
 	if s < 0 || s > 100 {
@@ -182,9 +192,9 @@ func (p Percent) Go() int { return int(p) }
 // Icon resolves an icon alias through pawbar's icon lookup table.
 type Icon string
 
-func (i *Icon) UnmarshalYAML(n *yaml.Node) error {
+func (i *Icon) UnmarshalYAML(n ast.Node) error {
 	var raw string
-	if err := n.Decode(&raw); err != nil {
+	if err := yamlx.Decode(n, &raw); err != nil {
 		return err
 	}
 	*i = Icon(icons.Resolve(raw))
@@ -199,9 +209,9 @@ type Scale struct {
 	Unit    units.Unit
 }
 
-func (s *Scale) UnmarshalYAML(n *yaml.Node) error {
+func (s *Scale) UnmarshalYAML(n ast.Node) error {
 	var raw string
-	if err := n.Decode(&raw); err != nil {
+	if err := yamlx.Decode(n, &raw); err != nil {
 		return err
 	}
 	raw = strings.ToLower(strings.TrimSpace(raw))
@@ -230,9 +240,9 @@ func (s Scale) MarshalYAML() (any, error) {
 // Direction is an up/down toggle.
 type Direction bool
 
-func (d *Direction) UnmarshalYAML(n *yaml.Node) error {
+func (d *Direction) UnmarshalYAML(n ast.Node) error {
 	var raw string
-	if err := n.Decode(&raw); err != nil {
+	if err := yamlx.Decode(n, &raw); err != nil {
 		return err
 	}
 	switch strings.ToLower(raw) {

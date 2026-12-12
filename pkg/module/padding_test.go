@@ -9,7 +9,7 @@ package module
 import (
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 func TestPaddingUnmarshalYAML(t *testing.T) {
@@ -28,7 +28,7 @@ func TestPaddingUnmarshalYAML(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var p Padding
-			if err := yaml.Unmarshal([]byte(tc.src), &p); err != nil {
+			if err := yamlx.Unmarshal([]byte(tc.src), &p); err != nil {
 				t.Fatalf("unmarshal %s: %v", tc.src, err)
 			}
 			if p != tc.want {
@@ -40,7 +40,7 @@ func TestPaddingUnmarshalYAML(t *testing.T) {
 
 func TestWriterAppliesCellAndPixelPadding(t *testing.T) {
 	// cell padding emits rigid blank segments on both sides
-	w := NewWriter(func([]string) Resolved {
+	w := NewWriterCore(func([]string) Resolved {
 		return Resolved{Padding: Padding{Left: PadSide{Value: 1}, Right: PadSide{Value: 2}}}
 	})
 	w.Raw("hi")
@@ -56,7 +56,7 @@ func TestWriterAppliesCellAndPixelPadding(t *testing.T) {
 	}
 
 	// pixel padding annotates outer segments without changing text
-	wPx := NewWriter(func([]string) Resolved {
+	wPx := NewWriterCore(func([]string) Resolved {
 		return Resolved{Padding: Padding{
 			Left:  PadSide{Value: 6, Px: true},
 			Right: PadSide{Value: 10, Px: true},

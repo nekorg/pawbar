@@ -11,56 +11,26 @@ import (
 	"sort"
 	"sync"
 
-	"gopkg.in/yaml.v3"
+	"github.com/nekorg/pawbar/internal/yamlx"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 )
 
-// Module is the minimal contract a pawbar module implements. Everything
-// else (mouse input, hover, reconfiguration, teardown) is opt-in via the
-// optional interfaces below. All methods run serially on one goroutine
-// owned by the runtime.
-type Module interface {
-	// Init prepares the module: subscribe to sources with On, bind verb
-	// implementations with ctx.HandleVerb, read ctx.Options(). Returning
-	// an error puts the module into the error-chip state.
-	Init(ctx *Ctx) error
-	// Render emits the module's current segments. It is called by the
-	// runtime after every delivered event/hook; it should read module
-	// state and write to w without side effects.
-	Render(w *Writer)
+// Instance is a module instance as the runtime drives it, the erased form
+// Define builds from a typed module. Runtime use.
+type Instance interface {
+	Init(ctx *CtxCore) error
+	Render(w *WriterCore)
+	Hooks() Hooks
 }
 
-// MouseHandler receives raw mouse events (after config `on:` bindings run).
-// Most modules don't need it: verbs and state bindings cover the common
-// cases; implement it for per-region behavior beyond a verb.
-type MouseHandler interface {
-	OnMouse(ctx *Ctx, ev Mouse)
-}
-
-// HoverObserver is notified when the pointer enters or leaves the module.
-// Styling on hover needs no code (the built-in "hover" state); implement
-// this only for behavioral reactions.
-type HoverObserver interface {
-	OnHover(ctx *Ctx, entered bool, region string)
-}
-
-// StateObserver is notified after the active state set (and therefore the
-// resolved options) changed. Clock uses this to retune its ticker to the
-// new format.
-type StateObserver interface {
-	OnState(ctx *Ctx)
-}
-
-// Reconfigurer opts into in-place reconfiguration on hot reload: the
-// runtime swaps ctx.Options() and calls OnConfig instead of restarting the
-// instance. Returning an error falls back to a restart.
-type Reconfigurer interface {
-	OnConfig(ctx *Ctx) error
-}
-
-// Stopper releases resources at teardown (hot-reload removal or shutdown).
-// Subscriptions are already closed when Stop runs.
-type Stopper interface {
-	Stop(ctx *Ctx)
+// Hooks are an instance's optional callbacks, nil when its module does not
+// implement them. Runtime use.
+type Hooks struct {
+	Mouse  func(ctx *CtxCore, ev Mouse)
+	Hover  func(ctx *CtxCore, entered bool, region string)
+	State  func(ctx *CtxCore)
+	Config func(ctx *CtxCore) error
+	Stop   func(ctx *CtxCore)
 }
 
 // Mouse is a data-only mouse event.
@@ -72,6 +42,9 @@ type Mouse struct {
 	XPixel int
 	YPixel int
 }
+
+// Anchor is where a menu opened by this event should go.
+func (m Mouse) Anchor() menu.Anchor { return menu.Anchor{XPixel: m.XPixel, YPixel: m.YPixel} }
 
 // Buttons that a config `on:` mapping (and Mouse.Button) may use, plus the
 // pseudo-button "hover".
@@ -91,15 +64,6 @@ type Action struct {
 	Cycle  []string // cycle through user-defined states (off -> [0] -> [1] -> ... -> off)
 }
 
-// StateDef declares a condition state the module switches with
-// ctx.SetState ("muted", "charging"). Declaration order is the states'
-// merge priority; default styling lives in the module's Defaults yaml
-// under `states:`.
-type StateDef struct {
-	Name string
-	Doc  string
-}
-
 // Kind describes a placeholder's value type, for documentation and spec
 // validation.
 type Kind int
@@ -108,6 +72,7 @@ const (
 	KindString Kind = iota
 	KindNumber
 	KindTime
+	KindBool
 )
 
 // Placeholder documents one value a module exposes to format strings.
@@ -133,9 +98,13 @@ type VerbArgs struct {
 	YPixel int
 }
 
+// Anchor is where a menu opened by this verb should go.
+func (a VerbArgs) Anchor() menu.Anchor { return menu.Anchor{XPixel: a.XPixel, YPixel: a.YPixel} }
+
 // Def is a module's complete registration: identity, constructor, and the
 // static metadata (options, states, placeholders, verbs, defaults) that
-// config validation and documentation are built from.
+// config validation and documentation are built from. Define fills New,
+// HandlesMouse, Options, Placeholders and Verbs from the module's types.
 type Def struct {
 	Name string
 	Doc  string
@@ -144,10 +113,11 @@ type Def struct {
 	// module, widening that module's click hitbox.
 	Spacer bool
 	// New returns a fresh, un-initialized module instance.
-	New func() Module
+	New func() Instance
 	// effects attached by the module itself, subject to the configured effects block
 	AttachedEffects []string
-	// handles mouse input without a configured binding
+	// handles mouse input without a configured binding (implements
+	// MouseHandler)
 	HandlesMouse bool
 	// Options returns a pointer to a zero value of the module's options
 	// struct (yaml-tagged). Nil for modules without options.
@@ -182,11 +152,11 @@ func Register(def Def) {
 		panic(fmt.Sprintf("module.Register(%q): nil New", def.Name))
 	}
 	if len(def.Defaults) > 0 {
-		var doc yaml.Node
-		if err := yaml.Unmarshal(def.Defaults, &doc); err != nil {
+		doc, err := yamlx.Parse(def.Defaults)
+		if err != nil {
 			panic(fmt.Sprintf("module.Register(%q): invalid defaults yaml: %v", def.Name, err))
 		}
-		if len(doc.Content) > 0 && doc.Content[0].Kind != yaml.MappingNode {
+		if doc != nil && !yamlx.IsMap(doc) {
 			panic(fmt.Sprintf("module.Register(%q): defaults yaml must be a mapping", def.Name))
 		}
 	}

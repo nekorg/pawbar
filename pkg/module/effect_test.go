@@ -53,7 +53,7 @@ func testEffects(t *testing.T) *effects.Set {
 
 func TestEffectMistakesFailTheModule(t *testing.T) {
 	h := &fxHost{set: testEffects(t)}
-	c := NewCtx(h, nil)
+	c := NewCtxCore(h, nil)
 	pulse := c.Effect("pulse")
 	c.Effect("broken")
 	if len(h.fails) != 0 {
@@ -77,11 +77,11 @@ func TestEffectMistakesFailTheModule(t *testing.T) {
 
 func TestEffectsOffDoNothing(t *testing.T) {
 	for name, h := range map[string]Host{"no effects host": &fakeHost{}, "shaders off": &fxHost{}} {
-		c := NewCtx(h, nil)
+		c := NewCtxCore(h, nil)
 		fx := c.Effect("pulse")
 		fx.Set("whatever", 1)
 		fx.Trigger()
-		w := NewWriter(func([]string) Resolved { return Resolved{} })
+		w := NewWriterCore(func([]string) Resolved { return Resolved{} })
 		w.Raw("x", Use(fx))
 		if fh, ok := h.(*fxHost); ok && (len(fh.fails) > 0 || fh.refreshes > 0) {
 			t.Errorf("%s: %v, %d refreshes", name, fh.fails, fh.refreshes)
@@ -94,12 +94,12 @@ func TestEffectsOffDoNothing(t *testing.T) {
 
 func TestUseTakesTheValuesOfThatRender(t *testing.T) {
 	h := &fxHost{set: testEffects(t)}
-	c := NewCtx(h, nil)
+	c := NewCtxCore(h, nil)
 	pulse, flash := c.Effect("pulse"), c.Effect("flash")
 	if pulse.start.IsZero() || !flash.start.IsZero() {
 		t.Fatal("only trigger effects start untriggered")
 	}
-	w := NewWriter(func([]string) Resolved { return Resolved{} })
+	w := NewWriterCore(func([]string) Resolved { return Resolved{} })
 	pulse.Set("speed", 1)
 	w.Raw("a", Use(pulse))
 	pulse.Set("speed", 2)
@@ -127,9 +127,9 @@ func TestUseTakesTheValuesOfThatRender(t *testing.T) {
 
 func TestSetStateChangesTheSegment(t *testing.T) {
 	h := &fxHost{set: testEffects(t)}
-	c := NewCtx(h, nil)
+	c := NewCtxCore(h, nil)
 	meter := c.Effect("meter")
-	w := NewWriter(func([]string) Resolved { return Resolved{} })
+	w := NewWriterCore(func([]string) Resolved { return Resolved{} })
 	w.Raw("a", Use(meter))
 	meter.SetState("level", 0.5)
 	w.Raw("a", Use(meter))

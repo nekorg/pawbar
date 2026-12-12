@@ -7,11 +7,13 @@
 package module
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 // PadSide is one horizontal padding edge, in cells or logical pixels.
@@ -44,17 +46,17 @@ func parsePadSide(s string) (PadSide, error) {
 	return PadSide{Value: v, Px: px}, nil
 }
 
-func (p *PadSide) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind != yaml.ScalarNode {
-		return &yaml.TypeError{Errors: []string{"padding value must be an integer or pixel string like \"6px\""}}
+func (p *PadSide) UnmarshalYAML(n ast.Node) error {
+	if !yamlx.IsScalar(n) {
+		return errors.New("padding value must be an integer or pixel string like \"6px\"")
 	}
-	if n.Tag == "!!null" {
+	if yamlx.IsNull(n) {
 		*p = PadSide{}
 		return nil
 	}
-	if n.Tag == "!!int" {
+	if yamlx.IsInt(n) {
 		var v int
-		if err := n.Decode(&v); err != nil {
+		if err := yamlx.Decode(n, &v); err != nil {
 			return err
 		}
 		if v < 0 {
@@ -63,7 +65,7 @@ func (p *PadSide) UnmarshalYAML(n *yaml.Node) error {
 		*p = PadSide{Value: v}
 		return nil
 	}
-	side, err := parsePadSide(n.Value)
+	side, err := parsePadSide(yamlx.Text(n))
 	if err != nil {
 		return err
 	}
@@ -79,49 +81,49 @@ type Padding struct {
 
 func (p Padding) IsZero() bool { return p.Left.IsZero() && p.Right.IsZero() }
 
-func (p *Padding) UnmarshalYAML(n *yaml.Node) error {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		if n.Tag == "!!null" {
+func (p *Padding) UnmarshalYAML(n ast.Node) error {
+	switch yamlx.KindOf(n) {
+	case yamlx.Scalar, yamlx.Null:
+		if yamlx.IsNull(n) {
 			*p = Padding{}
 			return nil
 		}
 		var side PadSide
-		if err := n.Decode(&side); err != nil {
+		if err := yamlx.Decode(n, &side); err != nil {
 			return err
 		}
 		p.Left, p.Right = side, side
 		return nil
-	case yaml.SequenceNode:
-		if len(n.Content) < 1 || len(n.Content) > 2 {
-			return fmt.Errorf("padding list must have 1 or 2 entries, got %d", len(n.Content))
+	case yamlx.Seq:
+		if yamlx.Len(n) < 1 || yamlx.Len(n) > 2 {
+			return fmt.Errorf("padding list must have 1 or 2 entries, got %d", yamlx.Len(n))
 		}
 		var l PadSide
-		if err := n.Content[0].Decode(&l); err != nil {
+		if err := yamlx.Decode(yamlx.Items(n)[0], &l); err != nil {
 			return err
 		}
 		r := l
-		if len(n.Content) == 2 {
-			if err := n.Content[1].Decode(&r); err != nil {
+		if yamlx.Len(n) == 2 {
+			if err := yamlx.Decode(yamlx.Items(n)[1], &r); err != nil {
 				return err
 			}
 		}
 		p.Left, p.Right = l, r
 		return nil
-	case yaml.MappingNode:
+	case yamlx.Map:
 		var raw struct {
 			Left  *PadSide `yaml:"left"`
 			Right *PadSide `yaml:"right"`
 			X     *PadSide `yaml:"x"`
 		}
 		// check unknown keys
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			k := n.Content[i].Value
+		for key := range yamlx.Pairs(n) {
+			k := yamlx.KeyText(key)
 			if k != "left" && k != "right" && k != "x" {
 				return fmt.Errorf("unknown padding key %q (valid: left, right, x)", k)
 			}
 		}
-		if err := n.Decode(&raw); err != nil {
+		if err := yamlx.Decode(n, &raw); err != nil {
 			return err
 		}
 		if raw.X != nil {
@@ -135,6 +137,6 @@ func (p *Padding) UnmarshalYAML(n *yaml.Node) error {
 		}
 		return nil
 	default:
-		return &yaml.TypeError{Errors: []string{"padding must be an integer, pixel string, [left, right] list, or {left, right} mapping"}}
+		return errors.New("padding must be an integer, pixel string, [left, right] list, or {left, right} mapping")
 	}
 }

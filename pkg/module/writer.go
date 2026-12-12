@@ -142,7 +142,7 @@ type StyleResolver func(extraStates []string) Resolved
 
 // Writer collects a module's render output. One Writer is handed to each
 // Render call; it is not safe for use outside that call.
-type Writer struct {
+type WriterCore struct {
 	resolve StyleResolver
 	ops     []op
 	err     error
@@ -157,8 +157,8 @@ type op struct {
 }
 
 // NewWriter builds a Writer around a style resolver. Runtime use.
-func NewWriter(resolve StyleResolver) *Writer {
-	return &Writer{resolve: resolve}
+func NewWriterCore(resolve StyleResolver) *WriterCore {
+	return &WriterCore{resolve: resolve}
 }
 
 type segOpts struct {
@@ -188,9 +188,9 @@ func WithCursor(c Cursor) SegOpt {
 	return func(o *segOpts) { o.cursor = &c }
 }
 
-// Text renders the module's active format (or template) with data and
+// Text renders the module's active format with data and
 // emits the result as one segment.
-func (w *Writer) Text(data P, opts ...SegOpt) {
+func (w *WriterCore) Text(data P, opts ...SegOpt) {
 	o := applyOpts(opts)
 	r := w.resolve(o.states)
 	if r.Formatter == nil {
@@ -225,7 +225,7 @@ func (w *Writer) Text(data P, opts ...SegOpt) {
 }
 
 // Raw emits literal text as one rigid segment, still styled by the cascade.
-func (w *Writer) Raw(s string, opts ...SegOpt) {
+func (w *WriterCore) Raw(s string, opts ...SegOpt) {
 	o := applyOpts(opts)
 	r := w.resolve(o.states)
 	tip := w.renderTooltip(r, nil)
@@ -240,7 +240,7 @@ func (w *Writer) Raw(s string, opts ...SegOpt) {
 // be fully determined by the image's content — re-decoding between frames
 // is fine, but two different pictures must never share a key. No-ops when
 // img is nil or cells <= 0.
-func (w *Writer) Icon(img image.Image, key string, cells int, opts ...SegOpt) {
+func (w *WriterCore) Icon(img image.Image, key string, cells int, opts ...SegOpt) {
 	if img == nil || cells <= 0 {
 		return
 	}
@@ -269,7 +269,7 @@ func (w *Writer) Icon(img image.Image, key string, cells int, opts ...SegOpt) {
 	w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil, tip)}})
 }
 
-func (w *Writer) renderTooltip(r Resolved, data P) *TooltipContent {
+func (w *WriterCore) renderTooltip(r Resolved, data P) *TooltipContent {
 	if r.Tooltip == nil || r.Tooltip.Clear {
 		return nil
 	}
@@ -284,7 +284,7 @@ func isActiveStates(states []string) bool {
 	return slices.Contains(states, "active") || slices.Contains(states, "focused")
 }
 
-func (w *Writer) padSegments(segs []Segment, o segOpts, r Resolved, data P, tip *TooltipContent) []Segment {
+func (w *WriterCore) padSegments(segs []Segment, o segOpts, r Resolved, data P, tip *TooltipContent) []Segment {
 	if len(segs) == 0 || r.Padding.IsZero() {
 		return segs
 	}
@@ -366,7 +366,7 @@ func (w *Writer) padSegments(segs []Segment, o segOpts, r Resolved, data P, tip 
 
 // Levels returns the module's output at each detail level, widest first.
 // There is always at least one. Runtime use.
-func (w *Writer) Levels() [][]Segment {
+func (w *WriterCore) Levels() [][]Segment {
 	n := 1
 	for _, o := range w.ops {
 		n = max(n, len(o.levels))
@@ -382,10 +382,10 @@ func (w *Writer) Levels() [][]Segment {
 }
 
 // Segments returns the widest level. Runtime use.
-func (w *Writer) Segments() []Segment { return w.Levels()[0] }
+func (w *WriterCore) Segments() []Segment { return w.Levels()[0] }
 
 // Err returns the first formatting error hit during this render, if any.
-func (w *Writer) Err() error { return w.err }
+func (w *WriterCore) Err() error { return w.err }
 
 func applyOpts(opts []SegOpt) segOpts {
 	var o segOpts
@@ -396,7 +396,7 @@ func applyOpts(opts []SegOpt) segOpts {
 }
 
 // segmentStyled builds one text segment; empty text emits nothing.
-func (w *Writer) segmentStyled(text string, shrink int, style vaxis.Style, ts vaxis.TextSize, o segOpts, r Resolved, data P, tip *TooltipContent) (Segment, bool) {
+func (w *WriterCore) segmentStyled(text string, shrink int, style vaxis.Style, ts vaxis.TextSize, o segOpts, r Resolved, data P, tip *TooltipContent) (Segment, bool) {
 	if text == "" {
 		return Segment{}, false
 	}
@@ -424,17 +424,17 @@ func (w *Writer) segmentStyled(text string, shrink int, style vaxis.Style, ts va
 }
 
 // fixed records a segment that is the same at every detail level.
-func (w *Writer) fixed(seg Segment) {
+func (w *WriterCore) fixed(seg Segment) {
 	w.ops = append(w.ops, op{levels: [][]Segment{{seg}}})
 }
 
-func (w *Writer) emit(text string, shrink int, o segOpts, r Resolved) {
+func (w *WriterCore) emit(text string, shrink int, o segOpts, r Resolved) {
 	if seg, ok := w.segmentStyled(text, shrink, r.Style, r.TextSize, o, r, nil, nil); ok {
 		w.fixed(seg)
 	}
 }
 
-func (w *Writer) fail(err error, o segOpts, r Resolved) {
+func (w *WriterCore) fail(err error, o segOpts, r Resolved) {
 	if w.err == nil {
 		w.err = err
 	}

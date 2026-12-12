@@ -15,7 +15,7 @@ func Static(name, text string) Def {
 	return Def{
 		Name:     name,
 		Doc:      "static text",
-		New:      func() Module { return &staticModule{} },
+		New:      func() Instance { return Erase(&staticModule{}) },
 		Defaults: []byte("format: " + strconv.Quote(text) + "\n"),
 	}
 }
@@ -30,5 +30,5 @@ func Spacer(name, text string) Def {
 
 type staticModule struct{}
 
-func (m *staticModule) Init(ctx *Ctx) error { return nil }
-func (m *staticModule) Render(w *Writer)    { w.Text(nil) }
+func (m *staticModule) Init(*Ctx[None]) error  { return nil }
+func (m *staticModule) Render(w *Writer[None]) { w.Text(None{}) }

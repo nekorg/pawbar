@@ -41,7 +41,7 @@ import (
 // trigger. A segment takes the handle's values as of the message that carries
 // it.
 type Effect struct {
-	ctx  *Ctx
+	ctx  *CtxCore
 	name string
 	p    effects.Params
 	// the last Trigger; when the handle was made, for effects that are not
@@ -58,7 +58,7 @@ type effectHost interface {
 }
 
 // Effect returns a handle on the named effect. Call it once, in Init.
-func (c *Ctx) Effect(name string) *Effect {
+func (c *CtxCore) Effect(name string) *Effect {
 	fx := &Effect{ctx: c, name: name}
 	c.effects = append(c.effects, fx)
 	h, ok := c.host.(effectHost)
@@ -81,7 +81,7 @@ func (c *Ctx) Effect(name string) *Effect {
 
 // RebindEffects attaches unbound handles created before shaders became ready.
 // runner goroutine only.
-func (c *Ctx) RebindEffects() {
+func (c *CtxCore) RebindEffects() {
 	h, ok := c.host.(effectHost)
 	if !ok {
 		return
@@ -177,9 +177,22 @@ func (fx *Effect) Trigger() {
 	}
 }
 
+// EffectHandle is an effect handle: *Effect, or a generated binding from
+// package fx.
+type EffectHandle interface {
+	Handle() *Effect
+}
+
+// Handle returns fx itself.
+func (fx *Effect) Handle() *Effect { return fx }
+
 // Use draws the effect over the segment, with its values as they are now.
 // Several segments in a row with the same effect draw as one stretch.
-func Use(fx *Effect) SegOpt {
+func Use(h EffectHandle) SegOpt {
+	var fx *Effect
+	if h != nil {
+		fx = h.Handle()
+	}
 	return func(o *segOpts) {
 		if fx != nil && fx.p.Decl() != nil {
 			o.effects = append(o.effects, Applied{p: fx.p.Snapshot(), start: fx.start})
