@@ -4,10 +4,12 @@
 //
 // SPDX-License-Identifier: bsd
 
-// Package wire is the CBOR protocol spoken between the bar process and a
-// menu panel over the katnip shmstream. Only data crosses the boundary;
-// callbacks stay in the bar process.
+// Package wire is the message protocol between a menu's owner on the bar
+// and the panel drawing it. Both run in the pawbar process and talk over
+// channels; only data crosses, callbacks stay with the owner.
 package wire
+
+import "github.com/nekorg/pawbar/pkg/menus/menu"
 
 type MsgType int
 
@@ -40,12 +42,12 @@ const (
 	MsgStripLeave  // catcher -> parent: pointer left the strip
 )
 
-type Toggle int8
+type Toggle = menu.Toggle
 
 const (
-	ToggleNone Toggle = iota
-	ToggleCheck
-	ToggleRadio
+	ToggleNone  = menu.ToggleNone
+	ToggleCheck = menu.ToggleCheck
+	ToggleRadio = menu.ToggleRadio
 )
 
 // Item is the renderable projection of a menu item. Toggle, Glyph and
@@ -85,51 +87,61 @@ type Geometry struct {
 	Row              int // submenu: the parent row it hangs from
 
 	// bar anchor direction for root re-clamping on resize
-	OpenUp   bool `cbor:",omitempty"`
-	OpenLeft bool `cbor:",omitempty"`
+	OpenUp   bool
+	OpenLeft bool
 	// Centered centers the panel horizontally on AnchorX (used by tooltips).
-	Centered bool `cbor:",omitempty"`
+	Centered bool
 	// Gap offsets the panel away from the bar edge in logical px.
-	Gap int `cbor:",omitempty"`
+	Gap int
 }
 
 // MenuEffectVal is one serialized shader parameter value sent to a menu host.
 type MenuEffectVal struct {
-	Nums  []float64 `cbor:",omitempty"`
-	Color string    `cbor:",omitempty"`
-	Theme string    `cbor:",omitempty"`
+	Nums  []float64
+	Color string
+	Theme string
 }
 
 // MenuEffect is one shader effect enabled on popup menus.
 type MenuEffect struct {
-	Name   string                   `cbor:",omitempty"`
-	Off    bool                     `cbor:",omitempty"`
-	Params map[string]MenuEffectVal `cbor:",omitempty"`
+	Name   string
+	Off    bool
+	Params map[string]MenuEffectVal
 }
 
 // MenuTheme carries menu colors, opacity, cell padding, and shaders from bar.menus.
 type MenuTheme struct {
-	HasOpacity  bool         `cbor:",omitempty"`
-	Opacity     float64      `cbor:",omitempty"`
-	HasBg       bool         `cbor:",omitempty"`
-	Bg          uint32       `cbor:",omitempty"`
-	HasFg       bool         `cbor:",omitempty"`
-	Fg          uint32       `cbor:",omitempty"`
-	HasHoverBg  bool         `cbor:",omitempty"`
-	HoverBg     uint32       `cbor:",omitempty"`
-	HasHoverFg  bool         `cbor:",omitempty"`
-	HoverFg     uint32       `cbor:",omitempty"`
-	HasPressBg  bool         `cbor:",omitempty"`
-	PressBg     uint32       `cbor:",omitempty"`
-	HasPressFg  bool         `cbor:",omitempty"`
-	PressFg     uint32       `cbor:",omitempty"`
-	HasDisabled bool         `cbor:",omitempty"`
-	DisabledFg  uint32       `cbor:",omitempty"`
-	HasSep      bool         `cbor:",omitempty"`
-	SeparatorFg uint32       `cbor:",omitempty"`
-	PadX        int          `cbor:",omitempty"`
-	PadY        int          `cbor:",omitempty"`
-	Effects     []MenuEffect `cbor:",omitempty"`
+	HasOpacity bool
+	Opacity    float64
+	// MenuStyle is an item in no state, which also fills the panel
+	MenuStyle
+	Hover       MenuStyle
+	Pressed     MenuStyle
+	Disabled    MenuStyle
+	HasSep      bool
+	SeparatorFg uint32
+	PadX        int
+	PadY        int
+	Effects     []MenuEffect
+}
+
+// text attributes a MenuStyle can set
+const (
+	AttrBold uint8 = 1 << iota
+	AttrItalic
+	AttrUnderline
+	AttrDim
+)
+
+// MenuStyle is one layer of item styling. AttrMask says which attributes
+// the layer decides; Attr holds their values.
+type MenuStyle struct {
+	HasBg    bool
+	Bg       uint32
+	HasFg    bool
+	Fg       uint32
+	Attr     uint8
+	AttrMask uint8
 }
 
 // IsSub reports whether g places a submenu against a parent panel rather
@@ -138,32 +150,32 @@ func (g Geometry) IsSub() bool { return g.ParentW > 0 }
 
 // TooltipSpan is one styled run on a tooltip line. Fg/Bg encode vaxis.Color directly.
 type TooltipSpan struct {
-	Text      string `cbor:",omitempty"`
-	Fg        uint32 `cbor:",omitempty"`
-	Bg        uint32 `cbor:",omitempty"`
-	Attr      uint8  `cbor:",omitempty"`
-	Underline bool   `cbor:",omitempty"`
+	Text      string
+	Fg        uint32
+	Bg        uint32
+	Attr      uint8
+	Underline bool
 }
 
 // TooltipData carries styled tooltip lines and layout parameters over the wire.
 type TooltipData struct {
-	Lines    [][]TooltipSpan `cbor:",omitempty"`
-	MaxWidth int             `cbor:",omitempty"`
-	PadX     int             `cbor:",omitempty"`
-	PadY     int             `cbor:",omitempty"`
+	Lines    [][]TooltipSpan
+	MaxWidth int
+	PadX     int
+	PadY     int
 }
 
 type Msg struct {
 	Type       MsgType
-	Kind       string       `cbor:",omitempty"` // menu renderer to run (MsgOpen)
-	Passive    bool         `cbor:",omitempty"` // reveal with focus-policy=not-allowed (tooltips)
-	Items      []Item       `cbor:",omitempty"`
-	Tooltip    *TooltipData `cbor:",omitempty"`
-	ItemID     int32        `cbor:",omitempty"`
-	Row        int          `cbor:",omitempty"`
-	Cols, Rows int          `cbor:",omitempty"` // panel size in cells (MsgOpen, MsgResized)
-	Geo        *Geometry    `cbor:",omitempty"`
-	Theme      *MenuTheme   `cbor:",omitempty"`
-	Edge       string       `cbor:",omitempty"` // bar edge for MsgStrip ("top" or "bottom")
-	Origin     float64      `cbor:",omitempty"` // normalized 0..1 x along top strip (MsgStripHover)
+	Kind       string // menu renderer to run (MsgOpen)
+	Passive    bool   // reveal with focus-policy=not-allowed (tooltips)
+	Items      []Item
+	Tooltip    *TooltipData
+	ItemID     int32
+	Row        int
+	Cols, Rows int // panel size in cells (MsgOpen, MsgResized)
+	Geo        *Geometry
+	Theme      *MenuTheme
+	Edge       string  // bar edge for MsgStrip ("top" or "bottom")
+	Origin     float64 // normalized 0..1 x along top strip (MsgStripHover)
 }

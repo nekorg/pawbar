@@ -6,7 +6,7 @@
 
 // Package dbusmenukitty adapts com.canonical.dbusmenu trees (SNI tray
 // context menus) to pawbar's menu framework: it translates the DBus
-// layout into a menus.List, forwards clicks/hovers as dbusmenu events,
+// layout into a menu.List, forwards clicks/hovers as dbusmenu events,
 // loads submenus on demand, and mirrors live layout updates.
 package dbusmenukitty
 
@@ -18,7 +18,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/logging"
-	"github.com/nekorg/pawbar/pkg/menus"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 	"github.com/nekorg/pawbar/pkg/module"
 )
@@ -193,10 +193,11 @@ func (c *DBusMenuClient) stale(rev uint32) bool {
 // Open opens (or toggles) the dbusmenu exported at busname/path near
 // the anchor, owned by the invoking module (each bus name toggles
 // independently). Non-blocking.
-func Open(ctx *module.Ctx, at menus.Anchor, busname, path string) {
+func Open(mc module.Context, at menu.Anchor, busname, path string) {
+	ctx := mc.Core()
 	ctx.Go(func() {
-		h, err := launch(busname, path, func(l *menus.List) (*menus.ListHandle, error) {
-			return menus.OpenListH(ctx, at, l)
+		h, err := launch(busname, path, func(l *menu.List) (menu.ListHandle, error) {
+			return ctx.Menus().OpenListH(at, l)
 		})
 		if err != nil {
 			logging.Log.Error().Msgf("dbusmenu: opening menu of %s: %v", busname, err)
@@ -208,22 +209,6 @@ func Open(ctx *module.Ctx, at menus.Anchor, busname, path string) {
 	})
 }
 
-// LaunchMenu opens the dbusmenu of the item exported at busname/path,
-// without a module owner, and blocks until it closes. Standalone use
-// (cmd/dbusmenu); x/y are physical pixels.
-func LaunchMenu(busname, path string, x, y int) {
-	h, err := launch(busname, path, func(l *menus.List) (*menus.ListHandle, error) {
-		return menus.LaunchList(menus.Anchor{XPixel: x, YPixel: y}, l)
-	})
-	if err != nil {
-		logging.Log.Error().Msgf("dbusmenu: opening menu of %s: %v", busname, err)
-		return
-	}
-	if h != nil {
-		<-h.Done()
-	}
-}
-
 // launch fetches the menu layout, opens it through the framework and
 // wires live updates. It returns a nil handle when the open toggled an
 // existing menu closed.
@@ -233,7 +218,7 @@ func LaunchMenu(busname, path string, x, y int) {
 // AboutToShow before the fetch is what makes applets that populate their
 // menu lazily (nm-applet and everything else on libdbusmenu-gtk) populate
 // it at all.
-func launch(busname, path string, open func(*menus.List) (*menus.ListHandle, error)) (*menus.ListHandle, error) {
+func launch(busname, path string, open func(*menu.List) (menu.ListHandle, error)) (menu.ListHandle, error) {
 	client, err := NewDBusMenuClient(busname, path)
 	if err != nil {
 		return nil, err
@@ -250,7 +235,7 @@ func launch(busname, path string, open func(*menus.List) (*menus.ListHandle, err
 		return nil, err
 	}
 
-	h, err := open(&menus.List{Items: items, Key: busname})
+	h, err := open(&menu.List{Items: items, Key: busname})
 	if err != nil || h == nil {
 		client.Close()
 		return nil, err
@@ -268,7 +253,7 @@ func launch(busname, path string, open func(*menus.List) (*menus.ListHandle, err
 
 // itemsFor loads one level of the dbusmenu tree as list items whose
 // callbacks talk back over DBus.
-func (c *DBusMenuClient) itemsFor(parentID int32) ([]menus.Item, error) {
+func (c *DBusMenuClient) itemsFor(parentID int32) ([]menu.Item, error) {
 	layout, err := c.GetLayoutForParent(parentID)
 	if err != nil {
 		return nil, err
@@ -276,11 +261,11 @@ func (c *DBusMenuClient) itemsFor(parentID int32) ([]menus.Item, error) {
 	return c.convert(layout), nil
 }
 
-func (c *DBusMenuClient) convert(parent Layout) []menus.Item {
-	items := make([]menus.Item, 0, len(parent.Children))
+func (c *DBusMenuClient) convert(parent Layout) []menu.Item {
+	items := make([]menu.Item, 0, len(parent.Children))
 	for _, l := range parent.Children {
 		id := l.Id
-		it := menus.Item{}
+		it := menu.Item{}
 
 		// Absent means shown; only an explicit false hides. Ignoring this
 		// rendered an applet's hidden rows as ordinary clickable ones.
@@ -317,7 +302,7 @@ func (c *DBusMenuClient) convert(parent Layout) []menus.Item {
 		}
 		if childrenDisplay, ok := prop[string](l.Properties, "children-display"); ok && childrenDisplay == "submenu" {
 			it.HasSubmenu = true
-			it.LoadSubmenu = func() []menus.Item {
+			it.LoadSubmenu = func() []menu.Item {
 				if _, err := c.AboutToShow(id); err != nil {
 					logging.Log.Warn().Msgf("dbusmenu: AboutToShow: %v", err)
 				}
@@ -356,7 +341,7 @@ func (c *DBusMenuClient) subscribe() {
 
 // watchSignals mirrors live dbusmenu changes into the open menu. It exits
 // when the menu closes.
-func (c *DBusMenuClient) watchSignals(h *menus.ListHandle) {
+func (c *DBusMenuClient) watchSignals(h menu.ListHandle) {
 	if c.sigs == nil {
 		return
 	}
@@ -414,7 +399,7 @@ func (c *DBusMenuClient) mine(sig *dbus.Signal) bool {
 // refresh reloads the menu from the top. Update walks the open submenu
 // chain from there, so a submenu the user is looking at is reloaded too
 // instead of showing what its source held when it opened.
-func (c *DBusMenuClient) refresh(h *menus.ListHandle) {
+func (c *DBusMenuClient) refresh(h menu.ListHandle) {
 	if c.closed() {
 		return
 	}

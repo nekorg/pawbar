@@ -13,21 +13,21 @@ import (
 	"unicode/utf8"
 
 	"github.com/nekorg/pawbar/internal/services/pulse"
-	"github.com/nekorg/pawbar/pkg/menus"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 )
 
 // Menu builds the output-device picker from a state snapshot. set
 // switches the default sink; the caller's own subscription is what
 // brings the bar back in sync afterwards.
-func Menu(st pulse.State, availableOnly bool, set func(name string) error) *menus.List {
-	return &menus.List{Items: Items(st, availableOnly, set)}
+func Menu(st pulse.State, availableOnly bool, set func(name string) error) *menu.List {
+	return &menu.List{Items: Items(st, availableOnly, set)}
 }
 
 // Items is Menu's row list on its own, for feeding an open menu's
 // ListHandle.Update as the server state moves.
-func Items(st pulse.State, availableOnly bool, set func(name string) error) []menus.Item {
+func Items(st pulse.State, availableOnly bool, set func(name string) error) []menu.Item {
 	if !st.Connected {
-		return []menus.Item{{Label: "no audio server", Disabled: true}}
+		return []menu.Item{{Label: "no audio server", Disabled: true}}
 	}
 
 	sinks := st.Sinks
@@ -35,7 +35,7 @@ func Items(st pulse.State, availableOnly bool, set func(name string) error) []me
 		sinks = filterAvailable(sinks, st.Default)
 	}
 	if len(sinks) == 0 {
-		return []menus.Item{{Label: "no output devices", Disabled: true}}
+		return []menu.Item{{Label: "no output devices", Disabled: true}}
 	}
 
 	// pad every name to the same width so the percentages line up in
@@ -48,13 +48,13 @@ func Items(st pulse.State, availableOnly bool, set func(name string) error) []me
 		}
 	}
 
-	items := make([]menus.Item, 0, len(sinks))
+	items := make([]menu.Item, 0, len(sinks))
 	for _, s := range sinks {
 		name := s.Name
 		pad := strings.Repeat(" ", wide-utf8.RuneCountInString(s.Label))
-		items = append(items, menus.Item{
+		items = append(items, menu.Item{
 			Label:   fmt.Sprintf("%s%s   %3d%%", s.Label, pad, int(math.Round(s.Volume))),
-			Toggle:  menus.ToggleRadio,
+			Toggle:  menu.ToggleRadio,
 			Checked: s.Name == st.Default,
 			OnClick: func() { set(name) },
 		})

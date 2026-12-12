@@ -7,81 +7,58 @@
 package menus
 
 import (
-	"errors"
-	"fmt"
+	"context"
 	"image/color"
-	"io"
-	l "log"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/fxamacker/cbor/v2"
+	"github.com/codelif/outputs"
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/logging"
-	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 	"go.rockorager.dev/vaxis"
 )
-
-// hostInstance is the single katnip re-exec identity every menu panel runs
-// as. The concrete renderer is chosen per-open from the MsgOpen Kind, not
-// from the process identity, so one warm panel can serve any menu.
-const hostInstance = "pawpanel"
 
 const (
 	// mapWait bounds the wait for the off-screen map to report its size.
 	mapWait = 2 * time.Second
 	// resizeWait bounds the wait for a resize to a target size to land.
 	resizeWait = 2 * time.Second
+	// syncWait bounds the terminal round trip that orders a frame before a
+	// panel move.
+	syncWait = 100 * time.Millisecond
 )
 
-// AppFunc is the child-side entry point of a menu: it runs inside the
-// menu's kitty process with the boilerplate (vaxis, wire decoding,
-// Esc/close handling, focus reporting) already wired up. It should
-// consume s.Events() until the channel closes, then return.
+// AppFunc is a menu's renderer: it runs on a warm panel with the
+// boilerplate (vaxis, Esc/close handling, focus reporting) already wired
+// up. It should consume s.Events() until the channel closes, then return.
 type AppFunc func(s *Session) int
 
 // appRegistry maps a menu Kind to its renderer. Populated by Register from
-// package init()s; read by the host after it receives MsgOpen (well after
-// all init()s, so cross-package registration order does not matter).
+// package init()s, read by a host once it receives MsgOpen.
 var appRegistry = map[string]AppFunc{}
 
 // Register wires a menu renderer under a Kind. Call it from an init() of a
-// package linked into the binary. The Kind travels in MsgOpen; it is no
-// longer a katnip identity.
+// package linked into the binary. The Kind travels in MsgOpen.
 func Register(name string, app AppFunc) {
 	appRegistry[name] = app
 }
 
 func appLookup(kind string) AppFunc { return appRegistry[kind] }
 
-// RegisterHost wires the single generic menu-host identity into katnip's
-// re-exec dispatch. Call it once, from the top-level command's init AFTER
-// every Register call, so appRegistry is fully populated before a
-// re-exec'd host dispatches on Kind (a matching katnip identity runs its
-// handler during init and never returns, halting later init()s).
-func RegisterHost() {
-	katnip.RegisterFunc(hostInstance, func(k *katnip.Kitty, rw io.ReadWriter) int {
-		logging.SetupFileOnly(hostInstance)
-		return runHost(k, rw)
-	})
-	katnip.RegisterFunc(catcherInstance, func(k *katnip.Kitty, rw io.ReadWriter) int {
-		logging.SetupFileOnly(catcherInstance)
-		return runCatcher(k, rw)
-	})
-}
-
 // Session is a menu app's handle to its panel: the vaxis screen, the
 // filtered event stream and the wire channel back to the bar.
 type Session struct {
-	vx    *vaxis.Vaxis
-	k     *katnip.Kitty
-	fg    color.RGBA
-	enc   *cbor.Encoder
-	encMu sync.Mutex
+	vx  *vaxis.Vaxis
+	p   *katnip.Panel
+	mon outputs.Monitor
+	fg  color.RGBA
+	out chan<- wire.Msg
+	// quit closes when the host has to go: the pool stopped it or kitty
+	// closed the panel
+	quitCh <-chan struct{}
 
 	events chan vaxis.Event
 	msgs   chan wire.Msg
@@ -96,9 +73,9 @@ type Session struct {
 	// reads it to know whether a placement update has anything to move.
 	revealed atomic.Bool
 
-	// quit records that this process was told to go, rather than just to
-	// close its menu: the terminal quit, or the wire ended. runHost then
-	// exits instead of parking for a next menu that is never coming.
+	// quit records that the host was told to go, rather than just to close
+	// its menu. runHost then exits instead of parking for a next menu that
+	// is never coming.
 	quit atomic.Bool
 
 	geoMu sync.Mutex
@@ -109,6 +86,9 @@ type Session struct {
 	passive bool
 	fx      *effects.Set
 	painter *effects.Painter
+	// clear says the panel's kitty opacity is already 0 for a shader
+	// backdrop; an rc round trip a frame would be wasted
+	clear atomic.Bool
 
 	szMu             sync.Mutex
 	cols, rows       int
@@ -177,8 +157,8 @@ func (s *Session) SetBackdrop(active bool, alpha float64) {
 	if s.painter != nil {
 		s.painter.SetBackdrop(active, alpha)
 	}
-	if active {
-		_ = s.k.SetOpacity(0.0)
+	if active && !s.clear.Swap(true) {
+		_ = s.p.SetOpacity(0)
 	}
 }
 
@@ -189,6 +169,7 @@ func (s *Session) SetBackdrop(active bool, alpha float64) {
 func (s *Session) Render() {
 	s.vx.Render()
 	if !s.revealed.Load() {
+		s.sync()
 		s.revealed.Store(true)
 		// Reveal at the bar's clamped position. The bar computed it with
 		// correct on-screen cell metrics; the spare measured itself while
@@ -201,30 +182,28 @@ func (s *Session) Render() {
 	}
 }
 
+// sync waits until kitty has parsed everything written so far. Panel moves
+// go over the rc socket and frames over the terminal, so without this a move
+// can overtake the frame it was meant to follow.
+func (s *Session) sync() {
+	ctx, cancel := context.WithTimeout(context.Background(), syncWait)
+	defer cancel()
+	s.vx.QueryForegroundContext(ctx)
+}
+
 // reveal slides the panel on-screen to (x,y) and switches it to exclusive
-// keyboard focus in one panel-reconfigure. Spares idle off-screen with a
+// keyboard focus in one reconfigure. Spares idle off-screen with a
 // non-grabbing focus policy (so they never steal the user's keyboard);
-// revealing grants focus, so a warmed menu behaves exactly like one
-// spawned exclusive. Uses kitty's resize-os-window os-panel action
-// directly (katnip exposes no focus-policy helper yet).
+// revealing grants focus, so a warmed menu behaves exactly like one opened
+// exclusive.
 func (s *Session) reveal(x, y int) {
-	focus := "focus-policy=exclusive"
+	focus := katnip.FocusExclusive
 	if s.passive {
-		focus = "focus-policy=not-allowed"
+		focus = katnip.FocusNotAllowed
 	}
-	err := s.k.Dispatch("resize-os-window", map[string]any{
-		"action":      "os-panel",
-		"incremental": true,
-		"os_panel": []string{
-			fmt.Sprintf("margin-left=%d", x),
-			fmt.Sprintf("margin-top=%d", y),
-			"layer=overlay",
-			focus,
-		},
-	})
+	err := s.p.Configure(katnip.WithPosition(x, y), katnip.WithLayer(katnip.LayerOverlay), katnip.WithFocus(focus))
 	if err != nil {
 		logging.Log.Warn().Msgf("menus: reveal failed: %v", err)
-		s.k.Move(x, y) // fall back to at least moving on-screen
 	}
 }
 
@@ -238,23 +217,9 @@ func (s *Session) finish() {
 // right edge, at the warm size, with the keyboard released. The exact
 // inverse of reveal, and what makes a closed menu reusable instead of dead.
 func (s *Session) park() {
-	x := offScreenMargin
-	if mon, ok := monitor.Info(); ok && mon.ScaledWidth > 0 {
-		x = mon.ScaledWidth + offScreenMargin
-	}
-	err := s.k.Dispatch("resize-os-window", map[string]any{
-		"action":      "os-panel",
-		"incremental": true,
-		"os_panel": []string{
-			fmt.Sprintf("margin-left=%d", x),
-			"margin-top=0",
-			"layer=top",
-			"focus-policy=not-allowed",
-		},
-	})
+	err := s.p.Configure(katnip.WithPosition(parkX(s.mon), 0), katnip.WithLayer(katnip.LayerTop), katnip.WithFocus(katnip.FocusNotAllowed))
 	if err != nil {
 		logging.Log.Warn().Msgf("menus: parking failed: %v", err)
-		s.k.Move(x, 0)
 	}
 
 	// Only now is it safe to blank the screen: the panel is off it, so the
@@ -268,8 +233,8 @@ func (s *Session) park() {
 	drainEvents(s.vx)
 
 	if c, r := s.vx.Window().Size(); c != warmCols || r != warmRows {
-		s.k.Resize(warmCols, warmRows)
-		if ev, ok := awaitResize(s.vx, warmCols, warmRows, mapWait); ok {
+		s.p.Resize(warmCols, warmRows)
+		if ev, ok := awaitResize(s.vx, s.p, s.quitCh, warmCols, warmRows, mapWait); ok {
 			s.vx.Resize(ev)
 		}
 	}
@@ -286,14 +251,14 @@ func (s *Session) Events() <-chan vaxis.Event { return s.events }
 // wedging the host.
 func (s *Session) Messages() <-chan wire.Msg { return s.msgs }
 
-// Send delivers a message to the bar process.
+// Send delivers a message to the menu's owner.
 func (s *Session) Send(m wire.Msg) error {
-	if s.enc == nil {
-		return errors.New("menus: no wire channel")
+	select {
+	case s.out <- m:
+		return nil
+	case <-s.quitCh:
+		return errGone
 	}
-	s.encMu.Lock()
-	defer s.encMu.Unlock()
-	return s.enc.Encode(m)
 }
 
 // Geometry returns the placement data shipped by the bar, for
@@ -350,7 +315,7 @@ func (s *Session) place(cols, rows int) (int, int, wire.Geometry, bool) {
 }
 
 func (s *Session) applyMove(x, y int, geo wire.Geometry, cols, rows int) {
-	s.k.Move(x, y)
+	s.p.Move(x, y)
 	geo.PanelX, geo.PanelY = x, y
 	s.setGeometry(geo)
 	s.Send(wire.Msg{Type: wire.MsgResized, Cols: cols, Rows: rows, Geo: &geo})
@@ -362,11 +327,11 @@ func (s *Session) applyMove(x, y int, geo wire.Geometry, cols, rows int) {
 func (s *Session) Resize(cols, rows int) {
 	x, y, geo, moved := s.place(cols, rows)
 	if moved {
-		s.k.Move(x, y)
+		s.p.Move(x, y)
 		geo.PanelX, geo.PanelY = x, y
 		s.setGeometry(geo)
 	}
-	s.k.Resize(cols, rows)
+	s.p.Resize(cols, rows)
 	s.Send(wire.Msg{Type: wire.MsgResized, Cols: cols, Rows: rows, Geo: &geo})
 }
 
@@ -380,38 +345,36 @@ func (s *Session) Reposition(cols, rows int) {
 	}
 }
 
-// runHost is the generic menu host: one long-lived process that warms up
+// runHost is the generic menu host: a long-lived panel that warms up
 // (mapped off-screen), waits to be assigned a menu, sizes itself to the
-// target, then runs the chosen renderer. The expensive kitty spawn, vaxis
-// handshake and foreground query are all paid before MsgOpen, and they are
-// paid once: a closed menu parks itself and waits for the next one.
-func runHost(k *katnip.Kitty, rw io.ReadWriter) int {
-	l.SetOutput(io.Discard)
-
+// target, then runs the chosen renderer. The panel, the vaxis handshake and
+// the foreground query are all paid before MsgOpen, and paid once: a closed
+// menu parks itself and waits for the next one.
+//
+// in carries the owner's messages, out the host's; quit closes when the host
+// has to go.
+func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.Msg, out chan<- wire.Msg, quit <-chan struct{}) int {
 	vx, err := vaxis.New(vaxis.Options{
-		WithTTY:         os.Stdout.Name(),
+		WithTTY:         p.TTYName(),
+		NoSignals:       true,
 		EnableSGRPixels: true,
-		// the host spawns this kitty itself. The keyboard protocol stays:
+		// pawbar opened this panel itself. The keyboard protocol stays:
 		// menus read arrows, j/k, Enter and Esc, and rely on EventPress.
 		KittyOnly: true,
 	})
 	if err != nil {
+		logging.Log.Warn().Msgf("menus: starting a panel host: %v", err)
 		return 1
 	}
 	defer vx.Close()
-
-	// The panel drives kitty over its own terminal, so the escape
-	// sequences have to go through vaxis rather than around it: a raw
-	// write to stdout can land inside a frame.
-	k.SetWriter(vx.ControlWriter())
 
 	fg := queryForeground(vx)
 
 	var fx *effects.Set
 	var painter *effects.Painter
-	if dir := os.Getenv(effects.Env); dir != "" {
-		if loaded, err := effects.Load(dir); err == nil {
-			if err := k.ShaderEvent(effects.Event); err == nil {
+	if fxDir != "" {
+		if loaded, err := effects.Load(fxDir); err == nil {
+			if err := p.Event(effects.Event); err == nil {
 				fx = loaded
 				painter = effects.NewPainter(vx, fx)
 			} else {
@@ -422,56 +385,52 @@ func runHost(k *katnip.Kitty, rw io.ReadWriter) int {
 		}
 	}
 
-	var enc *cbor.Encoder
-	ctrl := make(chan wire.Msg, 16)
-	if rw != nil {
-		enc = cbor.NewEncoder(rw)
-		go func() {
-			defer close(ctrl)
-			dec := cbor.NewDecoder(rw)
-			for {
-				var m wire.Msg
-				if err := dec.Decode(&m); err != nil {
-					return
-				}
-				ctrl <- m
-			}
-		}()
+	send := func(m wire.Msg) bool {
+		select {
+		case out <- m:
+			return true
+		case <-quit:
+			return false
+		}
 	}
 
 	// WARM: map off-screen so the map round-trip is paid before any menu
-	// opens, then wait for the panel to SETTLE at its spawn size. A freshly
+	// opens, then wait for the panel to SETTLE at its warm size. A freshly
 	// mapped panel first reports a transient default at the wrong output
 	// scale and only then settles to its configured size at the real scale;
 	// announcing readiness before the settle would let a menu render at the
-	// wrong metrics (wrong column count -> wrapped rows on reveal).
-	k.Show()
-	if r, ok := awaitResize(vx, warmCols, warmRows, mapWait); ok {
-		vx.Resize(r) // apply to vaxis so Size()/buffers track the real size
+	// wrong metrics (wrong column count, wrapped rows on reveal).
+	if err := p.Show(); err != nil {
+		logging.Log.Warn().Msgf("menus: mapping a spare: %v", err)
+		return 1
 	}
-	if enc != nil {
-		_ = enc.Encode(wire.Msg{Type: wire.MsgReady})
+	if r, ok := awaitResize(vx, p, quit, warmCols, warmRows, mapWait); ok {
+		vx.Resize(r) // so Size() and the buffers track the real size
+	}
+	if !send(wire.Msg{Type: wire.MsgReady}) {
+		return 0
 	}
 
-	// One menu per turn round this loop. Everything expensive (the kitty
-	// process, vaxis, the foreground query) is per-process and outlives any
-	// one menu, so a closed menu parks itself and waits for the next one
-	// instead of dying and being respawned.
+	// One menu per turn round this loop. Everything expensive is per panel
+	// and outlives any one menu, so a closed menu parks itself and waits for
+	// the next one instead of being closed and reopened.
 	for {
-		// Idle until the bar assigns this spare a menu. Drain vaxis events so
+		// Idle until a bar assigns this spare a menu. Drain vaxis events so
 		// a long-idle spare never wedges vaxis on a full event buffer.
-		open, ok := waitOpen(vx, ctrl)
+		open, ok := waitOpen(vx, in, quit)
 		if !ok {
 			return 0
 		}
 
 		s := &Session{
 			vx:       vx,
-			k:        k,
+			p:        p,
+			mon:      mon,
 			fg:       fg,
 			fx:       fx,
 			painter:  painter,
-			enc:      enc,
+			out:      out,
+			quitCh:   quit,
 			passive:  open.Passive,
 			events:   make(chan vaxis.Event, 32),
 			msgs:     make(chan wire.Msg, 16),
@@ -484,7 +443,7 @@ func runHost(k *katnip.Kitty, rw io.ReadWriter) int {
 		if open.Theme != nil {
 			s.setTheme(*open.Theme)
 		}
-		applyMenuSurface(k, s.Theme())
+		applyMenuSurface(p, s.Theme())
 		// Seed the panel's measured cell metrics from the settled size. The
 		// spare is pinned to its output, so it is already at the on-screen
 		// scale even while parked; revealing it fires no resize event, so
@@ -497,12 +456,11 @@ func runHost(k *katnip.Kitty, rw io.ReadWriter) int {
 
 		// Size to the target while still off-screen (at the settled real
 		// scale), so the app draws at the final size. Skip when already the
-		// right size (a menu that happens to match the spawn size), since no
-		// resize event would fire to wait for.
+		// right size, since no resize event would fire to wait for.
 		if open.Cols > 0 && open.Rows > 0 {
 			if c, r := vx.Window().Size(); c != open.Cols || r != open.Rows {
-				k.Resize(open.Cols, open.Rows)
-				if ev, ok := awaitResize(vx, open.Cols, open.Rows, resizeWait); ok {
+				p.Resize(open.Cols, open.Rows)
+				if ev, ok := awaitResize(vx, p, quit, open.Cols, open.Rows, resizeWait); ok {
 					vx.Resize(ev) // update vaxis size before the app draws
 					s.setSize(ev.Cols, ev.Rows, ev.XPixel, ev.YPixel)
 				}
@@ -518,23 +476,19 @@ func runHost(k *katnip.Kitty, rw io.ReadWriter) int {
 			return 1
 		}
 
-		go s.hostLoop(vx, ctrl)
+		go s.hostLoop(vx, in)
 		code := app(s)
-		if enc == nil {
-			// Nothing to hand the panel back to, so there is no point
-			// keeping it warm.
-			return code
-		}
 		s.finish()
 		if s.quit.Load() {
-			// Not a menu close: the terminal or the wire is gone, so there
-			// is nothing to park for and nobody left to tell.
+			// Not a menu close: the host is going, so there is nothing to
+			// park for and nobody left to tell.
 			return code
 		}
 		s.park()
-		// The bar reads this and lets go of the wire; whoever owns the panel
-		// takes it back from there.
-		_ = enc.Encode(wire.Msg{Type: wire.MsgClosed})
+		// The owner reads this and lets go; the pool takes it back from there.
+		if !send(wire.Msg{Type: wire.MsgClosed}) {
+			return code
+		}
 	}
 }
 
@@ -571,8 +525,7 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 				}
 				continue
 			case vaxis.QuitEvent:
-				// The terminal is gone (a signal reached vaxis, which closes
-				// itself rather than exiting). Nothing can be drawn again.
+				// The terminal is gone. Nothing can be drawn again.
 				s.quit.Store(true)
 				return
 			}
@@ -581,12 +534,10 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 			case <-s.stop:
 				return
 			}
-		case m, ok := <-ctrl:
-			if !ok {
-				// Wire gone: the bar died or tore the stream down.
-				s.quit.Store(true)
-				return
-			}
+		case <-s.quitCh:
+			s.quit.Store(true)
+			return
+		case m := <-ctrl:
 			if m.Type == wire.MsgClose {
 				return
 			}
@@ -595,12 +546,13 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 				s.setGeometry(*m.Geo)
 				if m.Type == wire.MsgUpdate && s.revealed.Load() &&
 					(m.Geo.PanelX != oldGeo.PanelX || m.Geo.PanelY != oldGeo.PanelY) {
-					s.k.Move(m.Geo.PanelX, m.Geo.PanelY)
+					s.p.Move(m.Geo.PanelX, m.Geo.PanelY)
 				}
 			}
 			if m.Theme != nil && m.Type == wire.MsgUpdate {
 				s.setTheme(*m.Theme)
-				applyMenuSurface(s.k, *m.Theme)
+				applyMenuSurface(s.p, *m.Theme)
+				s.clear.Store(false)
 			}
 			if m.Type == wire.MsgPlace {
 				// What this panel hangs off moved or changed width, so the
@@ -608,7 +560,7 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 				// the menu app never sees it. A panel still off-screen needs
 				// no move — its reveal reads the geometry just stored.
 				if m.Geo != nil && s.revealed.Load() {
-					s.k.Move(m.Geo.PanelX, m.Geo.PanelY)
+					s.p.Move(m.Geo.PanelX, m.Geo.PanelY)
 				}
 				continue
 			}
@@ -623,10 +575,15 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 // awaitResize consumes vaxis events until a Resize (matching cols x rows,
 // or any when cols == 0) arrives, or the timeout elapses. Used only in the
 // single-consumer warm/resize phases, before hostLoop takes over vx.Events.
-func awaitResize(vx *vaxis.Vaxis, cols, rows int, timeout time.Duration) (vaxis.Resize, bool) {
+func awaitResize(vx *vaxis.Vaxis, p *katnip.Panel, quit <-chan struct{}, cols, rows int, timeout time.Duration) (vaxis.Resize, bool) {
 	deadline := time.After(timeout)
 	for {
 		select {
+		// a panel going away never resizes
+		case <-quit:
+			return vaxis.Resize{}, false
+		case <-p.Done():
+			return vaxis.Resize{}, false
 		case ev := <-vx.Events():
 			if r, ok := ev.(vaxis.Resize); ok {
 				if cols == 0 || (r.Cols == cols && r.Rows == rows) {
@@ -639,22 +596,21 @@ func awaitResize(vx *vaxis.Vaxis, cols, rows int, timeout time.Duration) (vaxis.
 	}
 }
 
-// waitOpen blocks until the bar sends MsgOpen, draining vaxis events in the
-// meantime so an idle spare never stalls vaxis. Returns false if the wire
-// closes, MsgClose arrives, or the terminal quits.
-func waitOpen(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) (wire.Msg, bool) {
+// waitOpen blocks until the owner sends MsgOpen, draining vaxis events in
+// the meantime so an idle spare never stalls vaxis. Returns false once the
+// host has to go, MsgClose arrives, or the terminal quits.
+func waitOpen(vx *vaxis.Vaxis, ctrl <-chan wire.Msg, quit <-chan struct{}) (wire.Msg, bool) {
 	for {
 		select {
 		case ev := <-vx.Events():
-			// A signal does not exit this process: vaxis catches it and
-			// posts this instead. Discarding it here is what left a culled
-			// spare alive until the pool escalated to a kill.
 			if _, ok := ev.(vaxis.QuitEvent); ok {
 				return wire.Msg{}, false
 			}
 			// anything else is noise while idle/off-screen
-		case m, ok := <-ctrl:
-			if !ok || m.Type == wire.MsgClose {
+		case <-quit:
+			return wire.Msg{}, false
+		case m := <-ctrl:
+			if m.Type == wire.MsgClose {
 				return wire.Msg{}, false
 			}
 			if m.Type == wire.MsgOpen {
@@ -680,20 +636,25 @@ func queryForeground(vx *vaxis.Vaxis) color.RGBA {
 	return color.RGBA{R: rgb[0], G: rgb[1], B: rgb[2], A: 255}
 }
 
-func applyMenuSurface(k *katnip.Kitty, t wire.MenuTheme) {
+func applyMenuSurface(p *katnip.Panel, t wire.MenuTheme) {
 	if t.HasOpacity {
-		_ = k.SetOpacity(t.Opacity)
+		_ = p.SetOpacity(t.Opacity)
 	} else {
-		_ = k.SetOpacity(1.0)
+		_ = p.SetOpacity(1.0)
 	}
-	cols := map[string]any{}
+	cols := map[string]color.Color{}
 	if t.HasBg {
-		cols["background"] = t.Bg
+		cols["background"] = rgb(t.Bg)
 	}
 	if t.HasFg {
-		cols["foreground"] = t.Fg
+		cols["foreground"] = rgb(t.Fg)
 	}
 	if len(cols) > 0 {
-		_ = k.SetColors(cols)
+		_ = p.SetColors(cols)
 	}
+}
+
+// rgb unpacks a 0xRRGGBB color.
+func rgb(c uint32) color.Color {
+	return color.RGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 255}
 }

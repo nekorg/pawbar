@@ -14,115 +14,36 @@ import (
 
 	"github.com/codelif/xdgicons"
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
-	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
 )
 
-// Toggle marks for list items.
-const (
-	ToggleNone  = wire.ToggleNone
-	ToggleCheck = wire.ToggleCheck
-	ToggleRadio = wire.ToggleRadio
-)
-
-// Item is one entry of a declarative list menu. Callbacks run in the
-// bar process; only the renderable data crosses to the panel.
-type Item struct {
-	Label     string
-	Disabled  bool
-	Separator bool // renders a rule; all other fields ignored
-
-	Toggle  wire.Toggle
-	Checked bool
-
-	// Gutter content (one per item, priority: Toggle, Glyph, icon).
-	// Every list menu has a fixed-width left gutter; labels always
-	// start right after it, so rows stay aligned.
-	Glyph    string // text glyph (e.g. a nerd-font icon)
-	IconName string // xdg icon, resolved at open time
-	IconData []byte // raw png, wins over IconName
-
-	// Submenu is a static submenu; LoadSubmenu builds one on demand
-	// (checked only when Submenu is nil). HasSubmenu forces the
-	// submenu arrow for LoadSubmenu items. OnSubmenuClose runs when the
-	// submenu panel goes away, for sources that are told when a menu is
-	// no longer on screen.
-	Submenu        []Item
-	HasSubmenu     bool
-	LoadSubmenu    func() []Item
-	OnSubmenuClose func()
-
-	// OnClick runs when the item is activated; the menu closes after
-	// unless KeepOpen is set (then it redraws, e.g. for toggles).
-	OnClick  func()
-	KeepOpen bool
-	OnHover  func()
-}
-
-// List is a declarative menu.
-type List struct {
-	Items []Item
-	// Key subdivides the opening module for toggle purposes.
-	Key string
-	// OnClose runs once when the menu has closed (any reason).
-	OnClose func()
-}
-
-// OpenList opens (or toggles) l near the anchor. Fire-and-forget; the
-// menu's lifetime runs on a runtime-tracked goroutine.
-func OpenList(ctx *module.Ctx, at Anchor, l *List) error {
-	ctx.Go(func() {
-		h, err := openList(owner{id: ctx, key: l.Key}, at, l)
-		if err != nil {
-			logging.Log.Error().Msgf("menus: opening list: %v", err)
-			return
-		}
-		if h != nil {
-			<-h.Done()
-		}
-	})
-	return nil
-}
-
-// OpenListH opens l and returns a handle for live updates. It spawns
-// synchronously: call it off the module goroutine (e.g. inside
-// ctx.Go). A nil handle with nil error means the click toggled the
-// menu closed.
-func OpenListH(ctx *module.Ctx, at Anchor, l *List) (*ListHandle, error) {
-	return openList(owner{id: ctx, key: l.Key}, at, l)
-}
-
-// LaunchList opens l without a module owner; for standalone binaries.
-// Wait on the returned handle's Done to block until it closes.
-func LaunchList(at Anchor, l *List) (*ListHandle, error) {
-	return openList(owner{id: l, key: l.Key}, at, l)
-}
-
-// ListHandle drives a live list menu.
-type ListHandle struct {
+// listHandle drives a live list menu.
+type listHandle struct {
 	ctrl *listCtrl
 	root *Handle
 }
 
 // Update replaces the root level's items and reloads any submenu still open
 // below them; each panel resizes (and re-clamps) itself to fit.
-func (lh *ListHandle) Update(items []Item) {
+func (lh *listHandle) Update(items []menu.Item) {
 	lh.ctrl.refresh(lh.root, items)
 }
 
 // Close closes the menu and any submenus.
-func (lh *ListHandle) Close() { lh.root.Close() }
+func (lh *listHandle) Close() { lh.root.Close() }
 
 // Done closes when the menu has fully closed.
-func (lh *ListHandle) Done() <-chan struct{} { return lh.root.Done() }
+func (lh *listHandle) Done() <-chan struct{} { return lh.root.Done() }
 
-func openList(o owner, at Anchor, l *List) (*ListHandle, error) {
-	c := newListCtrl()
+// openList opens l, or returns nil when the open toggled the menu closed.
+func (m *Menus) openList(o owner, at menu.Anchor, l *menu.List) (*listHandle, error) {
+	c := newListCtrl(m)
 	wi := c.wireLevel(rootLevel, l.Items)
-	t := currentTheme()
+	t := m.currentTheme()
 	w, h := listDimsPadded(wi, t.PadX, t.PadY)
-	root, err := openRoot(o, "pawmenu", at, w, h, true)
+	root, err := m.openRoot(o, "pawmenu", at, w, h, true)
 	if err != nil || root == nil {
 		return nil, err
 	}
@@ -138,7 +59,7 @@ func openList(o owner, at Anchor, l *List) (*ListHandle, error) {
 			onClose()
 		}()
 	}
-	return &ListHandle{ctrl: c, root: root}, nil
+	return &listHandle{ctrl: c, root: root}, nil
 }
 
 // rootLevel is the level id of a menu's top panel; submenus get their own
@@ -156,7 +77,7 @@ type listEntry struct {
 // ids currently standing for them, and the submenu open from it. At most one
 // submenu is open per level, since opening another closes the first.
 type levelState struct {
-	items []Item
+	items []menu.Item
 	ids   []int32
 	sub   *openSub
 }
@@ -170,6 +91,7 @@ type openSub struct {
 }
 
 type listCtrl struct {
+	m         *Menus
 	mu        sync.Mutex
 	nextID    int32
 	nextLevel int32
@@ -177,8 +99,9 @@ type listCtrl struct {
 	levels    map[int32]*levelState
 }
 
-func newListCtrl() *listCtrl {
+func newListCtrl(m *Menus) *listCtrl {
 	return &listCtrl{
+		m:      m,
 		reg:    make(map[int32]listEntry),
 		levels: make(map[int32]*levelState),
 	}
@@ -237,7 +160,7 @@ func resolveIconPath(name string) string {
 }
 
 // wireLevel installs items as level lvl and projects them to the wire.
-func (c *listCtrl) wireLevel(lvl int32, items []Item) []wire.Item {
+func (c *listCtrl) wireLevel(lvl int32, items []menu.Item) []wire.Item {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.register(lvl, items)
@@ -249,7 +172,7 @@ func (c *listCtrl) wireLevel(lvl int32, items []Item) []wire.Item {
 // user can no longer see.
 //
 // Caller holds c.mu.
-func (c *listCtrl) register(lvl int32, items []Item) []wire.Item {
+func (c *listCtrl) register(lvl int32, items []menu.Item) []wire.Item {
 	st := c.levels[lvl]
 	if st == nil {
 		st = &levelState{}
@@ -295,7 +218,7 @@ func (c *listCtrl) lookup(id int32) (listEntry, bool) {
 // item resolves a wire id to the item it stands for. The pointer is into the
 // level's slice, so a refresh that lands first leaves it pointing at what the
 // user was looking at when they clicked, which is the right answer anyway.
-func (c *listCtrl) item(id int32) (*Item, listEntry, bool) {
+func (c *listCtrl) item(id int32) (*menu.Item, listEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.reg[id]
@@ -306,7 +229,7 @@ func (c *listCtrl) item(id int32) (*Item, listEntry, bool) {
 }
 
 // at resolves a position. Caller holds c.mu.
-func (c *listCtrl) at(lvl int32, idx int) (*Item, listEntry, bool) {
+func (c *listCtrl) at(lvl int32, idx int) (*menu.Item, listEntry, bool) {
 	st := c.levels[lvl]
 	if st == nil || idx < 0 || idx >= len(st.items) {
 		return nil, listEntry{}, false
@@ -406,7 +329,7 @@ func (c *listCtrl) sub(lvl int32) *openSub {
 // reloading each panel from the item it hangs off. Updating only the root
 // would leave a submenu the user is looking at showing what its source held
 // when it opened.
-func (c *listCtrl) refresh(root *Handle, items []Item) {
+func (c *listCtrl) refresh(root *Handle, items []menu.Item) {
 	send(root, c.wireLevel(rootLevel, items))
 
 	lvl, h := rootLevel, root
@@ -428,7 +351,7 @@ func (c *listCtrl) refresh(root *Handle, items []Item) {
 }
 
 // reload asks the item at a position for its submenu contents again.
-func (c *listCtrl) reload(lvl int32, idx int) ([]Item, bool) {
+func (c *listCtrl) reload(lvl int32, idx int) ([]menu.Item, bool) {
 	c.mu.Lock()
 	it, _, ok := c.at(lvl, idx)
 	c.mu.Unlock()
@@ -494,7 +417,7 @@ func (c *listCtrl) run(h *Handle, lvl int32) {
 			}
 			child := c.newLevel()
 			wi := c.wireLevel(child, sub)
-			t := currentTheme()
+			t := c.m.currentTheme()
 			w, ht := listDimsPadded(wi, t.PadX, t.PadY)
 			sh, err := h.OpenSub("pawmenu", m.Row, w, ht)
 			if err != nil {

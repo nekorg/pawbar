@@ -7,20 +7,19 @@
 package menus
 
 import (
-	"os"
+	"errors"
 
 	"github.com/codelif/outputs"
 	"github.com/nekorg/katnip"
-	"github.com/nekorg/pawbar/internal/effects"
-	"github.com/nekorg/pawbar/internal/monitor"
+	"github.com/nekorg/pawbar/internal/logging"
 )
 
 // PanelOverrides is the one copy of the kitty tuning every menu panel
 // (and historically each menu package) needs: pinned font size so cell
 // metrics match the bar, no zoom/cursor noise, no dangerous paste.
 //
-// A panel with its own kitty process gets these as -o. Panels sharing one
-// instance cannot, so the supervisor puts them on the instance instead.
+// Panels in one instance cannot carry their own -o, so these go on the
+// instance.
 // PanelFontSize is the size pinned below, in points. The text shaper needs
 // it to ask kitty for the metrics the panel is actually drawing at.
 const PanelFontSize = 12
@@ -97,86 +96,76 @@ const (
 	offScreenMargin = 2000
 )
 
-// panelConfig describes a warm menu-host panel on mon: hidden, pinned to
-// that output (so its cell scale matches the eventual on-screen scale even
-// while parked off it), parked past that output's right edge, with a
-// non-grabbing focus policy so an idle spare never steals the keyboard.
-// The host maps itself off-screen (paying the map round-trip while idle)
-// and switches to exclusive focus only when a menu reveals it. Size is a
-// placeholder — the host resizes to the real menu on open.
-//
-// A zero mon means the monitor is unknown; the panel then lands wherever
-// the compositor puts it, parked far enough right to stay invisible.
-func panelConfig(mon outputs.Monitor) katnip.Config {
-	cfg := katnip.Config{
-		Position:    katnip.Vector{X: 100000, Y: 0}, // fallback park when the output is unknown
-		Size:        katnip.Vector{X: warmCols, Y: warmRows},
-		Edge:        katnip.EdgeNone,
-		Layer:       katnip.LayerTop, // parked on top; reveal promotes to overlay above catchers
-		FocusPolicy: katnip.FocusNotAllowed,
+// Panel tags, which name pawbar's windows in kitty (and to the screenshot
+// command), and classes, the layer shell namespaces compositor rules match.
+const (
+	SpareTag     = "menu"
+	SpareClass   = "pawpanel"
+	CatcherClass = "pawcatch"
+)
+
+// CatcherTag names the catcher on output.
+func CatcherTag(output string) string { return "catcher:" + output }
+
+// parkX is where a panel waits off-screen: past its output's right edge, or
+// far enough right to be invisible when the output is unknown.
+func parkX(mon outputs.Monitor) int {
+	if mon.ScaledWidth > 0 {
+		return mon.ScaledWidth + offScreenMargin
+	}
+	return 100000
+}
+
+// spareOptions describe a warm menu host on mon: pinned to that output (so
+// its cell scale matches the eventual on-screen scale even while parked off
+// it), parked past its right edge, with a non-grabbing focus policy so an
+// idle spare never steals the keyboard. The host maps itself off-screen
+// (paying the map round-trip while idle) and switches to exclusive focus only
+// when a menu reveals it. The size is a placeholder; the host resizes to the
+// real menu on open.
+func spareOptions(mon outputs.Monitor) []katnip.Option {
+	opts := []katnip.Option{
+		katnip.WithTag(SpareTag),
+		katnip.WithClass(SpareClass, ""),
+		katnip.WithHidden(),
+		katnip.WithEdge(katnip.EdgeNone),
+		katnip.WithColumns(warmCols),
+		katnip.WithLines(warmRows),
+		katnip.WithPosition(parkX(mon), 0),
+		// parked on top; the reveal promotes to overlay, above the catchers
+		katnip.WithLayer(katnip.LayerTop),
+		katnip.WithFocus(katnip.FocusNotAllowed),
 	}
 	if mon.Name != "" {
-		cfg.OutputName = mon.Name
-		if mon.ScaledWidth > 0 {
-			cfg.Position.X = mon.ScaledWidth + offScreenMargin
-		}
-		// Spares are spawned by the supervisor, for every output rather
-		// than its own, so the host is told which monitor it is on
-		// instead of inheriting it.
-		cfg.Env = monitor.WithOutput(nil, mon.Name)
+		opts = append(opts, katnip.WithOutput(mon.Name))
 	}
-	if dir := os.Getenv(effects.Env); dir != "" {
-		cfg.Env = append(cfg.Env, effects.Env+"="+dir)
-	}
-	return cfg
+	return opts
 }
 
-// spawnHostPanel starts a menu host in its own kitty process. Used when
-// panels are not sharing an instance; see [Spawner] for the shared path.
-func spawnHostPanel(mon outputs.Monitor) (*katnip.Panel, error) {
-	return spawnHostPanelWith(mon, os.Getenv("PAWBAR_KITTY_CMD"))
-}
-
-// StandaloneSpawner returns a spawn function that starts each menu host in its
-// own kitty process using kittyCmd.
-func StandaloneSpawner(kittyCmd string) func(outputs.Monitor) (*katnip.Panel, error) {
-	return func(mon outputs.Monitor) (*katnip.Panel, error) {
-		return spawnHostPanelWith(mon, kittyCmd)
-	}
-}
-
-func spawnHostPanelWith(mon outputs.Monitor, kittyCmd string) (*katnip.Panel, error) {
-	cfg := panelConfig(mon)
-	cfg.ConfigFile = "NONE"
-	cfg.StartAsHidden = true
-	cfg.KittyOverrides = PanelOverrides
-	cfg.KittyCmd = kittyCmd
-
-	kn := katnip.NewPanel(hostInstance, cfg)
-	if err := kn.Start(); err != nil {
+// startSpare opens a menu host on mon and waits for it to warm up.
+func startSpare(host *katnip.Host, mon outputs.Monitor, fxDir string, gen uint64) (*spare, error) {
+	p, err := host.Open(spareOptions(mon)...)
+	if err != nil {
 		return nil, err
 	}
-	return kn, nil
-}
-
-// Spawner returns a spawn function that puts menu hosts in host's kitty
-// instance instead of giving each one its own process. The instance already
-// carries [PanelOverrides], so the panel needs none of its own.
-//
-// A shared panel cannot start hidden, since that is a property of the kitty
-// process rather than the window. It does not need to: a spare is parked past
-// its output's right edge, which is where the hidden ones map themselves
-// anyway.
-func Spawner(host *katnip.Host, extraEnv ...string) func(outputs.Monitor) (*katnip.Panel, error) {
-	return func(mon outputs.Monitor) (*katnip.Panel, error) {
-		cfg := panelConfig(mon)
-		if len(extraEnv) > 0 {
-			cfg.Env = append(cfg.Env, extraEnv...)
+	sp := newSpare(mon, gen)
+	sp.panel = p
+	quit := make(chan struct{})
+	go func() {
+		select {
+		case <-sp.stop:
+		case <-p.Done():
 		}
-		kn := host.NewPanel(hostInstance, cfg)
-		if err := kn.Start(); err != nil {
-			return nil, err
-		}
-		return kn, nil
+		close(quit)
+	}()
+	logging.Go("menus.host", func() {
+		defer close(sp.done)
+		defer p.Close()
+		runHost(p, mon, fxDir, sp.in, sp.out, quit)
+	})
+	if !sp.awaitReady() {
+		sp.kill()
+		return nil, errors.New("menus: spare died before ready")
 	}
+	return sp, nil
 }

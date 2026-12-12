@@ -8,12 +8,12 @@ package menus
 
 import (
 	"errors"
-	"io"
 	"sync"
 	"time"
 
 	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 	"go.rockorager.dev/vaxis"
 )
@@ -25,6 +25,7 @@ func init() {
 // tooltipMgr serializes passive tooltip open/update/close against the shared warm
 // panel pool so rapid hover transitions never race acquire or MsgClose.
 type tooltipMgr struct {
+	m       *Menus
 	mu      sync.Mutex
 	cur     *tooltipPanel
 	wantSeq uint64
@@ -32,12 +33,10 @@ type tooltipMgr struct {
 	once    sync.Once
 
 	pendingShow  bool
-	pendingAt    Anchor
+	pendingAt    menu.Anchor
 	pendingData  wire.TooltipData
 	pendingTheme wire.MenuTheme
 }
-
-var ttMgr tooltipMgr
 
 func (m *tooltipMgr) start() {
 	m.once.Do(func() {
@@ -54,36 +53,38 @@ func (m *tooltipMgr) nudge() {
 }
 
 // ShowTooltip opens or warm-glides the floating tooltip panel at at.
-func ShowTooltip(at Anchor, data wire.TooltipData, theme wire.MenuTheme) {
-	if HasOpenMenu() {
+func (m *Menus) ShowTooltip(at menu.Anchor, data wire.TooltipData, theme wire.MenuTheme) {
+	if m.HasOpenMenu() {
 		return
 	}
-	ttMgr.start()
-	ttMgr.mu.Lock()
-	ttMgr.wantSeq++
-	ttMgr.pendingShow = true
-	ttMgr.pendingAt = at
-	ttMgr.pendingData = data
-	ttMgr.pendingTheme = theme
-	ttMgr.mu.Unlock()
-	ttMgr.nudge()
+	t := &m.tt
+	t.start()
+	t.mu.Lock()
+	t.wantSeq++
+	t.pendingShow = true
+	t.pendingAt = at
+	t.pendingData = data
+	t.pendingTheme = theme
+	t.mu.Unlock()
+	t.nudge()
 }
 
 // CloseTooltip parks any visible floating tooltip back into the warm panel pool.
-func CloseTooltip() {
-	ttMgr.start()
-	ttMgr.mu.Lock()
-	ttMgr.wantSeq++
-	ttMgr.pendingShow = false
-	ttMgr.mu.Unlock()
-	ttMgr.nudge()
+func (m *Menus) CloseTooltip() {
+	t := &m.tt
+	t.start()
+	t.mu.Lock()
+	t.wantSeq++
+	t.pendingShow = false
+	t.mu.Unlock()
+	t.nudge()
 }
 
 // TooltipOpen reports whether a floating tooltip panel is currently live.
-func TooltipOpen() bool {
-	ttMgr.mu.Lock()
-	defer ttMgr.mu.Unlock()
-	return ttMgr.cur != nil && !ttMgr.cur.isClosed()
+func (m *Menus) TooltipOpen() bool {
+	m.tt.mu.Lock()
+	defer m.tt.mu.Unlock()
+	return m.tt.cur != nil && !m.tt.cur.isClosed()
 }
 
 func (m *tooltipMgr) loop() {
@@ -98,7 +99,7 @@ func (m *tooltipMgr) loop() {
 			cur := m.cur
 			m.mu.Unlock()
 
-			if !show || HasOpenMenu() {
+			if !show || m.m.HasOpenMenu() {
 				if cur != nil {
 					cur.shutdown()
 					<-cur.done
@@ -110,7 +111,7 @@ func (m *tooltipMgr) loop() {
 				}
 			} else {
 				w, h := tooltipDims(data)
-				_, _, geo := clampTooltip(at, w, h)
+				_, _, geo := m.m.clampTooltip(at, w, h)
 				if cur != nil && !cur.isClosed() {
 					// warm-glide reuse: update content, theme, and anchor in place
 					if err := cur.send(wire.Msg{
@@ -129,21 +130,20 @@ func (m *tooltipMgr) loop() {
 					}
 					m.mu.Unlock()
 				}
-				p, err := acquire("pawtooltip")
+				p, err := m.m.acquire("pawtooltip")
 				if err != nil {
 					logging.Log.Warn().Msgf("menus: tooltip acquire: %v", err)
 					goto checkAgain
 				}
 				// check if caller already cancelled while acquire waited
 				m.mu.Lock()
-				stale := m.wantSeq != seq || !m.pendingShow || HasOpenMenu()
+				stale := m.wantSeq != seq || !m.pendingShow || m.m.HasOpenMenu()
 				m.mu.Unlock()
 				if stale {
-					p.release(true)
-					p.free()
+					p.Release(true)
 					goto checkAgain
 				}
-				tp := newTooltipPanel(p)
+				tp := newTooltipPanel(m, p)
 				if err := tp.send(wire.Msg{
 					Type:    wire.MsgOpen,
 					Kind:    "pawtooltip",
@@ -179,7 +179,8 @@ func (m *tooltipMgr) loop() {
 }
 
 type tooltipPanel struct {
-	conn    *panelConn
+	mgr     *tooltipMgr
+	conn    *Conn
 	encMu   sync.Mutex
 	gone    bool
 	timerMu sync.Mutex
@@ -188,8 +189,9 @@ type tooltipPanel struct {
 	done    chan struct{}
 }
 
-func newTooltipPanel(p *panelConn) *tooltipPanel {
+func newTooltipPanel(mgr *tooltipMgr, p *Conn) *tooltipPanel {
 	return &tooltipPanel{
+		mgr:  mgr,
 		conn: p,
 		done: make(chan struct{}),
 	}
@@ -210,15 +212,14 @@ func (tp *tooltipPanel) send(m wire.Msg) error {
 	if tp.gone {
 		return errors.New("tooltip panel closed")
 	}
-	return tp.conn.enc.Encode(m)
+	return tp.conn.Send(m)
 }
 
 func (tp *tooltipPanel) abort() {
 	tp.encMu.Lock()
 	tp.gone = true
 	tp.encMu.Unlock()
-	tp.conn.release(false)
-	tp.conn.free()
+	tp.conn.Release(false)
 	close(tp.done)
 }
 
@@ -226,7 +227,7 @@ func (tp *tooltipPanel) shutdown() {
 	_ = tp.send(wire.Msg{Type: wire.MsgClose})
 	tp.timerMu.Lock()
 	if tp.closing == nil {
-		tp.closing = time.AfterFunc(parkWait, func() { tp.conn.release(false) })
+		tp.closing = time.AfterFunc(parkWait, func() { tp.conn.Release(false) })
 	}
 	tp.timerMu.Unlock()
 }
@@ -242,21 +243,18 @@ func (tp *tooltipPanel) read() {
 		tp.encMu.Lock()
 		tp.gone = true
 		tp.encMu.Unlock()
-		tp.conn.free()
-		tp.conn.release(tp.warm)
-		ttMgr.mu.Lock()
-		if ttMgr.cur == tp {
-			ttMgr.cur = nil
+		tp.conn.Release(tp.warm)
+		tp.mgr.mu.Lock()
+		if tp.mgr.cur == tp {
+			tp.mgr.cur = nil
 		}
-		ttMgr.mu.Unlock()
+		tp.mgr.mu.Unlock()
 	}()
-	dec := tp.conn.dec
 	for {
 		var m wire.Msg
-		if err := dec.Decode(&m); err != nil {
-			if !errors.Is(err, io.EOF) {
-				logging.Log.Warn().Msgf("menus: tooltip decode: %v", err)
-			}
+		select {
+		case m = <-tp.conn.out:
+		case <-tp.conn.gone:
 			return
 		}
 		if m.Type == wire.MsgClosed {

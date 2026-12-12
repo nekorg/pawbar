@@ -8,20 +8,11 @@ package menus
 
 import (
 	"math"
-	"sync"
 
-	"github.com/codelif/outputs"
 	"github.com/nekorg/pawbar/internal/logging"
-	"github.com/nekorg/pawbar/internal/monitor"
-	"github.com/nekorg/pawbar/internal/scale"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 )
-
-// Anchor is where a menu should open: the invoking click's position in
-// physical pixels, as delivered by SGR-pixels mouse events on the bar.
-type Anchor struct {
-	XPixel, YPixel int
-}
 
 // panelPad approximates the panel chrome (kitty padding/border plus
 // margin rounding) in logical units per edge, so clamping errs on
@@ -29,73 +20,69 @@ type Anchor struct {
 // clamped a few extra pixels away from the edge.
 const panelPad = 6
 
-var metrics struct {
-	mu                       sync.Mutex
-	ppcX, ppcY               float64
-	edge                     string
-	marginTop, marginBottom  int
-	marginLeft, marginRight  int
-	thicknessPx              int
-	barXPixel, barYPixel     int
+// barGeometry is what menus are placed against: the bar's edge, margins
+// and size, and its cell metrics.
+type barGeometry struct {
+	ppcX, ppcY              float64
+	edge                    string
+	marginTop, marginBottom int
+	marginLeft, marginRight int
+	thicknessPx             int
+	barXPixel, barYPixel    int
 }
 
 // SetCellMetrics records the bar's physical pixels-per-cell, taken from
 // its vaxis size report. Menus pin the same kitty font size, so their
 // cell metrics match the bar's on the same output.
-func SetCellMetrics(cols, rows, xPixel, yPixel int) {
+func (m *Menus) SetCellMetrics(cols, rows, xPixel, yPixel int) {
 	if cols <= 0 || rows <= 0 || xPixel <= 0 || yPixel <= 0 {
 		return
 	}
-	metrics.mu.Lock()
-	metrics.ppcX = float64(xPixel) / float64(cols)
-	metrics.ppcY = float64(yPixel) / float64(rows)
-	metrics.barXPixel = xPixel
-	metrics.barYPixel = yPixel
-	metrics.mu.Unlock()
+	m.geoMu.Lock()
+	m.geo.ppcX = float64(xPixel) / float64(cols)
+	m.geo.ppcY = float64(yPixel) / float64(rows)
+	m.geo.barXPixel = xPixel
+	m.geo.barYPixel = yPixel
+	m.geoMu.Unlock()
 }
 
 // SetBarGeometry records the bar's layer-shell edge, outer margins, and logical
 // pixel thickness (0 when cell-sized) so popup menus anchor flush against the bar.
-func SetBarGeometry(edge string, marginTop, marginBottom, marginLeft, marginRight, thicknessPx int) {
-	metrics.mu.Lock()
-	metrics.edge = edge
-	metrics.marginTop = marginTop
-	metrics.marginBottom = marginBottom
-	metrics.marginLeft = marginLeft
-	metrics.marginRight = marginRight
-	metrics.thicknessPx = thicknessPx
-	metrics.mu.Unlock()
+func (m *Menus) SetBarGeometry(edge string, marginTop, marginBottom, marginLeft, marginRight, thicknessPx int) {
+	m.geoMu.Lock()
+	m.geo.edge = edge
+	m.geo.marginTop = marginTop
+	m.geo.marginBottom = marginBottom
+	m.geo.marginLeft = marginLeft
+	m.geo.marginRight = marginRight
+	m.geo.thicknessPx = thicknessPx
+	m.geoMu.Unlock()
 }
 
-func barGeom() (edge string, mT, mB, mL, mR, thickPx, bx, by int) {
-	metrics.mu.Lock()
-	defer metrics.mu.Unlock()
-	edge = metrics.edge
+func (m *Menus) barGeom() (edge string, mT, mB, mL, mR, thickPx, bx, by int) {
+	m.geoMu.Lock()
+	defer m.geoMu.Unlock()
+	g := m.geo
+	edge = g.edge
 	if edge == "" {
 		edge = "top"
 	}
-	return edge, metrics.marginTop, metrics.marginBottom, metrics.marginLeft, metrics.marginRight, metrics.thicknessPx, metrics.barXPixel, metrics.barYPixel
+	return edge, g.marginTop, g.marginBottom, g.marginLeft, g.marginRight, g.thicknessPx, g.barXPixel, g.barYPixel
 }
 
 // cellMetrics returns physical pixels per cell, falling back to an
-// estimate for the pinned 12pt font when the bar never reported (e.g.
-// the standalone dbusmenu binary).
-func cellMetrics() (float64, float64) {
-	metrics.mu.Lock()
-	x, y := metrics.ppcX, metrics.ppcY
-	metrics.mu.Unlock()
+// estimate for the pinned 12pt font when the bar has not reported yet.
+func (m *Menus) cellMetrics() (float64, float64) {
+	m.geoMu.Lock()
+	x, y := m.geo.ppcX, m.geo.ppcY
+	m.geoMu.Unlock()
 	if x > 0 && y > 0 {
 		return x, y
 	}
-	f := scale.Factor()
+	f := m.mon.Scale()
 	logging.Log.Warn().Msg("menus: no cell metrics reported; estimating from font size")
 	return 8 * f, 17 * f
 }
-
-// output returns the monitor menus are placed on: the one this bar runs
-// on, so a menu opens on the screen it was clicked from and is clamped to
-// that screen's geometry.
-func output() (outputs.Monitor, bool) { return monitor.Info() }
 
 // cellsToLogical converts a size in cells to compositor-logical units.
 // This is the panel's real footprint; clamping adds panelPad on top,
@@ -107,14 +94,14 @@ func cellsToLogical(cells int, ppc, f float64) int {
 // clampRoot converts a click anchor to a clamped logical position for a
 // menu of wCells x hCells, and packages the geometry the child needs for
 // re-placing itself after live resizes.
-func clampRoot(at Anchor, wCells, hCells int) (int, int, wire.Geometry) {
-	f := scale.Factor()
-	x, y := scale.Logical(at.XPixel, at.YPixel)
-	ppcX, ppcY := cellMetrics()
-	edge, mT, mB, mL, mR, thickPx, bx, by := barGeom()
+func (m *Menus) clampRoot(at menu.Anchor, wCells, hCells int) (int, int, wire.Geometry) {
+	f := m.mon.Scale()
+	x, y := m.mon.Logical(at.XPixel, at.YPixel)
+	ppcX, ppcY := m.cellMetrics()
+	edge, mT, mB, mL, mR, thickPx, bx, by := m.barGeom()
 
 	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad}
-	mon, hasMon := output()
+	mon, hasMon := m.mon.Info()
 	if hasMon {
 		geo.MonW, geo.MonH = mon.ScaledWidth, mon.ScaledHeight
 	}
@@ -164,14 +151,14 @@ const tooltipGap = 4
 
 // clampTooltip positions a floating tooltip centered on at (horizontally for
 // top/bottom bars) with a small gap away from the bar edge, clamped onto the monitor.
-func clampTooltip(at Anchor, wCells, hCells int) (int, int, wire.Geometry) {
-	f := scale.Factor()
-	x, y := scale.Logical(at.XPixel, at.YPixel)
-	ppcX, ppcY := cellMetrics()
-	edge, mT, mB, mL, mR, thickPx, bx, by := barGeom()
+func (m *Menus) clampTooltip(at menu.Anchor, wCells, hCells int) (int, int, wire.Geometry) {
+	f := m.mon.Scale()
+	x, y := m.mon.Logical(at.XPixel, at.YPixel)
+	ppcX, ppcY := m.cellMetrics()
+	edge, mT, mB, mL, mR, thickPx, bx, by := m.barGeom()
 
 	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad}
-	mon, hasMon := output()
+	mon, hasMon := m.mon.Info()
 	if hasMon {
 		geo.MonW, geo.MonH = mon.ScaledWidth, mon.ScaledHeight
 	}

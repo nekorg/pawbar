@@ -6,27 +6,17 @@
 
 package menus
 
-import (
-	"sync"
-
-	"github.com/nekorg/pawbar/pkg/menus/wire"
-)
-
-var themeState struct {
-	mu    sync.RWMutex
-	theme wire.MenuTheme
-}
+import "github.com/nekorg/pawbar/pkg/menus/wire"
 
 // SetTheme installs the menu visual theme sent on every subsequent MsgOpen.
-func SetTheme(t wire.MenuTheme) {
-	themeState.mu.Lock()
-	themeState.theme = t
-	themeState.mu.Unlock()
+func (m *Menus) SetTheme(t wire.MenuTheme) {
+	m.themeMu.Lock()
+	m.theme = t
+	m.themeMu.Unlock()
 }
 
-func currentTheme() wire.MenuTheme {
-	themeState.mu.RLock()
-	t := themeState.theme
-	themeState.mu.RUnlock()
-	return t
+func (m *Menus) currentTheme() wire.MenuTheme {
+	m.themeMu.RLock()
+	defer m.themeMu.RUnlock()
+	return m.theme
 }

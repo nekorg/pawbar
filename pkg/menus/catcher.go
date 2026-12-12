@@ -7,19 +7,13 @@
 package menus
 
 import (
-	"fmt"
-	"io"
-	l "log"
-	"os"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/codelif/outputs"
-	"github.com/fxamacker/cbor/v2"
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/logging"
-	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 	"go.rockorager.dev/vaxis"
 )
@@ -28,64 +22,21 @@ import (
 // of the bar. layer-shell has no event for a click outside a surface, so
 // something has to be there to be clicked.
 
-const catcherInstance = "pawcatch"
-
-// catcherConfig parks a catcher the way a spare is parked: mapped, off the
+// catcherOptions park a catcher the way a spare is parked: mapped, off the
 // right edge of its output. menus sit on the overlay layer, so a catcher
 // never comes up over one whatever order they mapped in.
-func catcherConfig(mon outputs.Monitor) katnip.Config {
-	cfg := katnip.Config{
-		Position:    katnip.Vector{X: 100000, Y: 0},
-		Size:        katnip.Vector{X: 1, Y: 1},
-		Edge:        katnip.EdgeNone,
-		Layer:       katnip.LayerTop,
-		FocusPolicy: katnip.FocusNotAllowed,
+func catcherOptions(mon outputs.Monitor) []katnip.Option {
+	return []katnip.Option{
+		katnip.WithTag(CatcherTag(mon.Name)),
+		katnip.WithClass(CatcherClass, ""),
+		katnip.WithEdge(katnip.EdgeNone),
+		katnip.WithColumns(1),
+		katnip.WithLines(1),
+		katnip.WithPosition(parkX(mon), 0),
+		katnip.WithLayer(katnip.LayerTop),
+		katnip.WithFocus(katnip.FocusNotAllowed),
+		katnip.WithOutput(mon.Name),
 	}
-	if mon.Name != "" {
-		cfg.OutputName = mon.Name
-		if mon.ScaledWidth > 0 {
-			cfg.Position.X = mon.ScaledWidth + offScreenMargin
-		}
-		cfg.Env = monitor.WithOutput(nil, mon.Name)
-	}
-	return cfg
-}
-
-// CatcherSpawner puts catchers in the shared instance. they go see-through by
-// setting their own opacity, hence dynamic_background_opacity on the instance.
-func CatcherSpawner(host *katnip.Host) func(outputs.Monitor) (*katnip.Panel, error) {
-	return func(mon outputs.Monitor) (*katnip.Panel, error) {
-		p := host.NewPanel(catcherInstance, catcherConfig(mon))
-		if err := p.Start(); err != nil {
-			return nil, err
-		}
-		return p, nil
-	}
-}
-
-// spawnCatcherPanel gives a catcher its own kitty, see-through from the start.
-func spawnCatcherPanel(mon outputs.Monitor) (*katnip.Panel, error) {
-	return spawnCatcherPanelWith(mon, os.Getenv("PAWBAR_KITTY_CMD"))
-}
-
-// StandaloneCatcherSpawner returns a spawn function that starts each catcher in
-// its own kitty process using kittyCmd.
-func StandaloneCatcherSpawner(kittyCmd string) func(outputs.Monitor) (*katnip.Panel, error) {
-	return func(mon outputs.Monitor) (*katnip.Panel, error) {
-		return spawnCatcherPanelWith(mon, kittyCmd)
-	}
-}
-
-func spawnCatcherPanelWith(mon outputs.Monitor, kittyCmd string) (*katnip.Panel, error) {
-	cfg := catcherConfig(mon)
-	cfg.ConfigFile = "NONE"
-	cfg.KittyOverrides = append(slices.Clone(PanelOverrides), "background_opacity=0")
-	cfg.KittyCmd = kittyCmd
-	p := katnip.NewPanel(catcherInstance, cfg)
-	if err := p.Start(); err != nil {
-		return nil, err
-	}
-	return p, nil
 }
 
 // RecycleAfter is how long menus stay closed before catchers are recycled,
@@ -126,7 +77,6 @@ func (m CatcherMode) msgType() wire.MsgType {
 // parked, top-edge hover strip, and full-output cover.
 type Catchers struct {
 	mu          sync.Mutex
-	spawn       func(outputs.Monitor) (*katnip.Panel, error)
 	live        map[string]*catcher
 	outputs     []string
 	modes       map[string]CatcherMode
@@ -145,18 +95,33 @@ type Catchers struct {
 	onClick  func()
 	onStrip  func(output string, on bool, origin float64)
 	monitors func() ([]outputs.Monitor, error)
+
+	// seams for tests: open puts a catcher's panel up, drive runs it until
+	// it has to go
+	open  func(outputs.Monitor) (*katnip.Panel, error)
+	drive func(c *catcher, p *katnip.Panel, h catcherHooks)
 }
 
-// NewCatchers starts with a kitty per catcher; Rehost moves them into a
-// shared instance. onClick runs on a catcher's reader goroutine.
-func NewCatchers(onClick func()) *Catchers {
+// catcherHooks are what a running catcher reports to.
+type catcherHooks struct {
+	click     func()
+	strip     func(on bool, origin float64)
+	stripEdge func() string
+}
+
+// NewCatchers keeps the catchers in host. onClick runs on a catcher's
+// goroutine.
+func NewCatchers(host *katnip.Host, onClick func()) *Catchers {
 	return &Catchers{
-		spawn:    spawnCatcherPanel,
 		live:     make(map[string]*catcher),
 		modes:    make(map[string]CatcherMode),
 		retiring: make(map[*catcher]bool),
 		onClick:  onClick,
 		monitors: outputs.GetMonitors,
+		open: func(mon outputs.Monitor) (*katnip.Panel, error) {
+			return host.Open(catcherOptions(mon)...)
+		},
+		drive: runCatcher,
 	}
 }
 
@@ -217,13 +182,12 @@ func (cs *Catchers) SetOutputs(names []string) {
 			missing = append(missing, name)
 		}
 	}
-	spawn := cs.spawn
 	cs.mu.Unlock()
 
 	for _, c := range stale {
 		c.stop()
 	}
-	if len(missing) == 0 || spawn == nil {
+	if len(missing) == 0 {
 		return
 	}
 
@@ -234,7 +198,7 @@ func (cs *Catchers) SetOutputs(names []string) {
 	}
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	if cs.closed || cs.spawn == nil {
+	if cs.closed {
 		return
 	}
 	for _, name := range missing {
@@ -294,16 +258,33 @@ func (cs *Catchers) start(name string, mon outputs.Monitor) *catcher {
 	c.mon = mon
 	cs.live[name] = c
 	c.want(cs.modeFor(name))
-	onStrip := func(out string, on bool, origin float64) {
-		cs.mu.Lock()
-		fn := cs.onStrip
-		cs.mu.Unlock()
-		if fn != nil {
-			fn(out, on, origin)
-		}
+	h := catcherHooks{
+		click: cs.onClick,
+		strip: func(on bool, origin float64) {
+			cs.mu.Lock()
+			fn := cs.onStrip
+			cs.mu.Unlock()
+			if fn != nil {
+				fn(mon.Name, on, origin)
+			}
+		},
+		stripEdge: cs.stripEdge,
 	}
-	go c.run(cs.spawn, mon, cs.onClick, onStrip, cs.stripEdge, func() { cs.forget(name, c) })
+	logging.Go("menus.catcher", func() { c.run(cs.open, cs.drive, mon, h, func() { cs.forget(name, c) }) })
 	return c
+}
+
+// Reapply puts every catcher's see-through surface back, after a kitty
+// config reload reset it.
+func (cs *Catchers) Reapply() {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for _, c := range cs.live {
+		c.reapply()
+	}
+	for c := range cs.retiring {
+		c.reapply()
+	}
 }
 
 // SetMode sets the desired mode for one output's catcher.
@@ -367,7 +348,7 @@ func (cs *Catchers) SetRecycle(d time.Duration) {
 func (cs *Catchers) recycleNow() {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	if cs.closed || cs.anyCover() || !cs.grown || cs.spawn == nil {
+	if cs.closed || cs.anyCover() || !cs.grown {
 		return
 	}
 	cs.grown = false
@@ -399,27 +380,6 @@ func (cs *Catchers) handover(name string, old, c *catcher) {
 	cs.mu.Unlock()
 }
 
-// Rehost moves the catchers to a new source of panels, or suspends them with
-// nil. the old ones went down with their instance or are stopped here.
-func (cs *Catchers) Rehost(spawn func(outputs.Monitor) (*katnip.Panel, error)) {
-	cs.mu.Lock()
-	cs.spawn = spawn
-	stale := cs.live
-	cs.live = make(map[string]*catcher)
-	retiring := cs.retiring
-	cs.retiring = make(map[*catcher]bool)
-	names := cs.outputs
-	cs.mu.Unlock()
-
-	for _, c := range stale {
-		c.stop()
-	}
-	for c := range retiring {
-		c.stop()
-	}
-	cs.SetOutputs(names)
-}
-
 // Close stops every catcher and waits for them.
 func (cs *Catchers) Close() {
 	cs.mu.Lock()
@@ -446,8 +406,8 @@ func (cs *Catchers) Close() {
 	}
 }
 
-// forget drops a catcher whose process is gone, so the next SetOutputs
-// spawns a new one.
+// forget drops a catcher whose panel is gone, so the next SetOutputs opens
+// a new one.
 func (cs *Catchers) forget(name string, c *catcher) {
 	cs.mu.Lock()
 	if cs.live[name] == c {
@@ -456,21 +416,14 @@ func (cs *Catchers) forget(name string, c *catcher) {
 	cs.mu.Unlock()
 }
 
-func findMonitor(mons []outputs.Monitor, name string) (outputs.Monitor, bool) {
-	for _, m := range mons {
-		if m.Name == name {
-			return m, true
-		}
-	}
-	return outputs.Monitor{}, false
-}
-
 type catcher struct {
 	mon outputs.Monitor
 	// state holds the latest mode asked for; older asks are dropped
 	state    chan CatcherMode
 	quit     chan struct{}
 	quitOnce sync.Once
+	// redo asks for the surface to be set again
+	redo chan struct{}
 	// ready closes once the panel is up
 	ready chan struct{}
 	done  chan struct{}
@@ -479,9 +432,17 @@ type catcher struct {
 func newCatcher() *catcher {
 	return &catcher{
 		state: make(chan CatcherMode, 1),
+		redo:  make(chan struct{}, 1),
 		quit:  make(chan struct{}),
 		ready: make(chan struct{}),
 		done:  make(chan struct{}),
+	}
+}
+
+func (c *catcher) reapply() {
+	select {
+	case c.redo <- struct{}{}:
+	default:
 	}
 }
 
@@ -497,117 +458,46 @@ func (c *catcher) want(mode CatcherMode) {
 
 func (c *catcher) stop() { c.quitOnce.Do(func() { close(c.quit) }) }
 
-// run owns one catcher process from spawn to reap.
-func (c *catcher) run(spawn func(outputs.Monitor) (*katnip.Panel, error), mon outputs.Monitor, onClick func(), onStrip func(string, bool, float64), stripEdge func() string, gone func()) {
+// run owns one catcher from open to close.
+func (c *catcher) run(open func(outputs.Monitor) (*katnip.Panel, error), drive func(*catcher, *katnip.Panel, catcherHooks), mon outputs.Monitor, h catcherHooks, gone func()) {
 	defer close(c.done)
 	defer gone()
 
-	p, err := spawn(mon)
+	p, err := open(mon)
 	if err != nil {
 		logging.Log.Warn().Msgf("menus: starting the catcher on %s: %v", mon.Name, err)
 		return
 	}
 	close(c.ready)
-
-	exited := make(chan struct{})
-	go func() {
-		p.Wait()
-		// ends the stream, which is what lets the reader below return
-		p.EndStream()
-		close(exited)
-	}()
-	read := make(chan struct{})
-	go func() {
-		defer close(read)
-		dec := cbor.NewDecoder(p.Reader())
-		for {
-			var m wire.Msg
-			if err := dec.Decode(&m); err != nil {
-				return
-			}
-			switch m.Type {
-			case wire.MsgClicked:
-				onClick()
-			case wire.MsgStripHover:
-				onStrip(mon.Name, true, m.Origin)
-			case wire.MsgStripLeave:
-				onStrip(mon.Name, false, 0)
-			}
-		}
-	}()
-	defer func() {
-		<-read
-		p.Close()
-	}()
-
-	enc := cbor.NewEncoder(p.Writer())
-	for {
-		select {
-		case mode := <-c.state:
-			msg := wire.Msg{Type: mode.msgType()}
-			if mode == CatcherStrip && stripEdge != nil {
-				msg.Edge = stripEdge()
-			}
-			if err := enc.Encode(msg); err != nil {
-				logging.Log.Debug().Msgf("menus: telling the catcher on %s: %v", mon.Name, err)
-			}
-		case <-c.quit:
-			p.Stop()
-			select {
-			case <-exited:
-			case <-time.After(closeWait):
-				p.Kill()
-				<-exited
-			}
-			return
-		case <-exited:
-			logging.Log.Warn().Msgf("menus: the catcher on %s exited", mon.Name)
-			return
-		}
-	}
+	drive(c, p, h)
 }
 
-// runCatcher is the catcher process: transparent, unfocusable, switching
-// between parked, a 2px top-edge hover strip, and full-output click capture.
-func runCatcher(k *katnip.Kitty, rw io.ReadWriter) int {
-	l.SetOutput(io.Discard)
+// runCatcher is a catcher: transparent, unfocusable, switching between
+// parked, a thin edge hover strip, and full-output click capture. It returns
+// once the catcher is stopped or its panel is gone, with the panel closed.
+func runCatcher(c *catcher, p *katnip.Panel, h catcherHooks) {
+	defer p.Close()
+	mon := c.mon
 
 	vx, err := vaxis.New(vaxis.Options{
-		WithTTY:              os.Stdout.Name(),
+		WithTTY:              p.TTYName(),
+		NoSignals:            true,
 		EnableSGRPixels:      true,
 		KittyOnly:            true,
 		DisableKittyKeyboard: true,
 	})
 	if err != nil {
-		return 1
+		logging.Log.Warn().Msgf("menus: the catcher on %s: %v", mon.Name, err)
+		return
 	}
 	defer vx.Close()
-	k.SetWriter(vx.ControlWriter())
 
-	// in a shared instance this is the only way one window goes see-through.
-	// in its own kitty it is already at 0 and kitty refuses this, harmlessly.
-	k.SetOpacity(0)
+	// the instance is opaque; this window alone goes see-through
+	p.SetOpacity(0)
 	// one frame so vaxis hides the cursor, which would otherwise sit at the
 	// top left of an invisible window
 	vx.Window().Clear()
 	vx.Render()
-
-	if rw == nil {
-		return 1
-	}
-	enc := cbor.NewEncoder(rw)
-	ctrl := make(chan wire.Msg, 4)
-	go func() {
-		defer close(ctrl)
-		dec := cbor.NewDecoder(rw)
-		for {
-			var m wire.Msg
-			if err := dec.Decode(&m); err != nil {
-				return
-			}
-			ctrl <- m
-		}
-	}()
 
 	mode := wire.MsgHide
 	stripEdge := "top"
@@ -627,6 +517,13 @@ func runCatcher(k *katnip.Kitty, rw io.ReadWriter) int {
 
 	for {
 		select {
+		case <-c.quit:
+			return
+		case <-p.Done():
+			logging.Log.Warn().Msgf("menus: the catcher on %s is gone", mon.Name)
+			return
+		case <-c.redo:
+			p.SetOpacity(0)
 		case ev := <-vx.Events():
 			switch ev := ev.(type) {
 			case vaxis.Resize:
@@ -636,27 +533,27 @@ func runCatcher(k *katnip.Kitty, rw io.ReadWriter) int {
 				}
 				vx.Window().Clear()
 				vx.Render()
-				// once kitty learns the full output width, shrink to 2px
+				// once kitty learns the full output width, shrink to 1px
 				if pendingShrink && mode == wire.MsgStrip && ev.Cols > 1 {
 					cancelShrink()
-					shrinkStrip(k)
+					p.Configure(katnip.WithPixelSize(0, 1))
 				}
 			case vaxis.FocusOut:
 				if mode == wire.MsgStrip && hovered {
 					hovered = false
-					_ = enc.Encode(wire.Msg{Type: wire.MsgStripLeave})
+					h.strip(false, 0)
 				}
 			case vaxis.Mouse:
 				switch mode {
 				case wire.MsgShow, wire.MsgShowOverlay:
 					if ev.EventType == vaxis.EventPress && DismissButton(ev.Button) {
-						_ = enc.Encode(wire.Msg{Type: wire.MsgClicked, ItemID: -1})
+						h.click()
 					}
 				case wire.MsgStrip:
 					if ev.EventType == vaxis.EventLeave {
 						if hovered {
 							hovered = false
-							_ = enc.Encode(wire.Msg{Type: wire.MsgStripLeave})
+							h.strip(false, 0)
 						}
 					} else if ev.EventType == vaxis.EventMotion || ev.EventType == vaxis.EventPress {
 						if !hovered {
@@ -665,47 +562,40 @@ func runCatcher(k *katnip.Kitty, rw io.ReadWriter) int {
 							if xPixels > 0 {
 								origin = min(max(float64(ev.XPixel)/float64(xPixels), 0), 1)
 							}
-							_ = enc.Encode(wire.Msg{Type: wire.MsgStripHover, Origin: origin})
+							h.strip(true, origin)
 						}
 					}
 				}
 			case vaxis.QuitEvent:
-				return 0
+				return
 			}
 		case <-shrinkCh:
 			if pendingShrink && mode == wire.MsgStrip {
 				cancelShrink()
-				shrinkStrip(k)
+				p.Configure(katnip.WithPixelSize(0, 1))
 			}
-		case m, ok := <-ctrl:
-			if !ok {
-				return 0
-			}
+		case m := <-c.state:
 			cancelShrink()
 			hovered = false
-			mode = m.Type
-			switch m.Type {
+			mode = m.msgType()
+			switch mode {
 			case wire.MsgShow:
-				// a config reload of the instance puts opacity back to 1
-				k.SetOpacity(0)
-				coverOutput(k, "top")
+				coverOutput(p, katnip.LayerTop)
 			case wire.MsgShowOverlay:
-				k.SetOpacity(0)
-				coverOutput(k, "overlay")
+				coverOutput(p, katnip.LayerOverlay)
 			case wire.MsgHide:
-				parkCatcher(k, "top")
+				parkCatcher(p, mon, katnip.LayerTop)
 			case wire.MsgHideOverlay:
-				parkCatcher(k, "overlay")
+				parkCatcher(p, mon, katnip.LayerOverlay)
 			case wire.MsgStrip:
-				if m.Edge != "" {
-					stripEdge = m.Edge
+				if h.stripEdge != nil {
+					stripEdge = h.stripEdge()
 				}
-				k.SetOpacity(0)
 				if cols, _ := vx.Window().Size(); cols > 1 {
-					stripCatcher(k, stripEdge, "1px")
+					stripCatcher(p, stripEdge, katnip.WithPixelSize(0, 1))
 				} else {
 					// kitty keeps stale 1-col grid if resized straight to 1px
-					stripCatcher(k, stripEdge, "1")
+					stripCatcher(p, stripEdge, katnip.WithLines(1))
 					pendingShrink = true
 					if shrinkTimer == nil {
 						shrinkTimer = time.NewTimer(150 * time.Millisecond)
@@ -727,69 +617,37 @@ func DismissButton(b vaxis.MouseButton) bool {
 // coverOutput stretches the catcher over its output. exclusive zone 0 keeps it
 // off the bar: the compositor moves it clear of other surfaces' zones, and
 // kitty would pick -1 for a centre panel otherwise.
-func coverOutput(k *katnip.Kitty, layer string) {
-	k.Dispatch("resize-os-window", map[string]any{
-		"action":      "os-panel",
-		"incremental": true,
-		"os_panel": []string{
-			"edge=center",
-			"layer=" + layer,
-			"margin-left=0",
-			"margin-top=0",
-			"margin-right=0",
-			"margin-bottom=0",
-			"exclusive-zone=0",
-			"override-exclusive-zone=yes",
-		},
-	})
+func coverOutput(p *katnip.Panel, layer katnip.Layer) {
+	p.Configure(
+		katnip.WithEdge(katnip.EdgeCenter),
+		katnip.WithLayer(layer),
+		katnip.WithMargins(0, 0, 0, 0),
+		katnip.WithExclusiveZone(0),
+	)
 }
 
-func parkCatcher(k *katnip.Kitty, layer string) {
-	x := offScreenMargin
-	if mon, ok := monitor.Info(); ok && mon.ScaledWidth > 0 {
-		x = mon.ScaledWidth + offScreenMargin
+func parkCatcher(p *katnip.Panel, mon outputs.Monitor, layer katnip.Layer) {
+	p.Configure(
+		katnip.WithEdge(katnip.EdgeNone),
+		katnip.WithLayer(layer),
+		katnip.WithPosition(parkX(mon), 0),
+		katnip.WithLines(1),
+		katnip.WithColumns(1),
+	)
+}
+
+// stripCatcher lays the catcher along the bar's edge on overlay; exclusive
+// zone -1 lets it sit at the very edge instead of past the bar's zone.
+func stripCatcher(p *katnip.Panel, edge string, size katnip.Option) {
+	e := katnip.EdgeTop
+	if edge == "bottom" {
+		e = katnip.EdgeBottom
 	}
-	k.Dispatch("resize-os-window", map[string]any{
-		"action":      "os-panel",
-		"incremental": true,
-		"os_panel": []string{
-			"edge=none",
-			"layer=" + layer,
-			fmt.Sprintf("margin-left=%d", x),
-			"margin-top=0",
-			"lines=1",
-			"columns=1",
-		},
-	})
-}
-
-// stripCatcher places the catcher along the top edge on overlay; exclusive-zone
-// -1 lets it sit at y=0 instead of below the bar's exclusive zone.
-func stripCatcher(k *katnip.Kitty, edge, lines string) {
-	if edge != "bottom" {
-		edge = "top"
-	}
-	k.Dispatch("resize-os-window", map[string]any{
-		"action":      "os-panel",
-		"incremental": true,
-		"os_panel": []string{
-			"edge=" + edge,
-			"layer=overlay",
-			"lines=" + lines,
-			"margin-left=0",
-			"margin-top=0",
-			"margin-right=0",
-			"margin-bottom=0",
-			"exclusive-zone=-1",
-			"override-exclusive-zone=yes",
-		},
-	})
-}
-
-func shrinkStrip(k *katnip.Kitty) {
-	k.Dispatch("resize-os-window", map[string]any{
-		"action":      "os-panel",
-		"incremental": true,
-		"os_panel":    []string{"lines=1px"},
-	})
+	p.Configure(
+		katnip.WithEdge(e),
+		katnip.WithLayer(katnip.LayerOverlay),
+		size,
+		katnip.WithMargins(0, 0, 0, 0),
+		katnip.WithExclusiveZone(-1),
+	)
 }

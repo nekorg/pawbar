@@ -8,11 +8,11 @@ package menus
 
 import (
 	"errors"
-	"io"
 	"sync"
 	"time"
 
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 )
 
@@ -29,8 +29,8 @@ const (
 	// rendered off-screen and moved on-screen with exclusive focus.
 	// Warm spares are pre-mapped, so this only covers the ~200ms reveal.
 	spawnFocusGrace = 1 * time.Second
-	// closeWait bounds how long the panel's owner waits for the process to
-	// exit after MsgClose+Stop before killing it.
+	// closeWait bounds how long the pool waits for a panel's host to stop
+	// after MsgClose before closing the panel under it.
 	closeWait = 500 * time.Millisecond
 	killWait  = 200 * time.Millisecond
 	// parkWait bounds how long the bar waits for a closing panel to park
@@ -49,28 +49,19 @@ type owner struct {
 	key string
 }
 
-type manager struct {
-	mu           sync.Mutex
-	current      *tree
-	lastClosed   owner
-	lastClosedAt time.Time
-}
-
-var mgr manager
-
 // openRoot serializes menu switching. It returns the new root handle,
 // or nil when the request toggled the open menu closed (or was
 // debounced against a just-closed one).
-func openRoot(o owner, name string, at Anchor, wCells, hCells int, autoClose bool) (*Handle, error) {
-	CloseTooltip()
-	mgr.mu.Lock()
-	cur := mgr.current
+func (m *Menus) openRoot(o owner, name string, at menu.Anchor, wCells, hCells int, autoClose bool) (*Handle, error) {
+	m.CloseTooltip()
+	m.mu.Lock()
+	cur := m.current
 	same := cur != nil && cur.owner == o
 	if cur != nil {
-		mgr.current = nil
+		m.current = nil
 	}
-	debounced := cur == nil && mgr.lastClosed == o && time.Since(mgr.lastClosedAt) < toggleDebounce
-	mgr.mu.Unlock()
+	debounced := cur == nil && m.lastClosed == o && time.Since(m.lastClosedAt) < toggleDebounce
+	m.mu.Unlock()
 
 	// Tearing the old menu down and getting a panel for the new one are both
 	// slow — a panel that ignores MsgClose, a pool that has to spawn — and
@@ -82,76 +73,51 @@ func openRoot(o owner, name string, at Anchor, wCells, hCells int, autoClose boo
 		return nil, nil
 	}
 
-	p, err := acquire(name)
+	p, err := m.acquire(name)
 	if err != nil {
 		return nil, err
 	}
-	_, _, geo := clampRoot(at, wCells, hCells)
-	t := &tree{owner: o, autoClose: autoClose, focused: make(map[*Handle]bool)}
+	_, _, geo := m.clampRoot(at, wCells, hCells)
+	t := &tree{m: m, owner: o, autoClose: autoClose, focused: make(map[*Handle]bool)}
 	h, err := t.spawn(p, name, wCells, hCells, 0, geo)
 	if err != nil {
-		p.release(false)
-		p.free()
+		p.Release(false)
 		return nil, err
 	}
 
-	mgr.mu.Lock()
-	raced := mgr.current
-	mgr.current = t
-	mgr.mu.Unlock()
+	m.mu.Lock()
+	raced := m.current
+	m.current = t
+	m.mu.Unlock()
 	if raced != nil {
 		// Two modules opened a menu at once. Whoever got here last is the one
 		// the user is looking at; the other goes away.
 		raced.close()
 	}
-	syncMenu()
+	m.syncMenu()
 	return h, nil
 }
 
-// menuSync makes reading the menu state and reporting it one step, so two
-// racing reports cannot leave a stale state as the last word.
-var menuSync sync.Mutex
-
-// syncMenu tells the supervisor whether this bar has a menu up that outside
+// syncMenu tells the other bars whether this one has a menu up that outside
 // clicks should close, which is what puts the catchers on screen.
-func syncMenu() {
-	menuSync.Lock()
-	defer menuSync.Unlock()
-	mgr.mu.Lock()
-	t := mgr.current
-	mgr.mu.Unlock()
-	panels().menu(t != nil && t.dismissable())
-}
-
-// dismissLocal closes this bar's menu if outside clicks may close it.
-func dismissLocal() {
-	mgr.mu.Lock()
-	t := mgr.current
-	mgr.mu.Unlock()
-	if t != nil && t.dismissable() {
-		t.close()
+func (m *Menus) syncMenu() {
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
+	m.mu.Lock()
+	t := m.current
+	m.mu.Unlock()
+	on := t != nil && t.dismissable()
+	if on != m.menuOn {
+		m.menuOn = on
+		m.link.Menu(on)
 	}
 }
 
-// HasOpenMenu reports whether an interactive popup menu is currently open.
-func HasOpenMenu() bool {
-	mgr.mu.Lock()
-	defer mgr.mu.Unlock()
-	return mgr.current != nil
-}
-
-// BarPressed handles a button press anywhere on the bar. to an open menu that
-// is a click outside it, here and on every other bar.
-func BarPressed() {
-	go dismissLocal()
-	panels().dismiss()
-}
-
-// acquire gets a panel to put a menu in, from the supervisor when there is
-// one. It runs with no menu lock held: on a pool miss it costs a kitty spawn.
-func acquire(kind string) (*panelConn, error) {
+// acquire gets a panel to put a menu in. It runs with no menu lock held: on
+// a pool miss it costs opening a panel.
+func (m *Menus) acquire(kind string) (*Conn, error) {
 	start := time.Now()
-	p, err := panels().acquire()
+	p, err := m.link.Acquire()
 	if err != nil {
 		return nil, err
 	}
@@ -160,8 +126,8 @@ func acquire(kind string) (*panelConn, error) {
 }
 
 // noteClosed records a fully-closed tree; called from the root panel's
-// reader goroutine, never with mgr.mu held by the same goroutine.
-func (m *manager) noteClosed(t *tree) {
+// reader goroutine, never with m.mu held by the same goroutine.
+func (m *Menus) noteClosed(t *tree) {
 	m.mu.Lock()
 	if m.current == t {
 		m.current = nil
@@ -169,12 +135,13 @@ func (m *manager) noteClosed(t *tree) {
 	m.lastClosed = t.owner
 	m.lastClosedAt = time.Now()
 	m.mu.Unlock()
-	syncMenu()
+	m.syncMenu()
 }
 
 // tree is one open menu: a root panel plus its chain of submenu panels,
 // treated as a single unit by focus tracking and one-at-a-time closing.
 type tree struct {
+	m         *Menus
 	owner     owner
 	autoClose bool
 
@@ -189,7 +156,7 @@ type tree struct {
 // spawn assigns an acquired panel a menu (kind, size, placement) via MsgOpen
 // and appends it to the tree. The caller then streams content (MsgUpdate),
 // which the host renders off-screen before revealing itself on-screen.
-func (t *tree) spawn(p *panelConn, kind string, wCells, hCells, subRow int, geo wire.Geometry) (*Handle, error) {
+func (t *tree) spawn(p *Conn, kind string, wCells, hCells, subRow int, geo wire.Geometry) (*Handle, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
@@ -212,7 +179,7 @@ func (t *tree) spawn(p *panelConn, kind string, wCells, hCells, subRow int, geo 
 		hCells: hCells,
 		subRow: subRow,
 	}
-	theme := currentTheme()
+	theme := t.m.currentTheme()
 	if err := h.Send(wire.Msg{Type: wire.MsgOpen, Kind: kind, Geo: &geo, Theme: &theme, Cols: wCells, Rows: hCells}); err != nil {
 		logging.Log.Warn().Msgf("menus: sending open: %v", err)
 	}
@@ -239,7 +206,7 @@ func (t *tree) close() {
 	for i := len(panels) - 1; i >= 0; i-- {
 		panels[i].shutdown()
 	}
-	syncMenu()
+	t.m.syncMenu()
 }
 
 // dismissable reports whether an outside click should close the tree.
@@ -324,7 +291,7 @@ func (t *tree) replaceBelow(h *Handle) {
 	}
 }
 
-// panelExited reacts to a panel process dying on its own (Esc, crash):
+// panelExited reacts to a panel letting go on its own (Esc, a dead host):
 // the root going down takes the tree with it; a submenu going down
 // takes only the panels deeper than it.
 func (t *tree) panelExited(h *Handle) {
@@ -403,11 +370,10 @@ func (t *tree) focusTimeout() {
 	t.close()
 }
 
-// Handle is the bar process's grip on one live menu panel. The wire comes
-// from whoever supplied the panel, already positioned after MsgReady, and
-// this is its only reader.
+// Handle is a bar's grip on one live menu panel. The wire comes from the
+// pool, already past MsgReady, and this is its only reader.
 type Handle struct {
-	conn  *panelConn
+	conn  *Conn
 	tree  *tree
 	encMu sync.Mutex
 	gone  bool // wire dropped; guarded by encMu
@@ -437,7 +403,7 @@ func (h *Handle) Send(m wire.Msg) error {
 	if h.gone {
 		return errors.New("menus: the panel is gone")
 	}
-	return h.conn.enc.Encode(m)
+	return h.conn.Send(m)
 }
 
 // Messages streams the panel's non-lifecycle messages (clicks, hovers,
@@ -445,7 +411,7 @@ func (h *Handle) Send(m wire.Msg) error {
 // consumers lose messages rather than blocking the reader.
 func (h *Handle) Messages() <-chan wire.Msg { return h.msgs }
 
-// Done closes when this panel's process has exited.
+// Done closes when this panel has let go of its menu.
 func (h *Handle) Done() <-chan struct{} { return h.done }
 
 // Close closes the whole menu this panel belongs to.
@@ -462,14 +428,13 @@ func (h *Handle) OpenSub(name string, row, wCells, hCells int) (*Handle, error) 
 	geo, pw := h.geo, h.wCells
 	h.geoMu.Unlock()
 	_, _, subGeo := placeSubmenu(geo, pw, row, wCells, hCells)
-	p, err := acquire(name)
+	p, err := h.tree.m.acquire(name)
 	if err != nil {
 		return nil, err
 	}
 	sub, err := h.tree.spawn(p, name, wCells, hCells, row, subGeo)
 	if err != nil {
-		p.release(false)
-		p.free()
+		p.Release(false)
 		return nil, err
 	}
 	return sub, nil
@@ -493,25 +458,23 @@ func (h *Handle) shutdown() {
 	h.Send(wire.Msg{Type: wire.MsgClose})
 	h.timerMu.Lock()
 	if h.closing == nil {
-		h.closing = time.AfterFunc(parkWait, func() { h.conn.release(false) })
+		h.closing = time.AfterFunc(parkWait, func() { h.conn.Release(false) })
 	}
 	h.timerMu.Unlock()
 }
 
 // read pumps child->parent messages: lifecycle ones go to the tree,
 // the rest to Messages(). The wire ends either because the panel parked
-// itself (MsgClosed) or because its process is gone and its owner ended the
-// stream; both reach the tree through exited.
+// itself (MsgClosed) or because the panel is gone; both reach the tree
+// through exited.
 func (h *Handle) read() {
 	defer h.exited()
 	defer close(h.msgs)
-	dec := h.conn.dec
 	for {
 		var m wire.Msg
-		if err := dec.Decode(&m); err != nil {
-			if !errors.Is(err, io.EOF) {
-				logging.Log.Warn().Msgf("menus: decoding panel message: %v", err)
-			}
+		select {
+		case m = <-h.conn.out:
+		case <-h.conn.gone:
 			return
 		}
 		switch m.Type {
@@ -556,9 +519,8 @@ func (h *Handle) read() {
 }
 
 // exited runs once the wire has ended: the panel is gone or parked, so the
-// tree is told, this process's mapping of the wire is dropped and the panel
-// is handed back. Nothing reads it after read() returns, which is what makes
-// unmapping safe and what lets the owner read the wire next.
+// tree is told and the panel handed back. Nothing here reads the wire after
+// read returns, which is what lets the next owner read it.
 func (h *Handle) exited() {
 	close(h.done)
 
@@ -572,8 +534,7 @@ func (h *Handle) exited() {
 	h.encMu.Lock()
 	h.gone = true
 	h.encMu.Unlock()
-	h.conn.free()
-	h.conn.release(h.warm)
+	h.conn.Release(h.warm)
 
 	t := h.tree
 	t.mu.Lock()
@@ -582,6 +543,6 @@ func (h *Handle) exited() {
 
 	t.panelExited(h)
 	if isRoot {
-		mgr.noteClosed(t)
+		t.m.noteClosed(t)
 	}
 }

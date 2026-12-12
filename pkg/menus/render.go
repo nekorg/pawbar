@@ -72,12 +72,34 @@ func newListRenderer(win vaxis.Window, fg color.Color, theme wire.MenuTheme) *li
 }
 
 func (r *listRenderer) baseStyle() vaxis.Style {
-	var st vaxis.Style
-	if r.theme.HasBg {
-		st.Background = vaxis.HexColor(r.theme.Bg)
+	return applyMenuStyle(vaxis.Style{}, r.theme.MenuStyle)
+}
+
+// applyMenuStyle layers m over st.
+func applyMenuStyle(st vaxis.Style, m wire.MenuStyle) vaxis.Style {
+	if m.HasBg {
+		st.Background = vaxis.HexColor(m.Bg)
 	}
-	if r.theme.HasFg {
-		st.Foreground = vaxis.HexColor(r.theme.Fg)
+	if m.HasFg {
+		st.Foreground = vaxis.HexColor(m.Fg)
+	}
+	for _, a := range []struct {
+		bit  uint8
+		attr vaxis.AttributeMask
+	}{{wire.AttrBold, vaxis.AttrBold}, {wire.AttrItalic, vaxis.AttrItalic}, {wire.AttrDim, vaxis.AttrDim}} {
+		if m.AttrMask&a.bit == 0 {
+			continue
+		}
+		st.Attribute &^= a.attr
+		if m.Attr&a.bit != 0 {
+			st.Attribute |= a.attr
+		}
+	}
+	if m.AttrMask&wire.AttrUnderline != 0 {
+		st.UnderlineStyle = vaxis.UnderlineOff
+		if m.Attr&wire.AttrUnderline != 0 {
+			st.UnderlineStyle = vaxis.UnderlineSingle
+		}
 	}
 	return st
 }
@@ -122,73 +144,70 @@ func (r *listRenderer) drawSeparator(winRow int) {
 	}
 }
 
+// itemStyle layers the item's state styles over the base, with fallbacks
+// for states the theme leaves unstyled.
 func (r *listRenderer) itemStyle(it *wire.Item, row int, st *listState) vaxis.Style {
+	t := r.theme
 	style := r.baseStyle()
-	switch {
-	case row == st.row:
-		if st.mousePressed {
-			if r.theme.HasPressBg {
-				style.Background = vaxis.HexColor(r.theme.PressBg)
-			} else if r.theme.HasHoverBg {
-				style.Background = vaxis.HexColor(r.theme.HoverBg)
-			} else {
-				style.Background = vaxis.ColorBlue
-			}
-			if r.theme.HasPressFg {
-				style.Foreground = vaxis.HexColor(r.theme.PressFg)
-			} else if r.theme.HasHoverFg {
-				style.Foreground = vaxis.HexColor(r.theme.HoverFg)
-			}
-		} else {
-			if r.theme.HasHoverBg {
-				style.Background = vaxis.HexColor(r.theme.HoverBg)
-			} else {
-				style.Background = vaxis.ColorGray
-			}
-			if r.theme.HasHoverFg {
-				style.Foreground = vaxis.HexColor(r.theme.HoverFg)
-			}
-		}
-	case row == st.openRow:
-		// The row an open submenu hangs from stays lit while the pointer is
-		// over in it, where this panel has no row of its own selected.
-		if r.theme.HasHoverBg {
-			style.Background = vaxis.HexColor(r.theme.HoverBg)
-		} else {
-			style.Background = vaxis.ColorGray
-		}
-		if r.theme.HasHoverFg {
-			style.Foreground = vaxis.HexColor(r.theme.HoverFg)
-		}
-	}
 	if it.Disabled {
-		style = r.baseStyle()
-		if r.theme.HasDisabled {
-			style.Foreground = vaxis.HexColor(r.theme.DisabledFg)
-		} else {
+		style = applyMenuStyle(style, t.Disabled)
+		if !t.Disabled.HasFg && t.Disabled.AttrMask == 0 {
 			style.Attribute |= vaxis.AttrDim
+		}
+		return style
+	}
+	if row != st.row && row != st.openRow {
+		return style
+	}
+	// the row a submenu hangs from stays lit while the pointer is in it
+	style = applyMenuStyle(style, t.Hover)
+	pressed := row == st.row && st.mousePressed
+	if pressed {
+		style = applyMenuStyle(style, t.Pressed)
+	}
+	if !t.Hover.HasBg && !(pressed && t.Pressed.HasBg) {
+		style.Background = vaxis.ColorGray
+		if pressed {
+			style.Background = vaxis.ColorBlue
 		}
 	}
 	return style
 }
 
+// itemFg is the foreground an item's icon is tinted with.
+func (r *listRenderer) itemFg(it *wire.Item, row int, st *listState) color.Color {
+	t := r.theme
+	pick := func(layers ...wire.MenuStyle) (uint32, bool) {
+		for i := len(layers) - 1; i >= 0; i-- {
+			if layers[i].HasFg {
+				return layers[i].Fg, true
+			}
+		}
+		return 0, false
+	}
+	var (
+		fg uint32
+		ok bool
+	)
+	switch {
+	case it.Disabled:
+		if fg, ok = pick(t.Disabled); !ok {
+			return colornames.Gray
+		}
+	case row == st.row && st.mousePressed:
+		fg, ok = pick(t.Hover, t.Pressed)
+	case row == st.row || row == st.openRow:
+		fg, ok = pick(t.Hover)
+	}
+	if !ok {
+		return r.fg
+	}
+	return color.RGBA{R: uint8(fg >> 16), G: uint8(fg >> 8), B: uint8(fg), A: 255}
+}
+
 func (r *listRenderer) drawItem(it *wire.Item, row, winRow int, st *listState) {
 	style := r.itemStyle(it, row, st)
-	iconColor := r.fg
-	if (row == st.row || row == st.openRow) && !it.Disabled {
-		if st.mousePressed && r.theme.HasPressFg {
-			iconColor = color.RGBA{R: uint8(r.theme.PressFg >> 16), G: uint8(r.theme.PressFg >> 8), B: uint8(r.theme.PressFg), A: 255}
-		} else if r.theme.HasHoverFg {
-			iconColor = color.RGBA{R: uint8(r.theme.HoverFg >> 16), G: uint8(r.theme.HoverFg >> 8), B: uint8(r.theme.HoverFg), A: 255}
-		}
-	}
-	if it.Disabled {
-		if r.theme.HasDisabled {
-			iconColor = color.RGBA{R: uint8(r.theme.DisabledFg >> 16), G: uint8(r.theme.DisabledFg >> 8), B: uint8(r.theme.DisabledFg), A: 255}
-		} else {
-			iconColor = colornames.Gray
-		}
-	}
+	iconColor := r.itemFg(it, row, st)
 
 	// Background first so the highlight spans the full row.
 	w, _ := r.win.Size()
@@ -277,11 +296,10 @@ func (r *listRenderer) renderIcon(it *wire.Item, row, padX int, defaultColor col
 		col := ox / r.cellW
 		xOff := ox % r.cellW
 		yOff := (r.cellH - ph) / 2
-		kimg.SetOffset(xOff, yOff)
 		logging.Log.Debug().Msgf(
 			"menus: icon cell=%dx%d px=%dx%d gutter=%d col=%d off=(%d,%d)",
 			r.cellW, r.cellH, pw, ph, gutterW, col, xOff, yOff)
-		kimg.Draw(r.win.New(padX+col, row, gutterCells-col, iconCellHeight))
+		r.win.New(padX+col, row, gutterCells-col, iconCellHeight).Place(kimg, vaxis.Placement{Offset: image.Pt(xOff, yOff)})
 		return
 	}
 

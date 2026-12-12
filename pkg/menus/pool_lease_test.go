@@ -1,7 +1,6 @@
 package menus
 
 import (
-	"os/exec"
 	"slices"
 	"sync"
 	"testing"
@@ -11,29 +10,35 @@ import (
 	"github.com/nekorg/katnip"
 )
 
-// fakeSpawner stands in for kitty: a real process with a real katnip stream,
-// so lifecycle (reap, kill, unmap) is exercised, without a compositor.
+// fakeSpawner stands in for kitty: a spare whose host only waits to be
+// stopped, so the pool's lifecycle is exercised without a compositor.
 type fakeSpawner struct {
 	mu      sync.Mutex
 	spawned map[string]int
-	panels  []*katnip.Panel
 }
 
 func newFakeSpawner() *fakeSpawner {
 	return &fakeSpawner{spawned: make(map[string]int)}
 }
 
-func (f *fakeSpawner) spawn(mon outputs.Monitor) (*katnip.Panel, error) {
-	p := katnip.NewPanel("pawpanel-test", katnip.Config{})
-	p.Cmd = exec.Command("sleep", "30")
-	if err := p.Start(); err != nil {
-		return nil, err
-	}
+func (f *fakeSpawner) start(mon outputs.Monitor, _ string, gen uint64) (*spare, error) {
+	sp := newSpare(mon, gen)
+	go func() {
+		<-sp.stop
+		close(sp.done)
+	}()
 	f.mu.Lock()
 	f.spawned[mon.Name]++
-	f.panels = append(f.panels, p)
 	f.mu.Unlock()
-	return p, nil
+	return sp, nil
+}
+
+// panel stands in for opening a catcher's panel.
+func (f *fakeSpawner) panel(mon outputs.Monitor) (*katnip.Panel, error) {
+	f.mu.Lock()
+	f.spawned[mon.Name]++
+	f.mu.Unlock()
+	return nil, nil
 }
 
 func (f *fakeSpawner) count(output string) int {
@@ -57,20 +62,19 @@ var testMonitors = []outputs.Monitor{
 	{Name: "DP-2", ScaledWidth: 1920, ScaledHeight: 1080, Scale: 1},
 }
 
-// testBroker returns a broker with both test monitors carrying a bar.
-func testBroker(t *testing.T, pool PoolSettings) (*Broker, *fakeSpawner) {
+// testBroker returns a pool with both test monitors carrying a bar.
+func testBroker(t *testing.T, pool PoolSettings) (*Pool, *fakeSpawner) {
 	t.Helper()
 	f := newFakeSpawner()
-	b := NewBroker(pool)
-	b.spawn = f.spawn
-	b.ready = func(*Spare) bool { return true }
+	b := NewPool(nil, pool)
+	b.start = f.start
 	b.monitors = func() ([]outputs.Monitor, error) { return testMonitors, nil }
 	t.Cleanup(b.Close)
 	b.SetOutputs([]string{"DP-1", "DP-2"})
 	return b, f
 }
 
-func (b *Broker) idleCount(output string) int {
+func (b *Pool) idleCount(output string) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return len(b.idle[output])
@@ -90,7 +94,19 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 // settled waits for the pool to reach a split and then holds it there, so a
 // test can tell "arrived" apart from "passed through".
-func settled(t *testing.T, b *Broker, one, two int) {
+// lent finds the spare behind a lent panel.
+func (b *Pool) lent(c *Conn) *spare {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for sp := range b.leased {
+		if sp.done == c.gone {
+			return sp
+		}
+	}
+	return nil
+}
+
+func settled(t *testing.T, b *Pool, one, two int) {
 	t.Helper()
 	waitFor(t, "the pool to settle", func() bool {
 		return b.idleCount("DP-1") == one && b.idleCount("DP-2") == two
@@ -150,7 +166,7 @@ func TestPoolingOffKeepsNoSpares(t *testing.T) {
 		t.Fatalf("spawned %d spares with pooling off", n)
 	}
 
-	if _, _, err := b.Acquire("DP-1"); err != nil {
+	if _, err := b.Acquire("DP-1"); err != nil {
 		t.Fatalf("Acquire with pooling off: %v", err)
 	}
 	if n := f.count("DP-1"); n != 1 {
@@ -163,12 +179,12 @@ func TestAcquireTakesAWarmSpare(t *testing.T) {
 	b.WarmFor("DP-1")
 	settled(t, b, 2, 0)
 
-	id, path, err := b.Acquire("DP-1")
+	c, err := b.Acquire("DP-1")
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
-	if id == 0 || path == "" {
-		t.Fatalf("Acquire = %d, %q; want a lease and a wire to attach", id, path)
+	if b.lent(c) == nil {
+		t.Fatal("Acquire did not record the lease")
 	}
 	// A leased panel holds its output's budget, so nothing is spawned to
 	// stand in for one that is coming back.
@@ -188,15 +204,13 @@ func TestReleaseRecyclesAWarmPanel(t *testing.T) {
 	b.WarmFor("DP-1")
 	settled(t, b, 2, 0)
 
-	id, _, err := b.Acquire("DP-1")
+	c, err := b.Acquire("DP-1")
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
-	b.mu.Lock()
-	sp := b.leased[id]
-	b.mu.Unlock()
+	sp := b.lent(c)
 
-	b.Release(id, true)
+	c.Release(true)
 	settled(t, b, 2, 0)
 	if got := f.count("DP-1"); got != 2 {
 		t.Fatalf("spawned %d panels for one open and close, want 2 (the pool)", got)
@@ -216,15 +230,13 @@ func TestReleaseRecyclesAWarmPanel(t *testing.T) {
 // A bar that died left its panel showing a menu, so it cannot be trusted.
 func TestReleaseKillsAPanelThatDidNotPark(t *testing.T) {
 	b, _ := testBroker(t, PoolSettings{Target: 2, Max: 2})
-	id, _, err := b.Acquire("DP-1")
+	c, err := b.Acquire("DP-1")
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
-	b.mu.Lock()
-	sp := b.leased[id]
-	b.mu.Unlock()
+	sp := b.lent(c)
 
-	b.Release(id, false)
+	c.Release(false)
 	if sp.alive() {
 		t.Fatal("a panel released without parking was kept")
 	}
@@ -235,7 +247,7 @@ func TestAcquireSpawnsWhenThePoolIsElsewhere(t *testing.T) {
 	b.WarmFor("DP-1")
 	settled(t, b, 2, 0)
 
-	if _, _, err := b.Acquire("DP-2"); err != nil {
+	if _, err := b.Acquire("DP-2"); err != nil {
 		t.Fatalf("Acquire on the cold output: %v", err)
 	}
 	if got := f.count("DP-2"); got != 1 {
@@ -250,40 +262,35 @@ func TestAcquireMovesTheIntent(t *testing.T) {
 	b.WarmFor("DP-1")
 	settled(t, b, 2, 0)
 
-	id, _, err := b.Acquire("DP-2")
+	c, err := b.Acquire("DP-2")
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
 	settled(t, b, 0, 1)
 
 	// Closing it gives DP-2 the whole chain.
-	b.Release(id, true)
+	c.Release(true)
 	settled(t, b, 0, 2)
 }
 
 func TestReleaseReapsThePanel(t *testing.T) {
 	b, _ := testBroker(t, PoolSettings{Target: 2, Max: 2})
-	id, _, err := b.Acquire("DP-1")
+	c, err := b.Acquire("DP-1")
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
-	b.mu.Lock()
-	sp := b.leased[id]
-	b.mu.Unlock()
+	sp := b.lent(c)
 	if sp == nil {
 		t.Fatal("the lease is not recorded")
 	}
 
-	b.Release(id, false)
+	c.Release(false)
 	select {
 	case <-sp.done:
 	default:
-		t.Fatal("Release returned before the panel process was reaped")
+		t.Fatal("Release returned before the panel host was gone")
 	}
-	b.mu.Lock()
-	still := b.leased[id]
-	b.mu.Unlock()
-	if still != nil {
+	if b.lent(c) != nil {
 		t.Fatal("the lease outlived its panel")
 	}
 }
@@ -299,7 +306,7 @@ func TestAcquireDiscardsSparesWarmedAtTheOldMode(t *testing.T) {
 	b.monitors = func() ([]outputs.Monitor, error) { return resized, nil }
 
 	before := f.count("DP-1")
-	if _, _, err := b.Acquire("DP-1"); err != nil {
+	if _, err := b.Acquire("DP-1"); err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
 	if got := f.count("DP-1"); got <= before {
@@ -317,21 +324,25 @@ func TestSetOutputsReclaimsAnOutputsSpares(t *testing.T) {
 	settled(t, b, 0, 2)
 }
 
-func TestKillWaitsForTellBeforeUnmap(t *testing.T) {
-	// rapid kill on already-exiting processes used to unmap the shmstream
-	// before the detached tell goroutine wrote MsgClose
-	for range 30 {
-		p := katnip.NewPanel("pawpanel-test", katnip.Config{})
-		p.Cmd = exec.Command("true")
-		if err := p.Start(); err != nil {
-			t.Fatalf("Start: %v", err)
-		}
-		sp := &Spare{panel: p, done: make(chan struct{})}
-		go func() {
-			p.Wait()
-			p.EndStream()
-			close(sp.done)
-		}()
-		sp.kill()
+// A spare that loaded an older shader pipeline is not handed out again.
+func TestSetShadersReplacesTheSpares(t *testing.T) {
+	b, f := testBroker(t, PoolSettings{Target: 2, Max: 2})
+	b.WarmFor("DP-1")
+	settled(t, b, 2, 0)
+
+	c, err := b.Acquire("DP-1")
+	if err != nil {
+		t.Fatalf("Acquire: %v", err)
+	}
+	old := b.lent(c)
+	before := f.count("DP-1")
+	b.SetShaders("/new/pipeline")
+	c.Release(true)
+	if old.alive() {
+		t.Fatal("a spare from the old pipeline went back into the pool")
+	}
+	settled(t, b, 2, 0)
+	if got := f.count("DP-1"); got < before+2 {
+		t.Fatalf("opened %d fresh spares after the pipeline changed, want 2", got-before)
 	}
 }

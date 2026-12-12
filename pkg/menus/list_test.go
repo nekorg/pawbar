@@ -12,14 +12,15 @@ import (
 	"testing"
 
 	"github.com/fxamacker/cbor/v2"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 )
 
 func TestWireLevelAssignsUniqueResolvableIDs(t *testing.T) {
-	c := newListCtrl()
-	level := []Item{
+	c := newListCtrl(nil)
+	level := []menu.Item{
 		{Label: "one"},
-		{Label: "two", Submenu: []Item{{Label: "child"}}},
+		{Label: "two", Submenu: []menu.Item{{Label: "child"}}},
 		{Separator: true},
 	}
 	wi := c.wireLevel(rootLevel, level)
@@ -49,12 +50,12 @@ func TestWireLevelAssignsUniqueResolvableIDs(t *testing.T) {
 }
 
 func TestApplyToggleRadioFlipsSiblings(t *testing.T) {
-	c := newListCtrl()
-	level := []Item{
-		{Label: "a", Toggle: ToggleRadio, Checked: true},
-		{Label: "b", Toggle: ToggleRadio},
+	c := newListCtrl(nil)
+	level := []menu.Item{
+		{Label: "a", Toggle: menu.ToggleRadio, Checked: true},
+		{Label: "b", Toggle: menu.ToggleRadio},
 		{Label: "plain"},
-		{Label: "c", Toggle: ToggleRadio},
+		{Label: "c", Toggle: menu.ToggleRadio},
 	}
 	wi := c.wireLevel(rootLevel, level)
 	e, _ := c.lookup(wi[3].ID)
@@ -68,8 +69,8 @@ func TestApplyToggleRadioFlipsSiblings(t *testing.T) {
 }
 
 func TestApplyToggleCheckFlips(t *testing.T) {
-	c := newListCtrl()
-	level := []Item{{Label: "a", Toggle: ToggleCheck}}
+	c := newListCtrl(nil)
+	level := []menu.Item{{Label: "a", Toggle: menu.ToggleCheck}}
 	wi := c.wireLevel(rootLevel, level)
 	e, _ := c.lookup(wi[0].ID)
 	c.applyToggle(e)
@@ -164,12 +165,12 @@ func TestWireMsgRoundTrip(t *testing.T) {
 }
 
 func TestWireLevelRetiresTheIDsItReplaces(t *testing.T) {
-	c := newListCtrl()
-	level := []Item{{Label: "a"}, {Label: "b"}}
+	c := newListCtrl(nil)
+	level := []menu.Item{{Label: "a"}, {Label: "b"}}
 	old := c.wireLevel(rootLevel, level)
 
 	for range 20 {
-		c.wireLevel(rootLevel, []Item{{Label: "a"}, {Label: "b"}})
+		c.wireLevel(rootLevel, []menu.Item{{Label: "a"}, {Label: "b"}})
 	}
 	if len(c.reg) != 2 {
 		t.Errorf("registry holds %d ids after 20 refreshes, want 2", len(c.reg))
@@ -182,16 +183,16 @@ func TestWireLevelRetiresTheIDsItReplaces(t *testing.T) {
 }
 
 func TestSubmenuLevelsAreIndependent(t *testing.T) {
-	c := newListCtrl()
-	root := c.wireLevel(rootLevel, []Item{{Label: "parent", HasSubmenu: true}})
+	c := newListCtrl(nil)
+	root := c.wireLevel(rootLevel, []menu.Item{{Label: "parent", HasSubmenu: true}})
 	sub := c.newLevel()
-	c.wireLevel(sub, []Item{{Label: "child"}})
+	c.wireLevel(sub, []menu.Item{{Label: "child"}})
 
 	if _, _, ok := c.item(root[0].ID); !ok {
 		t.Error("registering a submenu retired the root's ids")
 	}
 	// Refreshing the root must not disturb the open submenu's registrations.
-	c.wireLevel(rootLevel, []Item{{Label: "parent", HasSubmenu: true}})
+	c.wireLevel(rootLevel, []menu.Item{{Label: "parent", HasSubmenu: true}})
 	if st := c.levels[sub]; st == nil || len(st.ids) != 1 {
 		t.Error("root refresh dropped the submenu level")
 	}

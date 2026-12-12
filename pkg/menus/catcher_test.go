@@ -12,8 +12,10 @@ import (
 
 func testCatchers(t *testing.T, recycle time.Duration, spawn func(outputs.Monitor) (*katnip.Panel, error)) *Catchers {
 	t.Helper()
-	cs := NewCatchers(func() {})
-	cs.spawn = spawn
+	cs := NewCatchers(nil, func() {})
+	cs.open = spawn
+	// a stand-in catcher only waits to be stopped
+	cs.drive = func(c *catcher, _ *katnip.Panel, _ catcherHooks) { <-c.quit }
 	cs.monitors = func() ([]outputs.Monitor, error) { return testMonitors, nil }
 	cs.SetRecycle(recycle)
 	t.Cleanup(cs.Close)
@@ -44,7 +46,7 @@ func (cs *Catchers) snapshot(t *testing.T) map[string]*catcher {
 
 func TestCatchersRecycleOnceMenusStayClosed(t *testing.T) {
 	f := newFakeSpawner()
-	cs := testCatchers(t, 50*time.Millisecond, f.spawn)
+	cs := testCatchers(t, 50*time.Millisecond, f.panel)
 	before := cs.snapshot(t)
 
 	cs.Show(true)
@@ -66,7 +68,7 @@ func TestCatchersRecycleOnceMenusStayClosed(t *testing.T) {
 
 func TestCatchersStayWhileMenusKeepComing(t *testing.T) {
 	f := newFakeSpawner()
-	cs := testCatchers(t, 100*time.Millisecond, f.spawn)
+	cs := testCatchers(t, 100*time.Millisecond, f.panel)
 	cs.snapshot(t)
 	for range 4 {
 		cs.Show(true)
@@ -83,7 +85,7 @@ func TestCatchersStayWhileMenusKeepComing(t *testing.T) {
 func TestCatchersNeverShownOrNotRecyclingStay(t *testing.T) {
 	for _, recycle := range []time.Duration{0, 30 * time.Millisecond} {
 		f := newFakeSpawner()
-		cs := testCatchers(t, recycle, f.spawn)
+		cs := testCatchers(t, recycle, f.panel)
 		cs.snapshot(t)
 		if recycle == 0 {
 			cs.Show(true)
@@ -103,7 +105,7 @@ func TestCatchersKeepTheOldOneWhenTheNewOneFails(t *testing.T) {
 		if n.Add(1) > 2 {
 			return nil, errors.New("no kitty")
 		}
-		return f.spawn(m)
+		return f.panel(m)
 	})
 	before := cs.snapshot(t)
 	cs.Show(true)
@@ -119,7 +121,7 @@ func TestCatchersKeepTheOldOneWhenTheNewOneFails(t *testing.T) {
 
 func TestCatchersStripDoesNotTriggerRecycle(t *testing.T) {
 	f := newFakeSpawner()
-	cs := testCatchers(t, 40*time.Millisecond, f.spawn)
+	cs := testCatchers(t, 40*time.Millisecond, f.panel)
 	cs.snapshot(t)
 
 	cs.SetMode("DP-1", CatcherStrip)

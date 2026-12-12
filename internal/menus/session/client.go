@@ -6,17 +6,17 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/logging"
-	"github.com/nekorg/pawbar/pkg/menus"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 )
 
 // Menu builds the session-controls menu (reboot, poweroff, suspend,
 // logout). Actions go through logind on the system bus; the connection
 // lives for the menu's lifetime.
-func Menu() *menus.List {
+func Menu() *menu.List {
 	conn, obj, err := connect()
 	if err != nil {
 		logging.Log.Error().Msgf("session menu: %v", err)
-		return &menus.List{Items: []menus.Item{
+		return &menu.List{Items: []menu.Item{
 			{Label: "logind unavailable", Disabled: true},
 		}}
 	}
@@ -24,8 +24,8 @@ func Menu() *menus.List {
 	call := func(fn func(dbus.BusObject)) func() {
 		return func() { fn(obj) }
 	}
-	return &menus.List{
-		Items: []menus.Item{
+	return &menu.List{
+		Items: []menu.Item{
 			{Glyph: "󰜉", Label: "Reboot", OnClick: call(reboot)},
 			{Glyph: "", Label: "Poweroff", OnClick: call(poweroff)},
 			{Glyph: "󰤄", Label: "Suspend", OnClick: call(suspend)},
