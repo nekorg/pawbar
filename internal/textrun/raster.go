@@ -9,12 +9,10 @@ package textrun
 import (
 	"image"
 	"image/color"
+	"math"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/font/opentype"
-	"github.com/go-text/typesetting/shaping"
+	"github.com/nekorg/pawbar/internal/fontlib"
 	"golang.org/x/image/math/fixed"
-	"golang.org/x/image/vector"
 )
 
 // mask rasterises a line into an 8 bit coverage mask the width of cells
@@ -23,112 +21,77 @@ import (
 // memcpy so a theme change costs nothing, and coverage is the only thing
 // worth caching since it is what the colour is applied to.
 //
-// Each glyph gets its own rasterizer pass composited over the mask. Piling
-// every outline into one pass would be faster and wrong: Devanagari marks
-// overlap their bases, and a counter in one glyph would cancel ink in
-// another.
-func (s *fontset) mask(line shaping.Line, cells, originX int) *image.Alpha {
+// Each glyph is rendered on its own and composited over the mask, since
+// Devanagari marks overlap their bases.
+func (s *fontset) mask(l line, cells, originX int) *image.Alpha {
 	m := image.NewAlpha(image.Rect(0, 0, cells*s.cellW, s.cellH))
-	var z vector.Rasterizer
-	x := float32(originX)
-	y := float32(s.met.baseline)
-	for _, out := range line {
-		scale := float32(s.met.em) / float32(out.Face.Upem())
+	x := float64(originX)
+	y := float64(s.met.baseline)
+	for _, out := range l {
 		for _, g := range out.Glyphs {
-			gx := x + fixedToFloat(g.XOffset)
-			gy := y - fixedToFloat(g.YOffset)
-			if outline, ok := out.Face.GlyphData(g.GlyphID).(font.GlyphOutline); ok {
-				drawOutline(&z, m, outline, scale, gx, gy)
+			if cov, at, ok := glyphAt(out.Face, g.GlyphID, s.met.em, x+fx(g.XOffset), y-fx(g.YOffset)); ok {
+				blitAlpha(m, cov, at)
 			}
-			x += fixedToFloat(g.XAdvance)
+			x += fx(g.XAdvance)
 		}
 	}
 	return m
 }
 
-// iconMask rasterizes one glyph centered by its exact ink bounds inside a
-// cells*cellW by rows*cellH box.
-func (s *fontset) iconMask(face *font.Face, gid font.GID, cells, rows int) *image.Alpha {
+// iconMask rasterizes one glyph centered by its ink inside a cells*cellW by
+// rows*cellH box, shrunk to fit if it has to be.
+func (s *fontset) iconMask(face *fontlib.Face, gid uint32, cells, rows int) *image.Alpha {
 	rows = max(rows, 1)
 	w, h := cells*s.cellW, rows*s.cellH
 	m := image.NewAlpha(image.Rect(0, 0, w, h))
-	outline, ok := face.GlyphData(gid).(font.GlyphOutline)
-	if !ok || len(outline.Segments) == 0 {
+	x0, y0, x1, y1, ok := face.Extents(gid)
+	if !ok {
 		return m
 	}
-	minX, minY := float32(1<<30), float32(1<<30)
-	maxX, maxY := float32(-(1 << 30)), float32(-(1 << 30))
-	for i := range outline.Segments {
-		for _, pt := range outline.Segments[i].ArgsSlice() {
-			minX, maxX = min(minX, pt.X), max(maxX, pt.X)
-			minY, maxY = min(minY, pt.Y), max(maxY, pt.Y)
-		}
-	}
-	scale := float32(s.met.em) / float32(face.Upem())
-	inkW := (maxX - minX) * scale
-	inkH := (maxY - minY) * scale
-	if maxW := float32(w - 2); maxW > 0 && inkW > maxW {
+	scale := s.met.em / float64(face.Upem())
+	inkW := float64(x1-x0) * scale
+	inkH := float64(y1-y0) * scale
+	if maxW := float64(w - 2); maxW > 0 && inkW > maxW {
 		scale *= maxW / inkW
-		inkW, inkH = (maxX-minX)*scale, (maxY-minY)*scale
+		inkW, inkH = float64(x1-x0)*scale, float64(y1-y0)*scale
 	}
 	// keep single-row icon sizing even when vertically centered across rows
-	if maxH := float32(s.cellH - 2); maxH > 0 && inkH > maxH {
+	if maxH := float64(s.cellH - 2); maxH > 0 && inkH > maxH {
 		scale *= maxH / inkH
 	}
-	gx := float32(w)*0.5 - 0.5*(minX+maxX)*scale
-	gy := float32(h)*0.5 + 0.5*(minY+maxY)*scale
-	var z vector.Rasterizer
-	drawOutline(&z, m, outline, scale, gx, gy)
+	penX := float64(w)*0.5 - 0.5*float64(x0+x1)*scale
+	penY := float64(h)*0.5 + 0.5*float64(y0+y1)*scale
+	if cov, at, ok := glyphAt(face, gid, scale*float64(face.Upem()), penX, penY); ok {
+		blitAlpha(m, cov, at)
+	}
 	return m
 }
 
-// drawOutline fills one glyph into the mask. The rasterizer is sized to the
-// glyph's own box, so a run costs about as much as its ink and not as much as
-// its bounding row.
-func drawOutline(z *vector.Rasterizer, dst *image.Alpha, o font.GlyphOutline, scale, x, y float32) {
-	if len(o.Segments) == 0 {
-		return
+// glyphAt renders gid with its pen at x, y (y down) and says where the
+// coverage's top left lands.
+func glyphAt(face *fontlib.Face, gid uint32, em, x, y float64) (*image.Alpha, image.Point, bool) {
+	px, py := math.Floor(x), math.Floor(y)
+	cov, left, top, ok := face.Render(gid, em, x-px, y-py)
+	if !ok {
+		return nil, image.Point{}, false
 	}
-	minX, minY := float32(1<<30), float32(1<<30)
-	maxX, maxY := float32(-(1 << 30)), float32(-(1 << 30))
-	for i := range o.Segments {
-		for _, pt := range o.Segments[i].ArgsSlice() {
-			px := pt.X*scale + x
-			py := -pt.Y*scale + y
-			minX, maxX = min(minX, px), max(maxX, px)
-			minY, maxY = min(minY, py), max(maxY, py)
-		}
-	}
+	return cov, image.Pt(int(px)+left, int(py)-top), true
+}
 
-	// A pixel of slack each way so antialiased edges are not clipped.
-	box := image.Rect(int(minX)-1, int(minY)-1, int(maxX)+2, int(maxY)+2).Intersect(dst.Bounds())
-	if box.Empty() {
-		return
-	}
-	ox, oy := float32(box.Min.X), float32(box.Min.Y)
-
-	z.Reset(box.Dx(), box.Dy())
-	for _, seg := range o.Segments {
-		p := func(i int) (float32, float32) {
-			return seg.Args[i].X*scale + x - ox, -seg.Args[i].Y*scale + y - oy
-		}
-		switch seg.Op {
-		case opentype.SegmentOpMoveTo:
-			z.MoveTo(p(0))
-		case opentype.SegmentOpLineTo:
-			z.LineTo(p(0))
-		case opentype.SegmentOpQuadTo:
-			x1, y1 := p(0)
-			x2, y2 := p(1)
-			z.QuadTo(x1, y1, x2, y2)
-		case opentype.SegmentOpCubeTo:
-			x1, y1 := p(0)
-			x2, y2 := p(1)
-			x3, y3 := p(2)
-			z.CubeTo(x1, y1, x2, y2, x3, y3)
+// blitAlpha composites cov over dst at at.
+func blitAlpha(dst, cov *image.Alpha, at image.Point) {
+	r := cov.Bounds().Add(at).Intersect(dst.Bounds())
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		src := cov.Pix[(y-at.Y)*cov.Stride+(r.Min.X-at.X):]
+		row := dst.Pix[y*dst.Stride+r.Min.X : y*dst.Stride+r.Max.X]
+		for x, d := range row {
+			a := uint32(src[x])
+			if a == 0 {
+				continue
+			}
+			row[x] = uint8(a + uint32(d)*(255-a)/255)
 		}
 	}
-	z.Draw(dst, box, image.Opaque, image.Point{})
 }
 
 // colourise expands a coverage mask into the straight rgba kitty's f=32
@@ -158,57 +121,17 @@ func colourise(m *image.Alpha, fg color.NRGBA) *image.NRGBA {
 	return out
 }
 
-// draws one glyph outline into straight-alpha nrgba with per-glyph src-over blending.
-func drawOutlineColor(z *vector.Rasterizer, dst *image.NRGBA, o font.GlyphOutline, scale, x, y float32, fg color.NRGBA) {
-	if len(o.Segments) == 0 || fg.A == 0 {
+// blitColor composites cov in fg over straight-alpha dst at at.
+func blitColor(dst *image.NRGBA, cov *image.Alpha, at image.Point, fg color.NRGBA) {
+	if fg.A == 0 {
 		return
 	}
-	minX, minY := float32(1<<30), float32(1<<30)
-	maxX, maxY := float32(-(1 << 30)), float32(-(1 << 30))
-	for i := range o.Segments {
-		for _, pt := range o.Segments[i].ArgsSlice() {
-			px := pt.X*scale + x
-			py := -pt.Y*scale + y
-			minX, maxX = min(minX, px), max(maxX, px)
-			minY, maxY = min(minY, py), max(maxY, py)
-		}
-	}
-	box := image.Rect(int(minX)-1, int(minY)-1, int(maxX)+2, int(maxY)+2).Intersect(dst.Bounds())
-	if box.Empty() {
-		return
-	}
-	ox, oy := float32(box.Min.X), float32(box.Min.Y)
-	bw, bh := box.Dx(), box.Dy()
-
-	z.Reset(bw, bh)
-	for _, seg := range o.Segments {
-		p := func(i int) (float32, float32) {
-			return seg.Args[i].X*scale + x - ox, -seg.Args[i].Y*scale + y - oy
-		}
-		switch seg.Op {
-		case opentype.SegmentOpMoveTo:
-			z.MoveTo(p(0))
-		case opentype.SegmentOpLineTo:
-			z.LineTo(p(0))
-		case opentype.SegmentOpQuadTo:
-			x1, y1 := p(0)
-			x2, y2 := p(1)
-			z.QuadTo(x1, y1, x2, y2)
-		case opentype.SegmentOpCubeTo:
-			x1, y1 := p(0)
-			x2, y2 := p(1)
-			x3, y3 := p(2)
-			z.CubeTo(x1, y1, x2, y2, x3, y3)
-		}
-	}
-
-	cov := image.NewAlpha(image.Rect(0, 0, bw, bh))
-	z.Draw(cov, cov.Bounds(), image.Opaque, image.Point{})
-
-	for row := 0; row < bh; row++ {
-		srcRow := cov.Pix[row*cov.Stride : row*cov.Stride+bw]
-		dstOff := (box.Min.Y+row)*dst.Stride + box.Min.X*4
-		for col, a := range srcRow {
+	r := cov.Bounds().Add(at).Intersect(dst.Bounds())
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		srcRow := cov.Pix[(y-at.Y)*cov.Stride+(r.Min.X-at.X):]
+		dstOff := y*dst.Stride + r.Min.X*4
+		for col := 0; col < r.Dx(); col++ {
+			a := srcRow[col]
 			if a == 0 {
 				continue
 			}
@@ -237,5 +160,7 @@ func drawOutlineColor(z *vector.Rasterizer, dst *image.NRGBA, o font.GlyphOutlin
 		}
 	}
 }
+
+func fx(i fixed.Int26_6) float64 { return float64(i) / 64 }
 
 func fixedToFloat(i fixed.Int26_6) float32 { return float32(i) / 64 }

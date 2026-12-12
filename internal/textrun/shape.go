@@ -8,18 +8,12 @@ package textrun
 
 import (
 	"image/color"
-	stdlog "log"
 	"math"
-	"os"
-	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"unicode"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/fontscan"
-	"github.com/go-text/typesetting/shaping"
+	"github.com/nekorg/pawbar/internal/fontlib"
 	"github.com/nekorg/pawbar/internal/logging"
 	"golang.org/x/image/math/fixed"
 )
@@ -33,8 +27,8 @@ const (
 
 // scriptFamilies name a face per script so a phrase gets a typeface drawn for
 // it rather than whatever the system fallback lands on. The user's kitty
-// symbol_map wins over this, and anything missing falls through to fontscan's
-// own script-aware search.
+// symbol_map wins over this, and anything missing falls through to
+// fontconfig's search by character.
 var scriptFamilies = []struct {
 	tbl  *unicode.RangeTable
 	fams []string
@@ -60,11 +54,11 @@ var scriptFamilies = []struct {
 	{unicode.Thaana, []string{"Noto Sans Thaana"}},
 }
 
-// fontset owns the font index and the metrics every run is laid out against.
+// fontset owns the font lookup and the metrics every run is laid out against.
 // Everything on it is read-only once built except the caches, which have
 // their own lock.
 type fontset struct {
-	fm         *fontscan.FontMap
+	fm         *fontmap
 	met        metrics
 	cellW      int
 	cellH      int
@@ -73,9 +67,6 @@ type fontset struct {
 	ellipse    string
 
 	mu         sync.Mutex
-	seg        shaping.Segmenter
-	hb         shaping.HarfbuzzShaper
-	wrap       shaping.LineWrapper
 	runs       map[runKey]*Run
 	richRuns   map[string]*Run
 	icons      map[iconKey]*Run
@@ -85,7 +76,7 @@ type fontset struct {
 
 type runKey struct {
 	text       string
-	aspect     font.Aspect
+	aspect     aspect
 	padL, padR int
 }
 
@@ -95,21 +86,14 @@ type iconKey struct {
 	rows  int
 }
 
-// newShaper builds the font index and measures the cell. It runs off the
-// render path, and returns nil if there is no usable font at all.
+// newFontset measures the cell and sets up font lookup. It runs off the
+// render path, and returns nil if the font libraries are not there.
 func newFontset(o Options, cw, ch int) *fontset {
-	// fontscan logs to stderr by default, which in a panel is the bar's log
-	// stream; send it where the rest of our noise goes.
-	fm := fontscan.NewFontMap(stdlog.New(debugWriter{}, "", 0))
-	cache, err := os.UserCacheDir()
-	if err == nil {
-		cache = filepath.Join(cache, "pawbar")
-	}
-	if err := fm.UseSystemFonts(cache); err != nil {
-		logging.Log.Warn().Msgf("textrun: no system fonts: %v", err)
+	if err := fontlib.Load(o.KittyCmd); err != nil {
+		logging.Log.Warn().Msgf("textrun: %v", err)
 		return nil
 	}
-
+	fm := newFontmap()
 	s := &fontset{fm: fm, cellW: cw, cellH: ch, baseFontPt: o.FontSize, ellipse: "…",
 		runs: map[runKey]*Run{}, richRuns: map[string]*Run{}, icons: map[iconKey]*Run{},
 		images: map[string]*cached{}, richImages: map[string]*richCached{}}
@@ -126,19 +110,13 @@ func newFontset(o Options, cw, ch int) *fontset {
 	// Register the terminal's own face under a name a query can ask for, so
 	// latin and punctuation inside a phrase keep the bar's typeface.
 	if s.met.mediumPath != "" {
-		if f, err := os.Open(s.met.mediumPath); err == nil {
-			if err := fm.AddFont(f, s.met.mediumPath, termFamily); err != nil {
-				logging.Log.Debug().Msgf("textrun: %q unusable: %v", s.met.mediumPath, err)
-			}
-			f.Close()
+		if err := fm.register(termFamily, s.met.mediumPath, s.met.mediumIndex); err != nil {
+			logging.Log.Debug().Msgf("textrun: %q unusable: %v", s.met.mediumPath, err)
 		}
 	}
 	if s.met.symbolsPath != "" {
-		if f, err := os.Open(s.met.symbolsPath); err == nil {
-			if err := fm.AddFont(f, s.met.symbolsPath, symbolsFamily); err != nil {
-				logging.Log.Debug().Msgf("textrun: %q unusable: %v", s.met.symbolsPath, err)
-			}
-			f.Close()
+		if err := fm.register(symbolsFamily, s.met.symbolsPath, 0); err != nil {
+			logging.Log.Debug().Msgf("textrun: %q unusable: %v", s.met.symbolsPath, err)
 		}
 	}
 
@@ -161,10 +139,10 @@ func (s *fontset) deriveMetrics() {
 		s.met.baseline = s.cellH * 3 / 4
 		return
 	}
-	ext, ok := face.FontHExtents()
+	a, d, ok := face.HExtents()
 	upem := float64(face.Upem())
-	asc := float64(ext.Ascender)
-	desc := -float64(ext.Descender)
+	asc := float64(a)
+	desc := -float64(d)
 	if !ok || upem <= 0 || asc+desc <= 0 {
 		s.met.em = float64(s.cellH) * 0.8
 		s.met.baseline = s.cellH * 3 / 4
@@ -206,12 +184,11 @@ func (s *fontset) families(text string) []string {
 	return out
 }
 
-func (s *fontset) faceFor(r rune, families []string) *font.Face {
+func (s *fontset) faceFor(r rune, families []string) *fontlib.Face {
 	if families == nil {
-		families = []string{termFamily, fontscan.Monospace}
+		families = []string{termFamily, familyMonospace}
 	}
-	s.fm.SetQuery(fontscan.Query{Families: families})
-	return s.fm.ResolveFace(r)
+	return s.fm.resolve(r, families, aspectOf(false, false))
 }
 
 // Run is one shaped complex phrase, measured in cells and cuttable at the
@@ -220,7 +197,7 @@ type Run struct {
 	s      *fontset
 	text   string
 	runes  []rune
-	aspect font.Aspect
+	aspect aspect
 	fams   []string
 	// cuts are rune indices of the cluster boundaries, ending at len(runes).
 	cuts []int
@@ -242,8 +219,8 @@ type Run struct {
 	used    bool
 	// icon runs draw one centered glyph instead of a shaped phrase.
 	icon     bool
-	iconFace *font.Face
-	iconGID  font.GID
+	iconFace *fontlib.Face
+	iconGID  uint32
 	// multi-row vertical span (0 or 1 means single row)
 	rows int
 	// rich multi-color / proportional run metadata
@@ -253,7 +230,7 @@ type Run struct {
 	emSize     fixed.Int26_6
 	baseline   float32
 	runeColor  []color.NRGBA
-	runeAspect []font.Aspect
+	runeAspect []aspect
 }
 
 // Icon resolves a lone symbol glyph for ink-centered rasterization across
@@ -310,17 +287,16 @@ func (s *fontset) resolveIcon(r rune, cells, rows int) *Run {
 	if s.met.symbolsPath != "" {
 		fams = append(fams, symbolsFamily)
 	}
-	fams = append(fams, "Symbols Nerd Font Mono", "Symbols Nerd Font", fontscan.Monospace)
+	fams = append(fams, "Symbols Nerd Font Mono", "Symbols Nerd Font", familyMonospace)
 	face := s.faceFor(r, fams)
 	if face == nil {
 		return nil
 	}
-	gid, ok := face.NominalGlyph(r)
+	gid, ok := face.Glyph(r)
 	if !ok {
 		return nil
 	}
-	outline, ok := face.GlyphData(gid).(font.GlyphOutline)
-	if !ok || len(outline.Segments) == 0 {
+	if _, _, _, _, ink := face.Extents(gid); !ink {
 		return nil
 	}
 	return &Run{
@@ -404,7 +380,7 @@ func (r *Run) PadPx() (int, int) {
 
 // measure shapes the whole phrase once and reads the cluster boundaries and
 // per-cluster advances back off the glyphs. Callers hold s.mu.
-func (s *fontset) measure(text string, aspect font.Aspect, padL, padR int) *Run {
+func (s *fontset) measure(text string, aspect aspect, padL, padR int) *Run {
 	r := &Run{s: s, text: text, runes: []rune(text), aspect: aspect, padL: padL, padR: padR}
 	r.fams = s.families(text)
 
@@ -455,57 +431,7 @@ func (s *fontset) measure(text string, aspect font.Aspect, padL, padR int) *Run 
 	return r
 }
 
-// shapeLine shapes runes into visually ordered runs, one per script, face and
-// bidi level. Callers hold s.mu.
-func (s *fontset) shapeLine(runes []rune, families []string, aspect font.Aspect) shaping.Line {
-	return s.shapeLineAtSize(runes, families, aspect, s.size)
-}
-
-func (s *fontset) shapeLineAtSize(runes []rune, families []string, aspect font.Aspect, size fixed.Int26_6) shaping.Line {
-	if len(runes) == 0 {
-		return nil
-	}
-	s.fm.SetQuery(fontscan.Query{Families: families, Aspect: aspect})
-	in := shaping.Input{
-		Text:     runes,
-		RunStart: 0,
-		RunEnd:   len(runes),
-		Size:     size,
-	}
-	inputs := s.seg.Split(in, s.fm)
-	if len(inputs) == 0 {
-		return nil
-	}
-
-	line := make(shaping.Line, len(inputs))
-	for i, sub := range inputs {
-		line[i] = s.hb.Shape(sub)
-	}
-
-	// Runs come out in logical order with a direction each; the wrapper is
-	// what turns that into the order they are drawn in.
-	s.wrap.Prepare(shaping.WrapConfig{Direction: line[0].Direction}, runes, shaping.NewSliceIterator(line))
-	wrapped, _ := s.wrap.WrapNextLine(math.MaxInt)
-	line = wrapped.Line
-	sort.SliceStable(line, func(i, j int) bool { return line[i].VisualIndex < line[j].VisualIndex })
-	return line
-}
-
-// debugWriter funnels a library's stdlib logger into ours.
-type debugWriter struct{}
-
-func (debugWriter) Write(p []byte) (int, error) {
-	logging.Log.Debug().Msgf("textrun: %s", strings.TrimRight(string(p), "\n"))
-	return len(p), nil
-}
-
-func aspectOf(bold, italic bool) font.Aspect {
-	a := font.Aspect{Weight: font.WeightNormal, Style: font.StyleNormal}
-	if bold {
-		a.Weight = font.WeightBold
-	}
-	if italic {
-		a.Style = font.StyleItalic
-	}
-	return a
+// shapeLine shapes runes at the bar's size. Callers hold s.mu.
+func (s *fontset) shapeLine(runes []rune, families []string, a aspect) line {
+	return s.shapeLineAtSize(runes, families, a, s.size)
 }

@@ -103,7 +103,7 @@ func (r *Run) image(lo, hi, cells int, dropStart, dropEnd bool, fg color.NRGBA) 
 	}
 	key := r.text + "\x00" + strconv.Itoa(lo) + ":" + strconv.Itoa(hi) +
 		":" + strconv.Itoa(cells) + ":" + boolKey(dropStart) + boolKey(dropEnd) +
-		":" + strconv.Itoa(int(r.aspect.Weight)) + ":" + strconv.Itoa(int(r.aspect.Style)) +
+		":" + strconv.Itoa(r.aspect.weight) + ":" + boolKey(r.aspect.italic) +
 		":" + strconv.Itoa(ox)
 
 	s.mu.Lock()

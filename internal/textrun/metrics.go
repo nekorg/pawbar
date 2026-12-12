@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,7 +28,8 @@ type metrics struct {
 	// mediumPath is the face the terminal draws ordinary text with. Latin
 	// and punctuation inside a complex run come from it so the phrase does
 	// not change typeface halfway.
-	mediumPath string
+	mediumPath  string
+	mediumIndex int
 	// symbolsPath is kitty's bundled nerd font symbol face, if present.
 	symbolsPath string
 	// symbolMap is the user's kitty symbol_map, which is how they name a
@@ -160,11 +162,13 @@ func probe(o Options, targetH int) (*metrics, error) {
 			r.Cell[0], r.Cell[1], targetH)
 	}
 
+	path, index := facePath(r.Medium)
 	m := &metrics{
 		em:          r.Size * r.DPI / 72.0,
 		baseline:    r.Baseline,
 		family:      r.Family,
-		mediumPath:  facePath(r.Medium),
+		mediumPath:  path,
+		mediumIndex: index,
 		symbolsPath: r.Symbols,
 	}
 	for _, e := range r.SymbolMap {
@@ -181,18 +185,21 @@ func probe(o Options, targetH int) (*metrics, error) {
 	return m, nil
 }
 
-// facePath pulls the file out of kitty's face description, which reads
-// "Family: /path/to/file.ttf:0" possibly followed by feature lines.
-func facePath(desc string) string {
+// facePath pulls the file and face index out of kitty's face description,
+// which reads "Family: /path/to/file.ttf:0" possibly followed by feature
+// lines.
+func facePath(desc string) (string, int) {
 	line, _, _ := strings.Cut(desc, "\n")
 	_, rest, ok := strings.Cut(line, ": ")
 	if !ok {
-		return ""
+		return "", 0
 	}
+	index := 0
 	if i := strings.LastIndexByte(rest, ':'); i > 0 {
+		index, _ = strconv.Atoi(strings.TrimSpace(rest[i+1:]))
 		rest = rest[:i]
 	}
-	return strings.TrimSpace(rest)
+	return strings.TrimSpace(rest), index
 }
 
 func pyString(s string) string {

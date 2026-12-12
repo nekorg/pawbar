@@ -15,11 +15,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/fontscan"
-	"github.com/go-text/typesetting/shaping"
+	"github.com/nekorg/pawbar/internal/fontlib"
 	"golang.org/x/image/math/fixed"
-	"golang.org/x/image/vector"
 )
 
 // font style for proportional or custom-family shaping.
@@ -45,7 +42,7 @@ type richCached struct {
 
 type richChunk struct {
 	start int
-	line  shaping.Line
+	line  line
 }
 
 // shapes multi-color styled spans continuously along one subpixel pen.
@@ -128,7 +125,7 @@ func (s *fontset) familiesForFont(text string, fs FontStyle) []string {
 	if fs.Family != "" {
 		add(fs.Family)
 	} else if fs.Proportional {
-		add(fontscan.SansSerif)
+		add(familySans)
 	}
 	add(termFamily)
 	add(s.met.family)
@@ -156,16 +153,13 @@ func (s *fontset) familiesForFont(text string, fs FontStyle) []string {
 	return out
 }
 
-func richAspect(bold, italic bool, fs FontStyle) font.Aspect {
-	a := font.Aspect{Weight: font.WeightNormal, Style: font.StyleNormal}
+func richAspect(bold, italic bool, fs FontStyle) aspect {
+	a := aspect{weight: weightNormal, italic: italic}
 	if fs.Weight > 0 {
-		a.Weight = font.Weight(fs.Weight)
+		a.weight = fs.Weight
 	}
-	if bold && a.Weight < font.WeightBold {
-		a.Weight = font.WeightBold
-	}
-	if italic {
-		a.Style = font.StyleItalic
+	if bold && a.weight < weightBold {
+		a.weight = weightBold
 	}
 	return a
 }
@@ -180,21 +174,13 @@ func isPUAIcon(r rune) bool {
 }
 
 // guards pua nerd font icons against colliding with adjacent proportional text.
-func (s *fontset) puaAdjust(face *font.Face, gid font.GID, scale float32, xAdv fixed.Int26_6) (float32, fixed.Int26_6) {
-	outline, ok := face.GlyphData(gid).(font.GlyphOutline)
-	if !ok || len(outline.Segments) == 0 {
+func (s *fontset) puaAdjust(face *fontlib.Face, gid uint32, scale float32, xAdv fixed.Int26_6) (float32, fixed.Int26_6) {
+	x0, _, x1, _, ok := face.Extents(gid)
+	if !ok {
 		return 0, xAdv
 	}
-	minX := float32(1 << 30)
-	maxX := float32(-(1 << 30))
-	for i := range outline.Segments {
-		for _, pt := range outline.Segments[i].ArgsSlice() {
-			minX = min(minX, pt.X)
-			maxX = max(maxX, pt.X)
-		}
-	}
-	left := minX * scale
-	inkW := (maxX - minX) * scale
+	left := float32(x0) * scale
+	inkW := float32(x1-x0) * scale
 	if inkW <= 0 || inkW > float32(s.cellW*4) {
 		return 0, xAdv
 	}
@@ -230,7 +216,7 @@ func (s *fontset) richMetrics(fs FontStyle, yOffPx int) (float64, fixed.Int26_6,
 	return em, fixed.I(int(math.Round(em))), baseline
 }
 
-func (s *fontset) shapeRichChunks(runes []rune, aspects []font.Aspect, fams []string, emSize fixed.Int26_6) []richChunk {
+func (s *fontset) shapeRichChunks(runes []rune, aspects []aspect, fams []string, emSize fixed.Int26_6) []richChunk {
 	if len(runes) == 0 {
 		return nil
 	}
@@ -251,7 +237,7 @@ func (s *fontset) measureRich(key string, spans []StyledSpan, fs FontStyle, padL
 	var textBuf strings.Builder
 	var runes []rune
 	var colors []color.NRGBA
-	var aspects []font.Aspect
+	var aspects []aspect
 
 	for _, sp := range spans {
 		if sp.Text == "" {
@@ -364,7 +350,7 @@ func (r *Run) richImage(lo, hi, cells int, dropStart, dropEnd bool, fallbackFg c
 	ellRunes := []rune(s.ellipse)
 	var runes []rune
 	var colors []color.NRGBA
-	var aspects []font.Aspect
+	var aspects []aspect
 
 	if dropStart {
 		fg := fallbackFg
@@ -414,7 +400,6 @@ func (r *Run) richImage(lo, hi, cells int, dropStart, dropEnd bool, fallbackFg c
 
 func (s *fontset) rasterRich(chunks []richChunk, runes []rune, colors []color.NRGBA, cells, rows, originX int, em float64, baseline float32) *image.NRGBA {
 	out := image.NewNRGBA(image.Rect(0, 0, cells*s.cellW, max(rows, 1)*s.cellH))
-	var z vector.Rasterizer
 	x := float32(originX)
 	y := baseline
 	for _, ch := range chunks {
@@ -433,8 +418,8 @@ func (s *fontset) rasterRich(chunks []richChunk, runes []rune, colors []color.NR
 				}
 				gx := x + shiftX + fixedToFloat(g.XOffset)
 				gy := y - fixedToFloat(g.YOffset)
-				if outline, ok := outRun.Face.GlyphData(g.GlyphID).(font.GlyphOutline); ok {
-					drawOutlineColor(&z, out, outline, scale, gx, gy, fg)
+				if cov, at, ok := glyphAt(outRun.Face, g.GlyphID, em, float64(gx), float64(gy)); ok {
+					blitColor(out, cov, at, fg)
 				}
 				x += fixedToFloat(xAdv)
 			}
