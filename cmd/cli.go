@@ -13,7 +13,7 @@ import (
 
 // cli is pawbar's command line. A bare `pawbar` is `pawbar run`.
 type cli struct {
-	Config       string      `help:"config file path (default ~/.config/pawbar/pawbar.yaml)" env:"PAWBAR_CONFIG" placeholder:"PATH"`
+	Config       string      `help:"config file path (default $XDG_CONFIG_HOME/pawbar/pawbar.yaml)" env:"PAWBAR_CONFIG" placeholder:"PATH"`
 	LogLevel     string      `help:"log level: trace, debug, info, warn or error" env:"PAWBAR_LOG_LEVEL" enum:"trace,debug,info,warn,error" default:"info"`
 	KittyCmd     string      `help:"kitty binary to use, overriding bar.kitty.command" env:"PAWBAR_KITTY_CMD" hidden:""`
 	KittyPersist persistMode `help:"force kitty persist texture support: auto, on or off" env:"PAWBAR_KITTY_PERSIST" hidden:"" placeholder:"auto|on|off"`

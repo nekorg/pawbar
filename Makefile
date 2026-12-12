@@ -3,7 +3,7 @@ HOLD := internal/hold/pawbar-hold
 TAGS ?= kittyonly,netgo
 PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
-CONFIG ?= $(HOME)/.config/pawbar/pawbar.yaml
+CONFIG ?= $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/pawbar/pawbar.yaml
 
 .PHONY: all pawbar resvg hold test install uninstall init-config clean
 

@@ -9,6 +9,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -203,7 +204,11 @@ func configPath() string {
 	if cfgFlag != "" {
 		return cfgFlag
 	}
-	return os.Getenv("HOME") + "/.config/pawbar/pawbar.yaml"
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		dir = filepath.Join(os.Getenv("HOME"), ".config")
+	}
+	return filepath.Join(dir, "pawbar", "pawbar.yaml")
 }
 
 // checkConfig validates the config and reports every issue; exit status 1
