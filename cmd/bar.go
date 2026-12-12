@@ -198,18 +198,24 @@ func rgbColor(v uint32) color.Color {
 
 func applyBarSurface(p *katnip.Panel, bar config.BarSettings, backdrop bool) {
 	bgRGB, hasBg, opacity := bar.ResolvedSurface(backdrop)
-	if hasBg {
-		_ = p.SetColors(map[string]color.Color{"background": rgbColor(bgRGB)})
-	}
+	setBarBg(p, bgRGB, hasBg)
 	_ = p.SetOpacity(opacity)
+}
+
+// setBarBg goes back to kitty.conf's background when bar.bg is unset, so
+// dropping it on reload doesn't leave the old color behind.
+func setBarBg(p *katnip.Panel, bgRGB uint32, hasBg bool) {
+	var c color.Color
+	if hasBg {
+		c = rgbColor(bgRGB)
+	}
+	_ = p.SetColors(map[string]color.Color{"background": c})
 }
 
 func syncBarBackdrop(p *katnip.Panel, bar config.BarSettings, painter *effects.Painter, active bool) {
 	if active {
 		bgRGB, hasBg, _ := bar.ResolvedSurface(true)
-		if hasBg {
-			_ = p.SetColors(map[string]color.Color{"background": rgbColor(bgRGB)})
-		}
+		setBarBg(p, bgRGB, hasBg)
 		_ = p.SetOpacity(0.0)
 		alpha, _ := barBgAlpha(bar)
 		painter.SetBackdrop(true, alpha)

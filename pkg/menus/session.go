@@ -642,16 +642,16 @@ func applyMenuSurface(p *katnip.Panel, t wire.MenuTheme) {
 	} else {
 		_ = p.SetOpacity(1.0)
 	}
-	cols := map[string]color.Color{}
+	// nil goes back to kitty.conf's color, or a warm panel keeps whatever
+	// the last menu or tooltip painted it
+	cols := map[string]color.Color{"background": nil, "foreground": nil}
 	if t.HasBg {
 		cols["background"] = rgb(t.Bg)
 	}
 	if t.HasFg {
 		cols["foreground"] = rgb(t.Fg)
 	}
-	if len(cols) > 0 {
-		_ = p.SetColors(cols)
-	}
+	_ = p.SetColors(cols)
 }
 
 // rgb unpacks a 0xRRGGBB color.
