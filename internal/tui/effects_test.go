@@ -9,7 +9,7 @@ import (
 )
 
 func TestSpanAndHoverGlowRespectRegions(t *testing.T) {
-	lay := New(nil, nil, 20, config.BarSettings{TruncatePriority: []string{"right", "left", "middle"}}, vaxis.Style{})
+	lay := New(nil, nil, 20, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}}}, vaxis.Style{})
 	lay.SetSlotCounts(2, 0, 0)
 
 	off := &module.EffectSpec{Off: true}
@@ -59,13 +59,7 @@ func TestSpanAndHoverGlowRespectRegions(t *testing.T) {
 }
 
 func TestShrunkEllipsisKeepsSingleEffectRun(t *testing.T) {
-	on := true
-	lay := New(nil, nil, 14, config.BarSettings{
-		TruncatePriority: []string{"right", "left", "middle"},
-		EnableEllipsis:   &on,
-		Ellipsis:         "…",
-		ShrinkMin:        3,
-	}, vaxis.Style{})
+	lay := New(nil, nil, 14, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, vaxis.Style{})
 	lay.SetSlotCounts(1, 0, 0)
 
 	// two elastic/rigid segments with the same hover glow; the first shrinks

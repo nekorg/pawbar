@@ -11,7 +11,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/nekorg/pawbar/internal/scale"
 	"github.com/nekorg/pawbar/internal/textrun"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
@@ -744,8 +743,8 @@ func (lay *Layout) padPxPhys(logical int) int {
 		return 0
 	}
 	f := 1.0
-	if lay.term != nil {
-		f = scale.Factor()
+	if lay.scale != nil {
+		f = lay.scale()
 	}
 	return int(math.Round(float64(logical) * f))
 }

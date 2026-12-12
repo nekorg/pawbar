@@ -21,11 +21,7 @@ import (
 // arithmetic in the expectations is exact.
 func setupFit(t *testing.T, w, shrinkMin int, segs []module.Segment) []run {
 	t.Helper()
-	lay := New(nil, nil, w, config.BarSettings{
-		TruncatePriority: []string{"right", "left", "middle"},
-		Ellipsis:         "…",
-		ShrinkMin:        shrinkMin,
-	}, vaxis.Style{})
+	lay := New(nil, nil, w, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: shrinkMin}}, vaxis.Style{})
 	lay.SetSlotCounts(0, 0, 1)
 	lay.SetSpacerSlots(nil, nil, []bool{false})
 	lay.SetSlotPriorities(nil, nil, []int{0})
@@ -171,11 +167,7 @@ func TestFitIsStable(t *testing.T) {
 // own detail levels and priority, and returns the laid-out text per side.
 func setupLadder(t *testing.T, w int, prios []int, slots [][][]module.Segment) []string {
 	t.Helper()
-	lay := New(nil, nil, w, config.BarSettings{
-		TruncatePriority: []string{"right", "left", "middle"},
-		Ellipsis:         "…",
-		ShrinkMin:        3,
-	}, vaxis.Style{})
+	lay := New(nil, nil, w, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, vaxis.Style{})
 	lay.SetSlotCounts(len(slots), 0, 0)
 	lay.SetSpacerSlots(make([]bool, len(slots)), nil, nil)
 	lay.SetSlotPriorities(prios, nil, nil)
@@ -279,11 +271,7 @@ func TestFitLadderRecoversOnWidening(t *testing.T) {
 // shortens its text before it drops structure.
 func TestFitShrinksBeforeSteppingDown(t *testing.T) {
 	t.Parallel()
-	lay := New(nil, nil, 8, config.BarSettings{
-		TruncatePriority: []string{"right", "left", "middle"},
-		Ellipsis:         "…",
-		ShrinkMin:        3,
-	}, vaxis.Style{})
+	lay := New(nil, nil, 8, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, vaxis.Style{})
 	lay.SetSlotCounts(1, 0, 0)
 	lay.SetSpacerSlots([]bool{false}, nil, nil)
 	lay.SetSlotPriorities([]int{0}, nil, nil)
@@ -306,11 +294,7 @@ func TestFitShrinksBeforeSteppingDown(t *testing.T) {
 // segments, and order is the bar.truncate_priority to place them in.
 func setupSides(t *testing.T, w int, order []string, l, m, r []module.Segment) [3][]run {
 	t.Helper()
-	lay := New(nil, nil, w, config.BarSettings{
-		TruncatePriority: order,
-		Ellipsis:         "…",
-		ShrinkMin:        3,
-	}, vaxis.Style{})
+	lay := New(nil, nil, w, config.BarSettings{Overflow: config.OverflowSettings{Priority: order, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, vaxis.Style{})
 	lay.SetSlotCounts(1, 1, 1)
 	lay.SetSpacerSlots([]bool{false}, []bool{false}, []bool{false})
 	lay.SetSlotPriorities([]int{0}, []int{0}, []int{0})
@@ -383,7 +367,7 @@ func TestFitFollowsTruncatePriority(t *testing.T) {
 func TestEndToEndElasticFormat(t *testing.T) {
 	t.Parallel()
 	f := module.MustFormat("{icon} {title~} * {artists~}")
-	w := module.NewWriter(func([]string) module.Resolved {
+	w := module.NewWriterCore(func([]string) module.Resolved {
 		return module.Resolved{Formatter: f}
 	})
 	w.Text(module.P{
@@ -395,11 +379,7 @@ func TestEndToEndElasticFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lay := New(nil, nil, 21, config.BarSettings{
-		TruncatePriority: []string{"right", "left", "middle"},
-		Ellipsis:         "…",
-		ShrinkMin:        3,
-	}, vaxis.Style{})
+	lay := New(nil, nil, 21, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, vaxis.Style{})
 	lay.SetSlotCounts(0, 0, 1)
 	lay.SetSpacerSlots(nil, nil, []bool{false})
 	lay.SetSlotPriorities(nil, nil, []int{0})

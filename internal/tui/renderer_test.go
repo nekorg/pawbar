@@ -23,13 +23,7 @@ func drawBar(t *testing.T, cols int, order []string, left, mid, right string) st
 	t.Helper()
 	win := vaxis.NewOffscreenWindow(cols, 1)
 
-	ellipsis := true
-	lay := New(win.Vx, nil, cols, config.BarSettings{
-		TruncatePriority: order,
-		EnableEllipsis:   &ellipsis,
-		Ellipsis:         "…",
-		ShrinkMin:        3,
-	}, vaxis.Style{})
+	lay := New(win.Vx, nil, cols, config.BarSettings{Overflow: config.OverflowSettings{Priority: order, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, vaxis.Style{})
 	lay.SetSlotCounts(1, 1, 1)
 	lay.SetSpacerSlots([]bool{false}, []bool{false}, []bool{false})
 	lay.SetSlotPriorities([]int{0}, []int{0}, []int{0})
@@ -112,13 +106,7 @@ func TestSnapshotInvalidatesCachedCells(t *testing.T) {
 	const cols = 20
 	win := vaxis.NewOffscreenWindow(cols, 1)
 
-	ellipsis := true
-	lay := New(win.Vx, nil, cols, config.BarSettings{
-		TruncatePriority: []string{"left", "middle", "right"},
-		EnableEllipsis:   &ellipsis,
-		Ellipsis:         "…",
-		ShrinkMin:        3,
-	}, vaxis.Style{})
+	lay := New(win.Vx, nil, cols, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, vaxis.Style{})
 	lay.SetSlotCounts(1, 0, 0)
 	lay.SetSpacerSlots([]bool{false}, nil, nil)
 	lay.SetSlotPriorities([]int{0}, nil, nil)
@@ -154,13 +142,7 @@ func TestLevelsAreCachedApart(t *testing.T) {
 	const wide = 40
 	win := vaxis.NewOffscreenWindow(wide, 1)
 
-	ellipsis := true
-	lay := New(win.Vx, nil, wide, config.BarSettings{
-		TruncatePriority: []string{"left", "middle", "right"},
-		EnableEllipsis:   &ellipsis,
-		Ellipsis:         "…",
-		ShrinkMin:        3,
-	}, vaxis.Style{})
+	lay := New(win.Vx, nil, wide, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, vaxis.Style{})
 	lay.SetSlotCounts(1, 0, 0)
 	lay.SetSpacerSlots([]bool{false}, nil, nil)
 	lay.SetSlotPriorities([]int{0}, nil, nil)
@@ -200,11 +182,7 @@ func TestLevelsAreCachedApart(t *testing.T) {
 // no font and no compositor in the way.
 func TestLayoutFillsTheRowWithoutAWindow(t *testing.T) {
 	t.Parallel()
-	lay := New(nil, nil, 20, config.BarSettings{
-		TruncatePriority: []string{"left", "middle", "right"},
-		Ellipsis:         "…",
-		ShrinkMin:        3,
-	}, vaxis.Style{})
+	lay := New(nil, nil, 20, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, vaxis.Style{})
 	lay.SetSlotCounts(1, 0, 1)
 	lay.SetSpacerSlots([]bool{false}, nil, []bool{false})
 	lay.SetSlotPriorities([]int{0}, nil, []int{0})
@@ -236,7 +214,7 @@ func TestLayoutFillsTheRowWithoutAWindow(t *testing.T) {
 
 func TestSpanIsTheColumnsAModuleWasDrawnIn(t *testing.T) {
 	t.Parallel()
-	lay := New(nil, nil, 20, config.BarSettings{TruncatePriority: []string{"left", "middle", "right"}}, vaxis.Style{})
+	lay := New(nil, nil, 20, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}}}, vaxis.Style{})
 	lay.SetSlotCounts(1, 0, 1)
 	lay.SetSpacerSlots([]bool{false}, nil, []bool{false})
 	lay.SetSlotPriorities([]int{0}, nil, []int{0})
@@ -258,9 +236,7 @@ func TestSpanIsTheColumnsAModuleWasDrawnIn(t *testing.T) {
 func TestIconCacheRetainsToggledIconsAndEvictsLRU(t *testing.T) {
 	t.Parallel()
 	win := vaxis.NewOffscreenWindowPixels(20, 1, 8, 16)
-	lay := New(win.Vx, nil, 20, config.BarSettings{
-		TruncatePriority: []string{"left", "middle", "right"},
-	}, vaxis.Style{})
+	lay := New(win.Vx, nil, 20, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}}}, vaxis.Style{})
 	cp := cellPx{w: 8, h: 16}
 	pix := image.NewNRGBA(image.Rect(0, 0, 16, 16))
 

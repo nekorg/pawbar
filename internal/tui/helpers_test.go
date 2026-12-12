@@ -21,11 +21,7 @@ import (
 // spacer module.
 func setup(t *testing.T, gap string, slots []slot) *Layout {
 	t.Helper()
-	settings := config.BarSettings{
-		TruncatePriority: []string{"right", "left", "middle"},
-		Ellipsis:         "…",
-		Gap:              gap,
-	}
+	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Gap: gap}}
 	lay := New(nil, nil, 200, settings, vaxis.Style{})
 	lay.SetSlotCounts(len(slots), 0, 0)
 
@@ -266,7 +262,7 @@ func TestIconsTakeTwoColumns(t *testing.T) {
 
 func TestIconSpanCoversBothColumns(t *testing.T) {
 	t.Parallel()
-	lay := New(nil, nil, 20, config.BarSettings{TruncatePriority: []string{"left", "middle", "right"}}, vaxis.Style{})
+	lay := New(nil, nil, 20, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}}}, vaxis.Style{})
 	lay.SetSlotCounts(1, 0, 0)
 	lay.SetSpacerSlots([]bool{false}, nil, nil)
 	lay.SetSlotPriorities([]int{0}, nil, nil)

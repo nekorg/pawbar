@@ -15,11 +15,7 @@ import (
 )
 
 func TestGroupPaddingGapAndEmptyCollapse(t *testing.T) {
-	settings := config.BarSettings{
-		TruncatePriority: []string{"right", "left", "middle"},
-		Gap:              "|",
-		ShrinkMin:        3,
-	}
+	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, ShrinkMin: 3}, Layout: config.LayoutSettings{Gap: "|"}}
 	lay := New(nil, nil, 40, settings, vaxis.Style{})
 	lay.SetSlotCounts(4, 0, 0)
 	lay.SetSpacerSlots([]bool{false, false, false, false}, nil, nil)
@@ -70,11 +66,7 @@ func TestGroupPaddingGapAndEmptyCollapse(t *testing.T) {
 }
 
 func TestDrawerCollapseAndExpand(t *testing.T) {
-	settings := config.BarSettings{
-		TruncatePriority: []string{"right", "left", "middle"},
-		Gap:              " ",
-		ShrinkMin:        3,
-	}
+	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, ShrinkMin: 3}, Layout: config.LayoutSettings{Gap: " "}}
 	lay := New(nil, nil, 30, settings, vaxis.Style{})
 	lay.SetSlotCounts(3, 0, 0)
 	lay.SetSpacerSlots([]bool{false, false, false}, nil, nil)
@@ -83,7 +75,7 @@ func TestDrawerCollapseAndExpand(t *testing.T) {
 	gd := &config.Group{
 		ID: 1, Side: 0, FirstSlot: 0, LastSlot: 3,
 		HasGap: true, Gap: " ",
-		Drawer:      &config.DrawerConfig{Enabled: true, Reveal: "hover", Leader: "last"},
+		Drawer:      &config.DrawerConfig{Reveal: "hover", Leader: "last"},
 		LeaderFirst: 2, LeaderLast: 3,
 	}
 	lay.SetGroups([]*config.Group{gd}, [3][][]int{{{1}, {1}, {1}}})
@@ -106,10 +98,7 @@ func TestDrawerCollapseAndExpand(t *testing.T) {
 }
 
 func TestActiveAndHoverSpanPx(t *testing.T) {
-	settings := config.BarSettings{
-		TruncatePriority: []string{"right", "left", "middle"},
-		ShrinkMin:        3,
-	}
+	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, ShrinkMin: 3}}
 	lay := New(nil, nil, 30, settings, vaxis.Style{})
 	lay.SetSlotCounts(1, 0, 0)
 	lay.SetSpacerSlots([]bool{false}, nil, nil)

@@ -23,11 +23,7 @@ func gridRowString(lay *Layout, row, n int) string {
 }
 
 func TestMultiRowNewlineAndAlignment(t *testing.T) {
-	settings := config.BarSettings{
-		Rows:             2,
-		TruncatePriority: []string{"left", "middle", "right"},
-		Ellipsis:         "…",
-	}
+	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Rows: 2}}
 	lay := New(nil, nil, 30, settings, vaxis.Style{})
 	lay.SetSlotCounts(1, 1, 1)
 
@@ -71,11 +67,7 @@ func TestMultiRowNewlineAndAlignment(t *testing.T) {
 }
 
 func TestVAlignTopBottomAndScale(t *testing.T) {
-	settings := config.BarSettings{
-		Rows:             2,
-		TruncatePriority: []string{"left", "middle", "right"},
-		Ellipsis:         "…",
-	}
+	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Rows: 2}}
 	lay := New(nil, nil, 30, settings, vaxis.Style{})
 	lay.SetSlotCounts(3, 0, 0)
 
@@ -117,11 +109,7 @@ func TestVAlignTopBottomAndScale(t *testing.T) {
 }
 
 func TestMultiRowEffectRunsMergeVertically(t *testing.T) {
-	settings := config.BarSettings{
-		Rows:             2,
-		TruncatePriority: []string{"left", "middle", "right"},
-		Ellipsis:         "…",
-	}
+	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Rows: 2}}
 	lay := New(nil, nil, 20, settings, vaxis.Style{})
 	lay.SetSlotCounts(1, 0, 0)
 
@@ -159,11 +147,7 @@ func TestProportionalCoalescingAndEvenRowCentering(t *testing.T) {
 		t.Fatal("shaper did not become ready")
 	}
 
-	settings := config.BarSettings{
-		Rows:             2,
-		TruncatePriority: []string{"left", "middle", "right"},
-		Ellipsis:         "…",
-	}
+	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Rows: 2}}
 	lay := New(nil, sh, 40, settings, vaxis.Style{})
 	lay.SetSlotCounts(1, 0, 0)
 

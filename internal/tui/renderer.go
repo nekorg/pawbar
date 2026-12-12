@@ -108,12 +108,18 @@ var blankChar = vaxis.Character{Grapheme: " ", Width: 1}
 // to the vaxis that made it, and pruneIcons destroys every graphic the last
 // frame did not draw, so two surfaces sharing the cache would place each
 // other's image ids and free each other's graphics.
+// SetScale tells the layout how to read its monitor's scale.
+func (lay *Layout) SetScale(fn func() float64) { lay.scale = fn }
+
 type Layout struct {
 	// term is the terminal we lay out for. Grapheme widths have to be
 	// measured the way it will render them; uucode's numbers are only right
 	// if the terminal happens to segment the same way. nil in tests, which
 	// fall back to uucode.
 	term *vaxis.Vaxis
+	// scale is the bar's monitor scale, physical px per logical px. nil in
+	// tests, which lay out at 1.
+	scale func() float64
 	// shaper rasterises the scripts a cell grid cannot hold. nil in tests,
 	// and in any bar that never meets one.
 	shaper *textrun.Shaper
@@ -219,16 +225,16 @@ func (lay *Layout) allocState() {
 // Configure applies bar settings and geometry. Called again on reload.
 func (lay *Layout) Configure(w int, settings config.BarSettings, gapStyle vaxis.Style) {
 	lay.width = w
-	lay.rows = max(settings.Rows, 1)
-	lay.truncOrder = settings.TruncatePriority
-	lay.useEllipsis = settings.EnableEllipsis == nil || *settings.EnableEllipsis
-	lay.ellipsisCells = lay.textToCells(settings.Ellipsis, vaxis.Style{}, Hit{}, false, false)
+	lay.rows = max(settings.Layout.Rows, 1)
+	lay.truncOrder = settings.Overflow.Priority
+	lay.useEllipsis = settings.Overflow.Ellipsis.On
+	lay.ellipsisCells = lay.textToCells(settings.Overflow.Ellipsis.Val.Text, vaxis.Style{}, Hit{}, false, false)
 	lay.ellipsisWidth = totalWidth(lay.ellipsisCells)
 	// Gap cells claim no module of their own: hasMod is false so they
 	// never absorb a click, and isSpacer lets HitAt donate them to the
 	// neighbour the pointer is leaning toward.
-	lay.gapCells = lay.textToCells(settings.Gap, gapStyle, Hit{}, false, true)
-	lay.shrinkMin = settings.ShrinkMin
+	lay.gapCells = lay.textToCells(settings.Layout.Gap, gapStyle, Hit{}, false, true)
+	lay.shrinkMin = settings.Overflow.ShrinkMin
 	lay.rebuildGroupGaps()
 	// kitty can report mouse events at the very edge, one past width.
 	lay.allocState()
@@ -1119,8 +1125,8 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 	ox := max(0, (spanW-pw)/2)
 	yOff := max(0, (spanH-ph)/2)
 	rowOff := yOff / cellH
-	kimg.SetOffset(ox%cellW, yOff%cellH)
-	kimg.Draw(win.New(col+ox/cellW, row+rowOff, ic.span-ox/cellW, max(rows-rowOff, 1)))
+	win.New(col+ox/cellW, row+rowOff, ic.span-ox/cellW, max(rows-rowOff, 1)).
+		Place(kimg, vaxis.Placement{Offset: image.Pt(ox%cellW, yOff%cellH)})
 }
 
 // evicts unseen kitty graphics on cell resize, theme change, or above cap
