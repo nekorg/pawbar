@@ -55,7 +55,8 @@ result
 .LSOverride
 
 # Icon must end with two \r
-Icon
+Icon
+
 
 # Thumbnails
 ._*
@@ -271,3 +272,6 @@ $RECYCLE.BIN/
 
 # rust
 native/resvg/target
+
+# built by make hold, embedded by internal/hold
+internal/hold/pawbar-hold
