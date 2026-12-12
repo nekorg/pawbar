@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-const ControlEnv = "PAWBAR_PREVIEW_CTL"
-
 type ControlReq struct {
 	Op     string `json:"op"`
 	Module string `json:"module,omitempty"`

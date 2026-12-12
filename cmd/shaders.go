@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -37,10 +36,33 @@ var (
 	}
 )
 
-// PersistEnv forces kitty's persist texture on (1) or off (0), for kittys
-// built from master or patched by a distro, which still report the version
-// before the fix.
-const PersistEnv = "PAWBAR_KITTY_PERSIST"
+// persistMode is --kitty-persist: auto goes by kitty's version, on and off
+// force it, for kittys built from master or patched by a distro, which still
+// report the version before the fix.
+type persistMode string
+
+const (
+	persistAuto persistMode = ""
+	persistOn   persistMode = "on"
+	persistOff  persistMode = "off"
+)
+
+// UnmarshalText takes auto|on|off, and the 1|0 the env var always took.
+func (m *persistMode) UnmarshalText(b []byte) error {
+	switch string(b) {
+	case "", "auto":
+		*m = persistAuto
+	case "on", "1":
+		*m = persistOn
+	case "off", "0":
+		*m = persistOff
+	default:
+		return fmt.Errorf("%q, want auto, on or off", b)
+	}
+	return nil
+}
+
+var kittyPersist persistMode
 
 // shaderProblem says why shader effects cannot run, in words for the user,
 // nil when they can, and whether kitty sizes persist to each OS window.
@@ -58,19 +80,9 @@ func shaderProblem(k config.KittySettings) (persist bool, err error) {
 	}
 }
 
-// persistOverride is what PersistEnv says, ok false when it says nothing
-// pawbar understands
-func persistOverride() (on, ok bool, err error) {
-	switch v := os.Getenv(PersistEnv); v {
-	case "":
-		return false, false, nil
-	case "1":
-		return true, true, nil
-	case "0":
-		return false, true, nil
-	default:
-		return false, false, fmt.Errorf("%s=%q, want 1 or 0", PersistEnv, v)
-	}
+// persistOverride is what --kitty-persist forces, ok false for auto
+func persistOverride() (on, ok bool) {
+	return kittyPersist == persistOn, kittyPersist != persistAuto
 }
 
 const startupStampFile = "startup.json"
@@ -152,7 +164,7 @@ type shaderBuildResult struct {
 	err         error
 }
 
-func planShadersFor(cfg *config.File, effectsDir, kittyCmd string, compileAll bool) (shaderPlan, error) {
+func planShadersFor(cfg *config.File, effectsDir, kittyCmd string, compileAll bool) shaderPlan {
 	user, dprobs := effects.Discover(effectsDir)
 	list := effects.Merge(effects.Builtins(), user)
 	var omitted []effects.Effect
@@ -171,7 +183,7 @@ func planShadersFor(cfg *config.File, effectsDir, kittyCmd string, compileAll bo
 		list = kept
 		slices.Sort(omittedNames)
 	}
-	pOn, pSet, pErr := persistOverride()
+	pOn, pSet := persistOverride()
 	cDir := effectsCache()
 	kStamp, sStamp := shaderBinStamps(kittyCmd)
 	inputs := effects.InputHash(list, omittedNames)
@@ -196,7 +208,7 @@ func planShadersFor(cfg *config.File, effectsDir, kittyCmd string, compileAll bo
 		sDir:         sDir,
 		kStamp:       kStamp,
 		sStamp:       sStamp,
-	}, pErr
+	}
 }
 
 func buildShaders(plan shaderPlan, k config.KittySettings, doPrewarmKitty bool) shaderBuildResult {
@@ -287,7 +299,7 @@ func (s *supervisor) applyBuildResult(res shaderBuildResult) []string {
 }
 
 func (s *supervisor) spawnUnusedPrewarm(plan shaderPlan, persist bool) {
-	if !s.shaderSettings.PrewarmUnused || len(plan.omitted) == 0 {
+	if !s.shaderSettings.Val.PrewarmUnused || len(plan.omitted) == 0 {
 		return
 	}
 	kittyCmd := s.kitty.Command
@@ -304,13 +316,10 @@ func (s *supervisor) spawnUnusedPrewarm(plan shaderPlan, persist bool) {
 // pipeline when warm, compiles in background when async + shared kitty is on,
 // or compiles synchronously otherwise.
 func (s *supervisor) initShaders(done <-chan struct{}) []string {
-	if !s.shaderSettings.Enabled {
+	if !s.shaderSettings.On {
 		return nil
 	}
-	plan, pErr := planShadersFor(s.cfgFile, s.effectsDir, s.kitty.Command, s.shaderSettings.CompileAll)
-	if pErr != nil {
-		s.log.Warn().Msgf("shaders: %v, going by kitty's version", pErr)
-	}
+	plan := planShadersFor(s.cfgFile, s.effectsDir, s.kitty.Command, s.shaderSettings.Val.CompileAll)
 	s.omittedEffects = plan.omittedNames
 
 	if ov, ok := s.applyCachedShaders(plan); ok {
@@ -318,13 +327,13 @@ func (s *supervisor) initShaders(done <-chan struct{}) []string {
 		return ov
 	}
 
-	if s.shaderSettings.Async && s.kitty.Shared() {
+	if s.shaderSettings.Val.Async {
 		s.log.Info().Msg("shaders: compiling in background")
 		ch := make(chan shaderBuildResult, 1)
 		s.shadersReadyCh = ch
 		k := s.kitty
-		doPrewarm := s.shaderSettings.PrewarmKittyEnabled()
-		prewarmUnused := s.shaderSettings.PrewarmUnused
+		doPrewarm := s.shaderSettings.Val.PrewarmKitty
+		prewarmUnused := s.shaderSettings.Val.PrewarmUnused
 		go func() {
 			res := buildShaders(plan, k, doPrewarm)
 			select {
@@ -352,13 +361,10 @@ func (s *supervisor) initShaders(done <-chan struct{}) []string {
 
 // shaderOverrides decides synchronously whether this run uses shader effects.
 func (s *supervisor) shaderOverrides() []string {
-	if !s.shaderSettings.Enabled {
+	if !s.shaderSettings.On {
 		return nil
 	}
-	plan, pErr := planShadersFor(s.cfgFile, s.effectsDir, s.kitty.Command, s.shaderSettings.CompileAll)
-	if pErr != nil {
-		s.log.Warn().Msgf("shaders: %v, going by kitty's version", pErr)
-	}
+	plan := planShadersFor(s.cfgFile, s.effectsDir, s.kitty.Command, s.shaderSettings.Val.CompileAll)
 	s.omittedEffects = plan.omittedNames
 	if ov, ok := s.applyCachedShaders(plan); ok {
 		return ov
@@ -366,33 +372,14 @@ func (s *supervisor) shaderOverrides() []string {
 	return s.applyBuildResult(buildShaders(plan, s.kitty, false))
 }
 
-// runShadersCmd implements `pawbar shaders <subcommand>`.
-func runShadersCmd(args []string) int {
-	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: pawbar shaders warmup [--all] [--no-kitty] [--config path]")
-		return 2
-	}
-	switch args[0] {
-	case "warmup":
-		return runShadersWarmup(args[1:])
-	default:
-		fmt.Fprintf(os.Stderr, "unknown shaders command %q (valid: warmup)\n", args[0])
-		return 2
-	}
+type warmupCmd struct {
+	All     bool `help:"also precompile unused built-in and user effects into the cache"`
+	NoKitty bool `help:"skip warming kitty's glsl shader cache"`
 }
 
-func runShadersWarmup(args []string) int {
-	fs := flag.NewFlagSet("shaders warmup", flag.ContinueOnError)
-	cfgFlag := fs.String("config", "", "config file `path`")
-	allFlag := fs.Bool("all", false, "also precompile unused built-in and user effects into cache")
-	noKitty := fs.Bool("no-kitty", false, "skip warming kitty's glsl shader cache")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if *cfgFlag != "" {
-		os.Setenv("PAWBAR_CONFIG", *cfgFlag)
-	}
+func (c *warmupCmd) Run() error { return exit(c.run()) }
 
+func (c *warmupCmd) run() int {
 	t0 := time.Now()
 	cfgPath := configPath()
 	f, issues := config.Read(cfgPath)
@@ -404,10 +391,7 @@ func runShadersWarmup(args []string) int {
 	}
 
 	effectsDir := f.Bar.ResolveEffectsDir(cfgPath)
-	plan, pErr := planShadersFor(f, effectsDir, f.Bar.Kitty.Command, f.Bar.Shaders.CompileAll)
-	if pErr != nil {
-		fmt.Fprintf(os.Stderr, "shaders: %v, going by kitty's version\n", pErr)
-	}
+	plan := planShadersFor(f, effectsDir, f.Bar.Kitty.Command, f.Bar.Shaders.Val.CompileAll)
 
 	tBuild := time.Now()
 	res := buildShaders(plan, f.Bar.Kitty, false)
@@ -421,7 +405,7 @@ func runShadersWarmup(args []string) int {
 	}
 
 	var kittyDur time.Duration
-	wantKitty := !*noKitty && f.Bar.Shaders.PrewarmKittyEnabled()
+	wantKitty := !c.NoKitty && f.Bar.Shaders.Val.PrewarmKitty
 	if wantKitty {
 		tKitty := time.Now()
 		if err := prewarmKitty(f.Bar.Kitty.Command, filepath.Join(res.pipelineDir, "katnip.pipeline")); err != nil {
@@ -433,7 +417,7 @@ func runShadersWarmup(args []string) int {
 
 	var extraDur time.Duration
 	extraCount := 0
-	if *allFlag && len(plan.omitted) > 0 {
+	if c.All && len(plan.omitted) > 0 {
 		tExtra := time.Now()
 		if err := warmEffectCache(effects.Options{
 			Cache: plan.cDir, Kitty: f.Bar.Kitty.Command, Persist: res.persist,
@@ -458,7 +442,7 @@ func runShadersWarmup(args []string) int {
 }
 
 func (s *supervisor) reportPendingEffects() {
-	if !s.shaderSettings.Enabled || s.pipelineDir == "" || len(s.omittedEffects) == 0 {
+	if !s.shaderSettings.On || s.pipelineDir == "" || len(s.omittedEffects) == 0 {
 		return
 	}
 	required := s.cfgFile.RequiredEffects()

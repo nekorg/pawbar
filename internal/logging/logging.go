@@ -25,40 +25,18 @@ import (
 // on startup.
 const maxLogSize = 1 << 20
 
-// Log is the process-wide logger. It discards everything until Setup or
-// SetupFileOnly replaces it, so libraries may log unconditionally.
+// Log is the process-wide logger. It discards everything until Setup
+// replaces it, so libraries may log unconditionally.
 var Log = zerolog.New(io.Discard)
 
-// Setup wires the bar's logger: the panel pipe plus the state file.
-// The level comes from PAWBAR_LOG_LEVEL (default info).
-func Setup(console io.Writer) zerolog.Logger {
+// Setup wires the process's logger: console plus the state file.
+func Setup(console io.Writer, level zerolog.Level) zerolog.Logger {
 	writers := []io.Writer{zerolog.ConsoleWriter{Out: console, TimeFormat: time.TimeOnly}}
-	if f := openLogFile(true); f != nil {
+	if f := openLogFile(); f != nil {
 		writers = append(writers, zerolog.ConsoleWriter{Out: f, TimeFormat: time.DateTime, NoColor: true})
 	}
-	Log = newLogger(zerolog.MultiLevelWriter(writers...))
+	Log = zerolog.New(zerolog.MultiLevelWriter(writers...)).Level(level).With().Timestamp().Logger()
 	return Log
-}
-
-// SetupFileOnly wires the logger for helper processes that have no
-// panel pipe; proc tags every line so overlay logs are identifiable in
-// the shared file.
-func SetupFileOnly(proc string) zerolog.Logger {
-	if f := openLogFile(false); f != nil {
-		Log = newLogger(zerolog.ConsoleWriter{Out: f, TimeFormat: time.DateTime, NoColor: true}).
-			With().Str("proc", proc).Logger()
-	}
-	return Log
-}
-
-func newLogger(w io.Writer) zerolog.Logger {
-	level := zerolog.InfoLevel
-	if s := os.Getenv("PAWBAR_LOG_LEVEL"); s != "" {
-		if l, err := zerolog.ParseLevel(s); err == nil {
-			level = l
-		}
-	}
-	return zerolog.New(w).Level(level).With().Timestamp().Logger()
 }
 
 // FilePath returns the log file location,
@@ -78,7 +56,7 @@ func FilePath() string {
 // openLogFile opens the log file for appending. Only the bar process
 // rotates (helper processes must not race it aside). Any failure means
 // file logging is skipped, never a startup failure.
-func openLogFile(rotate bool) *os.File {
+func openLogFile() *os.File {
 	path := FilePath()
 	if path == "" {
 		return nil
@@ -86,10 +64,8 @@ func openLogFile(rotate bool) *os.File {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil
 	}
-	if rotate {
-		if st, err := os.Stat(path); err == nil && st.Size() > maxLogSize {
-			os.Rename(path, path+".old")
-		}
+	if st, err := os.Stat(path); err == nil && st.Size() > maxLogSize {
+		os.Rename(path, path+".old")
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {

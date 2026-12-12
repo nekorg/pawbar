@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"flag"
 	"fmt"
 	"image"
 	"os"
@@ -9,32 +8,30 @@ import (
 	"strings"
 
 	"github.com/nekorg/pawbar/internal/preview"
-	"gopkg.in/yaml.v3"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
-func runPreviewCmd(args []string) int {
-	fs := flag.NewFlagSet("preview", flag.ContinueOnError)
-	cfg := fs.String("config", configPath(), "config file path")
-	out := fs.String("out", "pawbar-preview.png", "output PNG path")
-	fixture := fs.String("fixture", "default", "fixture YAML path or 'default'")
-	res := fs.String("resolution", "1920x1080", "virtual output resolution WxH")
-	scale := fs.Float64("scale", 1, "virtual output scale factor")
-	wallpaper := fs.String("wallpaper", "#1a1f2b", "background hex (#rrggbb) or image path")
-	hover := fs.String("hover", "", "simulate hover on module or module:region")
-	press := fs.String("press", "", "simulate press on module or module:region")
-	click := fs.String("click", "", "simulate click (press+release) on module or module:region")
-	waitMs := fs.Int("wait", 0, "milliseconds to wait after hover/press/click before capture")
-	cropH := fs.Int("height", 0, "crop height in logical pixels (0 = auto bar height + margin)")
-	full := fs.Bool("full", false, "capture full virtual output instead of cropping to bar")
-	software := fs.Bool("software", false, "force software GL (llvmpipe)")
-	batchPath := fs.String("batch", "", "YAML manifest of shots to capture in one headless sway session")
-	sheetOut := fs.String("sheet", "", "optional vertical contact sheet PNG for --batch")
+type previewCmd struct {
+	Out        string  `help:"output PNG path" default:"pawbar-preview.png" placeholder:"PATH"`
+	Fixture    string  `help:"fixture YAML path or 'default'" default:"default" placeholder:"PATH"`
+	Resolution string  `help:"virtual output resolution WxH" default:"1920x1080"`
+	Scale      float64 `help:"virtual output scale factor" default:"1"`
+	Wallpaper  string  `help:"background hex (#rrggbb) or image path" default:"#1a1f2b"`
+	Hover      string  `help:"simulate hover on module or module:region" placeholder:"TARGET"`
+	Press      string  `help:"simulate press on module or module:region" placeholder:"TARGET"`
+	Click      string  `help:"simulate click (press+release) on module or module:region" placeholder:"TARGET"`
+	Wait       int     `help:"milliseconds to wait after hover/press/click before capture" placeholder:"MS"`
+	Height     int     `help:"crop height in logical pixels (0 = auto bar height + margin)"`
+	Full       bool    `help:"capture the full virtual output instead of cropping to the bar"`
+	Software   bool    `help:"force software GL (llvmpipe)"`
+	Batch      string  `help:"YAML manifest of shots to capture in one headless sway session" placeholder:"PATH"`
+	Sheet      string  `help:"optional vertical contact sheet PNG for --batch" placeholder:"PATH"`
+}
 
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
+func (c *previewCmd) Run() error { return exit(c.run()) }
 
-	w, h, err := parseRes(*res)
+func (c *previewCmd) run() int {
+	w, h, err := parseRes(c.Resolution)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "preview: %v\n", err)
 		return 2
@@ -43,9 +40,9 @@ func runPreviewCmd(args []string) int {
 	sess, err := preview.StartSession(preview.SessionOptions{
 		Width:     w,
 		Height:    h,
-		Scale:     *scale,
-		Wallpaper: *wallpaper,
-		Software:  *software,
+		Scale:     c.Scale,
+		Wallpaper: c.Wallpaper,
+		Software:  c.Software,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "preview: %v\n", err)
@@ -53,29 +50,29 @@ func runPreviewCmd(args []string) int {
 	}
 	defer sess.Close()
 
-	if *batchPath != "" {
-		return runBatchPreview(sess, *batchPath, *sheetOut)
+	if c.Batch != "" {
+		return runBatchPreview(sess, c.Batch, c.Sheet)
 	}
 
 	if _, err := sess.Capture(preview.ShotSpec{
-		Config:     *cfg,
-		Fixture:    *fixture,
-		Out:        *out,
+		Config:     configPath(),
+		Fixture:    c.Fixture,
+		Out:        c.Out,
 		Width:      w,
 		Height:     h,
-		Scale:      *scale,
-		Wallpaper:  *wallpaper,
-		Hover:      *hover,
-		Press:      *press,
-		Click:      *click,
-		WaitMs:     *waitMs,
-		CropHeight: *cropH,
-		Full:       *full,
+		Scale:      c.Scale,
+		Wallpaper:  c.Wallpaper,
+		Hover:      c.Hover,
+		Press:      c.Press,
+		Click:      c.Click,
+		WaitMs:     c.Wait,
+		CropHeight: c.Height,
+		Full:       c.Full,
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "preview: %v\n", err)
 		return 1
 	}
-	fmt.Println(*out)
+	fmt.Println(c.Out)
 	return 0
 }
 
@@ -86,7 +83,7 @@ func runBatchPreview(sess *preview.Session, path, sheetOverride string) int {
 		return 1
 	}
 	var bf preview.BatchFile
-	if err := yaml.Unmarshal(raw, &bf); err != nil {
+	if err := yamlx.Unmarshal(raw, &bf); err != nil {
 		fmt.Fprintf(os.Stderr, "preview batch: %v\n", err)
 		return 1
 	}

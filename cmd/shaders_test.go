@@ -29,10 +29,10 @@ func shaderSupervisor(t *testing.T, on bool, avail error) (*supervisor, *[]strin
 	}
 	notify = func(summary, body string) { notes = append(notes, summary+": "+body) }
 	t.Setenv("XDG_CACHE_HOME", "/cache")
-	k := config.KittySettings{Host: config.KittyHostNone}
+	k := config.KittySettings{}
 	return newSupervisor(zerolog.New(io.Discard), config.OutputSel{}, nil, &config.File{
-		Bar: config.BarSettings{Kitty: k, Shaders: config.ShaderSettings{Enabled: on}},
-	}), &notes
+		Bar: config.BarSettings{Kitty: k, Shaders: config.Shaders{Toggle: config.Toggle[config.ShaderSettings]{On: on, Val: config.ShaderSettings{PrewarmKitty: true}}}},
+	}, nil), &notes
 }
 
 func TestShadersOffByConfigLoadNothingAndSayNothing(t *testing.T) {
@@ -72,7 +72,7 @@ func TestShadersUnavailableNotifyOnceWithTheReason(t *testing.T) {
 
 func TestShaderOptionGoesAfterTheUsersOverrides(t *testing.T) {
 	k := config.KittySettings{Overrides: []string{"custom_shaders=/mine.pipeline"}}
-	o := hostConfig(k, "", []string{"custom_shaders=/ours"}).KittyOverrides
+	o := instanceOverrides(k, "", []string{"custom_shaders=/ours"})
 	if o[len(o)-1] != "custom_shaders=/ours" {
 		t.Fatalf("last override = %q", o[len(o)-1])
 	}
@@ -97,19 +97,18 @@ func TestBrokenEffectsAreReportedAndTheRestLoad(t *testing.T) {
 func TestPersistFollowsKittyUnlessTheEnvSaysOtherwise(t *testing.T) {
 	for _, c := range []struct {
 		version [3]int
-		env     string
+		mode    persistMode
 		want    bool
 	}{
-		{[3]int{0, 51, 1}, "", false},
-		{[3]int{0, 51, 2}, "", true},
-		{[3]int{0, 51, 1}, "1", true},
-		{[3]int{0, 52, 0}, "0", false},
-		{[3]int{0, 52, 0}, "yes", true},
-		{[3]int{0, 51, 1}, "yes", false},
+		{[3]int{0, 51, 1}, persistAuto, false},
+		{[3]int{0, 51, 2}, persistAuto, true},
+		{[3]int{0, 51, 1}, persistOn, true},
+		{[3]int{0, 52, 0}, persistOff, false},
 	} {
 		s, _ := shaderSupervisor(t, true, nil)
 		probeKitty = func(string) (shader.Kitty, error) { return shader.Kitty{Version: c.version}, nil }
-		t.Setenv(PersistEnv, c.env)
+		kittyPersist = c.mode
+		t.Cleanup(func() { kittyPersist = persistAuto })
 		var got bool
 		installEffects = func(o effects.Options, _ []effects.Effect) (effects.Result, error) {
 			got = o.Persist
@@ -117,8 +116,21 @@ func TestPersistFollowsKittyUnlessTheEnvSaysOtherwise(t *testing.T) {
 		}
 		s.shaderOverrides()
 		if got != c.want {
-			t.Errorf("kitty %v %s=%q: persist %v, want %v", c.version, PersistEnv, c.env, got, c.want)
+			t.Errorf("kitty %v --kitty-persist=%q: persist %v, want %v", c.version, c.mode, got, c.want)
 		}
+	}
+}
+
+func TestKittyPersistValues(t *testing.T) {
+	for in, want := range map[string]persistMode{"": persistAuto, "auto": persistAuto, "on": persistOn, "1": persistOn, "off": persistOff, "0": persistOff} {
+		var m persistMode
+		if err := m.UnmarshalText([]byte(in)); err != nil || m != want {
+			t.Errorf("%q: got %q, %v", in, m, err)
+		}
+	}
+	var m persistMode
+	if err := m.UnmarshalText([]byte("yes")); err == nil {
+		t.Error("yes should be rejected")
 	}
 }
 
@@ -132,7 +144,7 @@ func TestUserShadersOverrideBuiltinsAndLoadFromEffectsDir(t *testing.T) {
 	}
 	s, notes := shaderSupervisor(t, true, nil)
 	s.effectsDir = dir
-	s.shaderSettings.CompileAll = true
+	s.shaderSettings.Val.CompileAll = true
 	var got []effects.Effect
 	installEffects = func(o effects.Options, list []effects.Effect) (effects.Result, error) {
 		got = list
@@ -244,14 +256,15 @@ func TestShaderStartupFastPathSkipsProbeAndInstall(t *testing.T) {
 		t.Fatalf("after user shader added: probes=%d installs=%d, want 2, 2", probes, installs)
 	}
 
-	// changing PAWBAR_KITTY_PERSIST invalidates the fast path
-	t.Setenv(PersistEnv, "0")
+	// changing --kitty-persist invalidates the fast path
+	t.Cleanup(func() { kittyPersist = persistAuto })
+	kittyPersist = persistOff
 	previousDir := s.pipelineDir
 	s.shaderOverrides()
 	if probes != 3 || installs != 3 || s.persist || s.pipelineDir == previousDir {
 		t.Fatalf("after persist env change: probes=%d installs=%d persist=%v dir=%s", probes, installs, s.persist, s.pipelineDir)
 	}
-	t.Setenv(PersistEnv, "")
+	kittyPersist = persistAuto
 	s.shaderOverrides()
 	if probes != 3 || installs != 3 || !s.persist || s.pipelineDir != previousDir {
 		t.Fatalf("restored cache: probes=%d installs=%d persist=%v dir=%s", probes, installs, s.persist, s.pipelineDir)
@@ -263,9 +276,8 @@ func TestAsyncShadersCompileInBackgroundWithPrewarm(t *testing.T) {
 	s, notes := shaderSupervisor(t, true, nil)
 	t.Setenv("XDG_CACHE_HOME", cache)
 	s.effectsDir = t.TempDir()
-	s.kitty.Host = config.KittyHostOwn
-	s.shaderSettings.Async = true
-	s.shaderSettings.PrewarmUnused = true
+	s.shaderSettings.Val.Async = true
+	s.shaderSettings.Val.PrewarmUnused = true
 
 	oldP, oldW := prewarmKitty, warmEffectCache
 	t.Cleanup(func() { prewarmKitty, warmEffectCache = oldP, oldW })
@@ -331,7 +343,8 @@ func TestShadersWarmupCommand(t *testing.T) {
 	}
 	t.Setenv("XDG_CACHE_HOME", cache)
 	t.Setenv("PAWBAR_CONFIG", cfgPath)
-	t.Setenv(config.KittyCmdEnv, "/custom/kitty-master")
+	t.Setenv("PAWBAR_KITTY_CMD", "/custom/kitty-master")
+	t.Cleanup(func() { config.SetKittyCommand(""); cfgFlag = "" })
 
 	oldA, oldI, oldP, oldW := probeKitty, installEffects, prewarmKitty, warmEffectCache
 	t.Cleanup(func() { probeKitty, installEffects, prewarmKitty, warmEffectCache = oldA, oldI, oldP, oldW })
@@ -357,14 +370,14 @@ func TestShadersWarmupCommand(t *testing.T) {
 		return nil
 	}
 
-	if code := runShadersCmd([]string{"warmup", "--no-kitty"}); code != 0 {
+	if code := run([]string{"shaders", "warmup", "--no-kitty"}, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("warmup --no-kitty exited %d", code)
 	}
 	if installCalls != 1 || prewarmCalls != 0 || unusedCalls != 0 {
 		t.Fatalf("no-kitty: install=%d prewarm=%d unused=%d", installCalls, prewarmCalls, unusedCalls)
 	}
 
-	if code := runShadersCmd([]string{"warmup", "--all"}); code != 0 {
+	if code := run([]string{"shaders", "warmup", "--all"}, io.Discard, io.Discard); code != 0 {
 		t.Fatalf("warmup --all exited %d", code)
 	}
 	if installCalls != 2 || prewarmCalls != 1 || unusedCalls == 0 {

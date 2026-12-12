@@ -10,11 +10,9 @@ import (
 	"time"
 
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/module"
-	"gopkg.in/yaml.v3"
 )
-
-const FixtureEnv = "PAWBAR_FIXTURE"
 
 type Fixture struct {
 	Modules map[string]ModuleFixture `yaml:"modules"`
@@ -166,7 +164,7 @@ func LoadFixture(path string) (*Fixture, error) {
 		return nil, err
 	}
 	var over Fixture
-	if err := yaml.Unmarshal(b, &over); err != nil {
+	if err := yamlx.Unmarshal(b, &over); err != nil {
 		return nil, fmt.Errorf("fixture %s: %w", path, err)
 	}
 	for name, mf := range over.Modules {
@@ -183,6 +181,16 @@ func normalizeData(m map[string]any) {
 	if m == nil {
 		return
 	}
+	// goccy decodes untyped integers as uint64 or int64; modules hand
+	// placeholders over as int
+	for k, v := range m {
+		switch n := v.(type) {
+		case uint64:
+			m[k] = int(n)
+		case int64:
+			m[k] = int(n)
+		}
+	}
 	if raw, ok := m["time"].(string); ok {
 		for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02 15:04", "15:04:05", "15:04"} {
 			if t, err := time.Parse(layout, raw); err == nil {
@@ -195,8 +203,8 @@ func normalizeData(m map[string]any) {
 
 // returns a factory suitable for core.Engine.SetModuleFactory.
 // spacer and sessioncontrols keep their real implementation (no external services).
-func ModuleFactory(f *Fixture) func(*config.Instance) module.Module {
-	return func(inst *config.Instance) module.Module {
+func ModuleFactory(f *Fixture) func(*config.Instance) module.Instance {
+	return func(inst *config.Instance) module.Instance {
 		if inst.Def.Spacer || inst.Name == "sessioncontrols" {
 			return inst.Def.New()
 		}
@@ -204,25 +212,30 @@ func ModuleFactory(f *Fixture) func(*config.Instance) module.Module {
 		if !ok {
 			mf = ModuleFixture{Data: map[string]any{}}
 		}
-		return &fixtureModule{name: inst.Name, mf: mf}
+		var states []module.StateDef
+		for _, st := range mf.States {
+			states = append(states, module.State(st, ""))
+		}
+		return module.Erase(&fixtureModule{name: inst.Name, mf: mf, states: states}, states...)
 	}
 }
 
 type fixtureModule struct {
-	name string
-	mf   ModuleFixture
+	name   string
+	mf     ModuleFixture
+	states []module.StateDef
 }
 
-func (m *fixtureModule) Init(ctx *module.Ctx) error {
-	for _, st := range m.mf.States {
-		ctx.SetState(st, true)
+func (m *fixtureModule) Init(ctx *module.Ctx[module.None]) error {
+	for _, st := range m.states {
+		st.Set(ctx, true)
 	}
 	return nil
 }
 
-func (m *fixtureModule) OnMouse(*module.Ctx, module.Mouse) {}
+func (m *fixtureModule) OnMouse(*module.Ctx[module.None], module.Mouse) {}
 
-func (m *fixtureModule) Render(w *module.Writer) {
+func (m *fixtureModule) Render(w *module.Writer[module.P]) {
 	if m.mf.Hidden {
 		return
 	}

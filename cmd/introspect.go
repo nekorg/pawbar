@@ -11,12 +11,13 @@ import (
 	"os"
 	"strings"
 
+	"github.com/goccy/go-yaml"
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/module"
-	"gopkg.in/yaml.v3"
 )
 
-// printDefaults implements `pawbar defaults [module...]`: with no names it
+// printDefaults implements `pawbar config defaults [module...]`: with no names it
 // lists every registered module, otherwise it prints each module's shipped
 // defaults yaml verbatim (the file IS the source of truth).
 func printDefaults(names []string) int {
@@ -47,7 +48,7 @@ func printDefaults(names []string) int {
 	return code
 }
 
-// dumpResolved implements `pawbar --resolved`: the user's config compiled
+// dumpResolved implements `pawbar config resolved`: the user's config compiled
 // and flattened per slot, for debugging the cascade. States and hover are
 // not expanded; this shows the base layer each module starts from. With
 // --output it resolves the bar as that monitor sees it.
@@ -77,7 +78,7 @@ func dumpResolved(output string) int {
 			out := map[string]any{}
 			if opts, err := inst.Table.ResolveOptions(nil); err == nil && opts != nil {
 				if b, err := yaml.Marshal(opts); err == nil {
-					_ = yaml.Unmarshal(b, &out)
+					_ = yamlx.Unmarshal(b, &out)
 				}
 			}
 			blockInto(out, inst.Table.ResolveBlock(nil))
@@ -126,9 +127,6 @@ func blockInto(out map[string]any, b module.Block) {
 	// yaml list it was written as.
 	if b.Format != nil {
 		out["format"], _ = b.Format.MarshalYAML()
-	}
-	if b.Template != nil {
-		out["template"], _ = b.Template.MarshalYAML()
 	}
 }
 

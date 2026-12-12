@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/nekorg/pawbar/internal/handshake"
 )
 
 type SessionOptions struct {
@@ -277,9 +279,11 @@ func (s *Session) Capture(spec ShotSpec) (image.Image, error) {
 	args := []string{"--config", cfgAbs, "--output", "HEADLESS-1", "--exit-without-monitors"}
 	cmd := exec.Command(s.binPath, args...)
 	cmd.Env = append(append([]string{}, s.env...),
-		"PAWBAR_SESSION_KEY="+fmt.Sprintf("preview-%d", time.Now().UnixNano()),
-		FixtureEnv+"="+fixtureVal,
-		ControlEnv+"="+ctlSock,
+		handshake.Handshake{
+			SessionKey: fmt.Sprintf("preview-%d", time.Now().UnixNano()),
+			Fixture:    fixtureVal,
+			Control:    ctlSock,
+		}.Environ(),
 	)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
