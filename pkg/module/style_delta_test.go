@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"go.rockorager.dev/vaxis"
-	"gopkg.in/yaml.v3"
 )
 
 func TestFormatInlineRichMarkup(t *testing.T) {
@@ -110,7 +110,7 @@ func TestStyleDeltaApplyWithVars(t *testing.T) {
 	}
 }
 
-func TestTemplateStyleAndShrinkNesting(t *testing.T) {
+func TestExprStyleAndShrinkNesting(t *testing.T) {
 	cases := []struct {
 		name string
 		tmpl string
@@ -118,7 +118,7 @@ func TestTemplateStyleAndShrinkNesting(t *testing.T) {
 	}{
 		{
 			name: "style wraps shrink",
-			tmpl: `{{ style "@accent bold" (shrink 2 .title) }}`,
+			tmpl: `{style(shrink(title, 2), "@accent bold")}`,
 			want: []Part{{
 				Text:   "Song",
 				Shrink: 2,
@@ -127,7 +127,7 @@ func TestTemplateStyleAndShrinkNesting(t *testing.T) {
 		},
 		{
 			name: "shrink wraps style",
-			tmpl: `{{ shrink 2 (style "@accent bold" .title) }}`,
+			tmpl: `{shrink(style(title, "@accent bold"), 2)}`,
 			want: []Part{{
 				Text:   "Song",
 				Shrink: 2,
@@ -136,7 +136,7 @@ func TestTemplateStyleAndShrinkNesting(t *testing.T) {
 		},
 		{
 			name: "nested style calls",
-			tmpl: `{{ style "bold" (printf "%s %s" .a (style "@red" .b)) }}`,
+			tmpl: `{style(a + " " + style(b, "@red"), "bold")}`,
 			want: []Part{
 				{Text: "hi ", Style: StyleDelta{AttrSet: DeltaBold, AttrVal: DeltaBold}},
 				{Text: "there", Style: StyleDelta{Fg: "@red", AttrSet: DeltaBold, AttrVal: DeltaBold}},
@@ -146,7 +146,7 @@ func TestTemplateStyleAndShrinkNesting(t *testing.T) {
 	data := P{"title": "Song", "a": "hi", "b": "there"}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := MustTemplate(c.tmpl).RenderParts(0, data)
+			got, err := MustFormat(c.tmpl).RenderParts(0, data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,42 +154,6 @@ func TestTemplateStyleAndShrinkNesting(t *testing.T) {
 				t.Fatalf("got %#v\nwant %#v", got, c.want)
 			}
 		})
-	}
-}
-
-func TestSproutPureRegistriesLoadedAndUnsafeExcluded(t *testing.T) {
-	// pure sprout helpers work in pipelines
-	tpl := MustTemplate(`{{ .title | regexReplaceAll " - Firefox$" "" | toUpper | trim }} {{ add 2 3 }}`)
-	got, err := tpl.Render(P{"title": "  pawbar - Firefox"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "PAWBAR 5" {
-		t.Fatalf("got %q, want %q", got, "PAWBAR 5")
-	}
-
-	// unsafe OS/env/network/filesystem functions must not be present
-	for _, banned := range []string{"env", "expandenv", "osBase", "osDir", "readFile", "getHostByName", "genPrivateKey"} {
-		if _, exists := templateFuncs[banned]; exists {
-			t.Errorf("unsafe sprout function %q must not be registered", banned)
-		}
-	}
-
-	// go text/template built-ins (notably slice) must never be shadowed by sprout
-	for name := range goTemplateBuiltins {
-		if _, exists := templateFuncs[name]; exists {
-			t.Errorf("go template builtin %q must not be shadowed in templateFuncs", name)
-		}
-	}
-
-	// recursive string slicing template (go stdlib slice syntax) must still work
-	trimTpl := MustTemplate(`{{define "trimSuffix"}}{{if and (ne . "") (ne . " - Firefox")}}{{slice . 0 1}}{{template "trimSuffix" (slice . 1)}}{{end}}{{end}}{{template "trimSuffix" .title}}`)
-	trimmed, err := trimTpl.Render(P{"title": "Docs - Firefox"})
-	if err != nil {
-		t.Fatalf("trimSuffix failed: %v", err)
-	}
-	if trimmed != "Docs" {
-		t.Fatalf("got %q, want %q", trimmed, "Docs")
 	}
 }
 
@@ -206,7 +170,7 @@ tooltip:
   bg: "#11111b"
   opacity: 0.92
 `
-	if err := yaml.Unmarshal([]byte(src), &blk); err != nil {
+	if err := yamlx.Unmarshal([]byte(src), &blk); err != nil {
 		t.Fatal(err)
 	}
 	if blk.Tooltip == nil {
@@ -234,7 +198,7 @@ tooltip:
 
 	// false clears an inherited tooltip via Block.Over
 	var clearBlk Block
-	if err := yaml.Unmarshal([]byte("tooltip: false\n"), &clearBlk); err != nil {
+	if err := yamlx.Unmarshal([]byte("tooltip: false\n"), &clearBlk); err != nil {
 		t.Fatal(err)
 	}
 	merged := clearBlk.Over(blk)
@@ -244,7 +208,7 @@ tooltip:
 
 	// shorthand string format
 	var shortBlk Block
-	if err := yaml.Unmarshal([]byte("tooltip: \"hi {name}\"\n"), &shortBlk); err != nil {
+	if err := yamlx.Unmarshal([]byte("tooltip: \"hi {name}\"\n"), &shortBlk); err != nil {
 		t.Fatal(err)
 	}
 	shortTip, err := RenderTooltip(shortBlk.Tooltip, P{"name": "world"}, nil)

@@ -13,27 +13,27 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/effects"
-	"github.com/nekorg/pawbar/internal/template"
-	"gopkg.in/yaml.v3"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 var effectColorRe = regexp.MustCompile(`^(@[a-z][a-z0-9_-]*|#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?)$`)
 
 // EffectVal is one shader parameter value decoded from YAML: a number, bool,
 // 1 to 4 element number vector, colour string ("#rrggbb[aa]" / "@name"), or a
-// Go text/template expression evaluated against module placeholder data.
+// string holding exactly one brace expression ("{vol / 100}") evaluated
+// against module placeholder data.
 type EffectVal struct {
 	Nums  []float64
 	Color string
 	Expr  string
-	tmpl  *template.Template
+	x     *expression
 }
 
-// IsDynamic reports whether v is a template expression evaluated per render.
-func (v EffectVal) IsDynamic() bool { return v.tmpl != nil }
+// IsDynamic reports whether v is an expression evaluated per render.
+func (v EffectVal) IsDynamic() bool { return v.x != nil }
 
 // Equal reports whether a and b hold the same parameter value.
 func (a EffectVal) Equal(b EffectVal) bool {
@@ -41,7 +41,7 @@ func (a EffectVal) Equal(b EffectVal) bool {
 }
 
 func (v EffectVal) clone() EffectVal {
-	return EffectVal{Nums: slices.Clone(v.Nums), Color: v.Color, Expr: v.Expr, tmpl: v.tmpl}
+	return EffectVal{Nums: slices.Clone(v.Nums), Color: v.Color, Expr: v.Expr, x: v.x}
 }
 
 // IsStateParam reports whether param names a writable State field on p.
@@ -59,11 +59,11 @@ func (v EffectVal) Apply(p effects.Params, param string) error {
 	return v.ApplyWithData(p, param, nil)
 }
 
-// ApplyWithData evaluates v (executing its template when dynamic) and writes
+// ApplyWithData evaluates v (running its expression when dynamic) and writes
 // the result into param or writable State field on p.
 func (v EffectVal) ApplyWithData(p effects.Params, param string, data P) error {
 	val := v
-	if v.tmpl != nil {
+	if v.x != nil {
 		var err error
 		val, err = v.eval(data)
 		if err != nil {
@@ -83,109 +83,133 @@ func (v EffectVal) ApplyWithData(p effects.Params, param string, data P) error {
 }
 
 func (v EffectVal) eval(data P) (EffectVal, error) {
-	var b strings.Builder
-	if err := v.tmpl.Execute(&b, map[string]any(data)); err != nil {
+	out, err := v.x.eval(data)
+	if err != nil {
 		return EffectVal{}, err
 	}
-	return parseDynamicEffectVal(strings.TrimSpace(b.String()))
+	val, err := effectValOf(out)
+	if err != nil {
+		return EffectVal{}, fmt.Errorf("%s: %w", v.Expr, err)
+	}
+	return val, nil
 }
 
-func parseDynamicEffectVal(s string) (EffectVal, error) {
-	if s == "" {
-		return EffectVal{}, fmt.Errorf("expression evaluated to empty string")
+// effectValOf converts an expression result: numbers and bools are scalars,
+// lists of them are vectors, strings are colours.
+func effectValOf(out any) (EffectVal, error) {
+	num := func(e any) (float64, bool) {
+		if b, ok := e.(bool); ok {
+			if b {
+				return 1, true
+			}
+			return 0, true
+		}
+		if _, ok := e.(string); ok {
+			return 0, false
+		}
+		return toFloat(e)
 	}
-	if effectColorRe.MatchString(s) {
-		return EffectVal{Color: s}, nil
-	}
-	if s == "true" {
-		return EffectVal{Nums: []float64{1}}, nil
-	}
-	if s == "false" {
-		return EffectVal{Nums: []float64{0}}, nil
-	}
-	parts := strings.FieldsFunc(s, func(r rune) bool {
-		return r == ',' || unicode.IsSpace(r)
-	})
-	if len(parts) < 1 || len(parts) > 4 {
-		return EffectVal{}, fmt.Errorf("expected number, bool, 1-4 vector, or colour, got %q", s)
-	}
-	nums := make([]float64, len(parts))
-	for i, part := range parts {
-		switch part {
-		case "true":
-			nums[i] = 1
-		case "false":
-			nums[i] = 0
-		default:
-			f, err := strconv.ParseFloat(part, 64)
-			if err != nil {
-				return EffectVal{}, fmt.Errorf("invalid value %q in %q", part, s)
+	switch t := out.(type) {
+	case string:
+		if !effectColorRe.MatchString(t) {
+			return EffectVal{}, fmt.Errorf("string result %q is not a colour (#rrggbb / @name)", t)
+		}
+		return EffectVal{Color: t}, nil
+	case []any:
+		if len(t) < 1 || len(t) > 4 {
+			return EffectVal{}, fmt.Errorf("vector must have 1 to 4 elements, got %d", len(t))
+		}
+		nums := make([]float64, len(t))
+		for i, e := range t {
+			f, ok := num(e)
+			if !ok {
+				return EffectVal{}, fmt.Errorf("vector element %d: expected number or bool, got %T", i, e)
 			}
 			nums[i] = f
 		}
+		return EffectVal{Nums: nums}, nil
 	}
-	return EffectVal{Nums: nums}, nil
+	f, ok := num(out)
+	if !ok {
+		return EffectVal{}, fmt.Errorf("expected number, bool, 1-4 vector, or colour, got %T", out)
+	}
+	return EffectVal{Nums: []float64{f}}, nil
 }
 
-// UnmarshalYAML decodes a scalar number, bool, colour string, template
-// expression string containing "{{", or numeric sequence (length 1 to 4).
-func (v *EffectVal) UnmarshalYAML(n *yaml.Node) error {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		if n.Tag == "!!bool" {
-			if n.Value == "true" {
+// compileEffectExpr compiles a param string that is exactly one brace.
+func compileEffectExpr(s string) (*expression, error) {
+	if braceEnd(s, 0) != len(s)-1 {
+		return nil, fmt.Errorf("a dynamic value must be exactly one {expression}")
+	}
+	body := strings.TrimSpace(s[1 : len(s)-1])
+	switch {
+	case body == "":
+		return nil, fmt.Errorf("empty expression")
+	case body[0] == '{':
+		return nil, fmt.Errorf("an expression cannot start with '{', wrap it in parentheses")
+	}
+	return compileExpr(body)
+}
+
+// UnmarshalYAML decodes a scalar number, bool, colour string, "{expression}"
+// string, or numeric sequence (length 1 to 4).
+func (v *EffectVal) UnmarshalYAML(n ast.Node) error {
+	switch yamlx.KindOf(n) {
+	case yamlx.Scalar, yamlx.Null:
+		if yamlx.IsBool(n) {
+			if yamlx.Text(n) == "true" {
 				v.Nums = []float64{1}
 			} else {
 				v.Nums = []float64{0}
 			}
 			return nil
 		}
-		if n.Tag == "!!int" || n.Tag == "!!float" {
-			f, err := strconv.ParseFloat(n.Value, 64)
+		if yamlx.IsNumber(n) {
+			f, err := strconv.ParseFloat(yamlx.Text(n), 64)
 			if err != nil {
-				return fmt.Errorf("invalid number %q", n.Value)
+				return fmt.Errorf("invalid number %q", yamlx.Text(n))
 			}
 			v.Nums = []float64{f}
 			return nil
 		}
-		if n.Tag == "!!str" {
-			if effectColorRe.MatchString(n.Value) {
-				v.Color = n.Value
+		if yamlx.IsString(n) {
+			if effectColorRe.MatchString(yamlx.Text(n)) {
+				v.Color = yamlx.Text(n)
 				return nil
 			}
-			if strings.Contains(n.Value, "{{") {
-				t, err := parseTemplate(n.Value)
+			if strings.HasPrefix(yamlx.Text(n), "{") {
+				x, err := compileEffectExpr(yamlx.Text(n))
 				if err != nil {
-					return fmt.Errorf("invalid expression %q: %w", n.Value, err)
+					return fmt.Errorf("invalid expression %q: %w", yamlx.Text(n), err)
 				}
-				v.Expr = n.Value
-				v.tmpl = t
+				v.Expr = yamlx.Text(n)
+				v.x = x
 				return nil
 			}
 		}
-		return fmt.Errorf("expected number, bool, vector, colour (#rrggbb / @name), or {{ template }}, got %q", n.Value)
-	case yaml.SequenceNode:
-		if len(n.Content) < 1 || len(n.Content) > 4 {
-			return fmt.Errorf("vector must have 1 to 4 elements, got %d", len(n.Content))
+		return fmt.Errorf("expected number, bool, vector, colour (#rrggbb / @name), or \"{expression}\", got %q", yamlx.Text(n))
+	case yamlx.Seq:
+		if yamlx.Len(n) < 1 || yamlx.Len(n) > 4 {
+			return fmt.Errorf("vector must have 1 to 4 elements, got %d", yamlx.Len(n))
 		}
-		nums := make([]float64, len(n.Content))
-		for i, el := range n.Content {
-			if el.Kind != yaml.ScalarNode {
+		nums := make([]float64, yamlx.Len(n))
+		for i, el := range yamlx.Items(n) {
+			if !yamlx.IsScalar(el) {
 				return fmt.Errorf("vector element %d must be a number or bool", i)
 			}
-			switch el.Tag {
-			case "!!bool":
-				if el.Value == "true" {
+			switch {
+			case yamlx.IsBool(el):
+				if yamlx.Text(el) == "true" {
 					nums[i] = 1
 				}
-			case "!!int", "!!float":
-				f, err := strconv.ParseFloat(el.Value, 64)
+			case yamlx.IsNumber(el):
+				f, err := strconv.ParseFloat(yamlx.Text(el), 64)
 				if err != nil {
-					return fmt.Errorf("vector element %d: invalid number %q", i, el.Value)
+					return fmt.Errorf("vector element %d: invalid number %q", i, yamlx.Text(el))
 				}
 				nums[i] = f
 			default:
-				return fmt.Errorf("vector element %d: expected number or bool, got %q", i, el.Value)
+				return fmt.Errorf("vector element %d: expected number or bool, got %q", i, yamlx.Text(el))
 			}
 		}
 		v.Nums = nums
@@ -315,27 +339,26 @@ func (e *Effects) GlowSpec() *EffectSpec {
 
 // UnmarshalYAML decodes `effects:` from a string shorthand (`fade`, `none`),
 // bool (`false`), null (`~`), or a mapping of effect names to bool/null/params.
-func (e *Effects) UnmarshalYAML(n *yaml.Node) error {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		if n.Tag == "!!null" || (n.Tag == "!!bool" && n.Value == "false") || (n.Tag == "!!str" && (n.Value == "none" || n.Value == "")) {
+func (e *Effects) UnmarshalYAML(n ast.Node) error {
+	switch yamlx.KindOf(n) {
+	case yamlx.Scalar, yamlx.Null:
+		if yamlx.IsNull(n) || (yamlx.IsBool(n) && yamlx.Text(n) == "false") || (yamlx.IsString(n) && (yamlx.Text(n) == "none" || yamlx.Text(n) == "")) {
 			e.Clear = true
 			return nil
 		}
-		if n.Tag != "!!str" {
+		if !yamlx.IsString(n) {
 			return fmt.Errorf("effects must be an effect name, none, false, or a mapping")
 		}
-		if !effects.ValidName(n.Value) {
-			return fmt.Errorf("invalid effect name %q", n.Value)
+		if !effects.ValidName(yamlx.Text(n)) {
+			return fmt.Errorf("invalid effect name %q", yamlx.Text(n))
 		}
-		e.Order = []string{n.Value}
-		e.Items = map[string]EffectSpec{n.Value: {}}
+		e.Order = []string{yamlx.Text(n)}
+		e.Items = map[string]EffectSpec{yamlx.Text(n): {}}
 		return nil
-	case yaml.MappingNode:
-		e.Items = make(map[string]EffectSpec, len(n.Content)/2)
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			k, v := n.Content[i], n.Content[i+1]
-			name := k.Value
+	case yamlx.Map:
+		e.Items = make(map[string]EffectSpec, yamlx.Len(n))
+		for k, v := range yamlx.Pairs(n) {
+			name := yamlx.Text(k)
 			if !effects.ValidName(name) {
 				return fmt.Errorf("invalid effect name %q", name)
 			}
@@ -354,25 +377,24 @@ func (e *Effects) UnmarshalYAML(n *yaml.Node) error {
 	}
 }
 
-func decodeEffectSpec(n *yaml.Node) (EffectSpec, error) {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		if n.Tag == "!!null" {
+func decodeEffectSpec(n ast.Node) (EffectSpec, error) {
+	switch yamlx.KindOf(n) {
+	case yamlx.Scalar, yamlx.Null:
+		if yamlx.IsNull(n) {
 			return EffectSpec{Off: true}, nil
 		}
-		if n.Tag == "!!bool" {
-			return EffectSpec{Off: n.Value == "false"}, nil
+		if yamlx.IsBool(n) {
+			return EffectSpec{Off: yamlx.Text(n) == "false"}, nil
 		}
-		return EffectSpec{}, fmt.Errorf("expected true, false, null, or a parameter mapping, got %q", n.Value)
-	case yaml.MappingNode:
-		params := make(map[string]EffectVal, len(n.Content)/2)
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			pk, pv := n.Content[i], n.Content[i+1]
+		return EffectSpec{}, fmt.Errorf("expected true, false, null, or a parameter mapping, got %q", yamlx.Text(n))
+	case yamlx.Map:
+		params := make(map[string]EffectVal, yamlx.Len(n))
+		for pk, pv := range yamlx.Pairs(n) {
 			var val EffectVal
-			if err := pv.Decode(&val); err != nil {
-				return EffectSpec{}, fmt.Errorf("param %q: %w", pk.Value, err)
+			if err := yamlx.Decode(pv, &val); err != nil {
+				return EffectSpec{}, fmt.Errorf("param %q: %w", yamlx.Text(pk), err)
 			}
-			params[pk.Value] = val
+			params[yamlx.Text(pk)] = val
 		}
 		return EffectSpec{Params: maps.Clone(params)}, nil
 	default:

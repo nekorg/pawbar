@@ -46,23 +46,6 @@ func TestBlockOverFalseBeatsTrue(t *testing.T) {
 	}
 }
 
-func TestBlockOverFormatMasksTemplate(t *testing.T) {
-	base := Block{Template: MustTemplate("{{.a}}")}
-	over := Block{Format: MustFormat("{a}")}
-	got := over.Over(base)
-	if got.Template != nil {
-		t.Errorf("setting Format should clear inherited Template")
-	}
-	if got.Format == nil {
-		t.Errorf("Format should be set")
-	}
-
-	back := Block{Template: MustTemplate("{{.b}}")}.Over(got)
-	if back.Format != nil {
-		t.Errorf("setting Template should clear inherited Format")
-	}
-}
-
 func TestBlockOverChainPriority(t *testing.T) {
 	themeDefault := Block{Fg: MustColor("#111111"), Bg: MustColor("#222222")}
 	entry := Block{Fg: MustColor("#333333")}
@@ -104,8 +87,7 @@ func TestBlockFormatter(t *testing.T) {
 	if (Block{}).Formatter() != nil {
 		t.Errorf("empty block has no formatter")
 	}
-	b := Block{Format: MustFormat("{a}"), Template: MustTemplate("{{.a}}")}
-	if _, ok := b.Formatter().(*Template); !ok {
-		t.Errorf("template should win when both set")
+	if (Block{Format: MustFormat("{a}")}).Formatter() == nil {
+		t.Errorf("format should be the formatter")
 	}
 }

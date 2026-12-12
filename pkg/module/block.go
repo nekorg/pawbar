@@ -14,19 +14,18 @@ import "go.rockorager.dev/vaxis"
 //
 // Merging is explicit (Over); there is deliberately no reflection here.
 type Block struct {
-	Fg            *Color    `yaml:"fg"`
-	Bg            *Color    `yaml:"bg"`
-	Bold          *bool     `yaml:"bold"`
-	Dim           *bool     `yaml:"dim"`
-	Italic        *bool     `yaml:"italic"`
-	Underline     *bool     `yaml:"underline"`
-	Blink         *bool     `yaml:"blink"`
-	Reverse       *bool     `yaml:"reverse"`
-	Strikethrough *bool     `yaml:"strikethrough"`
-	Cursor        *Cursor   `yaml:"cursor"`
-	Padding       *Padding  `yaml:"padding"`
+	Fg            *Color       `yaml:"fg"`
+	Bg            *Color       `yaml:"bg"`
+	Bold          *bool        `yaml:"bold"`
+	Dim           *bool        `yaml:"dim"`
+	Italic        *bool        `yaml:"italic"`
+	Underline     *bool        `yaml:"underline"`
+	Blink         *bool        `yaml:"blink"`
+	Reverse       *bool        `yaml:"reverse"`
+	Strikethrough *bool        `yaml:"strikethrough"`
+	Cursor        *Cursor      `yaml:"cursor"`
+	Padding       *Padding     `yaml:"padding"`
 	Format        *Format      `yaml:"format"`
-	Template      *Template    `yaml:"template"`
 	Effects       *Effects     `yaml:"effects"`
 	Tooltip       *TooltipSpec `yaml:"tooltip"`
 	TextSize      *TextSize    `yaml:"text_size"`
@@ -35,8 +34,7 @@ type Block struct {
 }
 
 // Over returns b layered on top of base: every field b sets wins, every
-// field b leaves nil inherits from base. Setting Format masks an inherited
-// Template and vice versa, so a state can switch formatting engines.
+// field b leaves nil inherits from base.
 func (b Block) Over(base Block) Block {
 	out := base
 	if b.Fg != nil {
@@ -74,11 +72,6 @@ func (b Block) Over(base Block) Block {
 	}
 	if b.Format != nil {
 		out.Format = b.Format
-		out.Template = nil
-	}
-	if b.Template != nil {
-		out.Template = b.Template
-		out.Format = nil
 	}
 	if b.Effects != nil {
 		out.Effects = b.Effects.Over(base.Effects)
@@ -157,12 +150,8 @@ func (b Block) Pad() Padding {
 	return *b.Padding
 }
 
-// Formatter returns the active formatting engine, Template winning over
-// Format when both survive a merge, or nil when neither is set.
+// Formatter returns the block's format, or nil when it has none.
 func (b Block) Formatter() Formatter {
-	if b.Template != nil {
-		return b.Template
-	}
 	if b.Format != nil {
 		return b.Format
 	}

@@ -28,8 +28,8 @@ const (
 	DeltaStrikethrough
 )
 
-// StyleDelta carries inline style overrides parsed from Rich tags or template
-// style calls. zero fields inherit from the enclosing style.
+// StyleDelta carries inline style overrides parsed from style tags or
+// style() calls. zero fields inherit from the enclosing style.
 type StyleDelta struct {
 	Fg          string
 	Bg          string

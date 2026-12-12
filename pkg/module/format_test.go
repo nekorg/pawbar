@@ -154,21 +154,21 @@ func TestFormatShrinkPlaceholderNames(t *testing.T) {
 	}
 }
 
-func TestTemplateShrink(t *testing.T) {
+func TestExprShrink(t *testing.T) {
 	data := P{"title": "Song", "artists": "Band", "vol": 42}
 	cases := []struct {
 		name string
-		tmpl string
+		src  string
 		want []Part
 	}{
 		{
 			name: "default weight",
-			tmpl: `{{shrink .title}} • {{.artists}}`,
+			src:  `{shrink(title)} • {artists}`,
 			want: []Part{{Text: "Song", Shrink: 1}, {Text: " • Band"}},
 		},
 		{
 			name: "explicit weight",
-			tmpl: `{{shrink 2 .title}}/{{shrink 3 .artists}}`,
+			src:  `{shrink(title, 2)}/{shrink(artists, 3)}`,
 			want: []Part{
 				{Text: "Song", Shrink: 2},
 				{Text: "/"},
@@ -177,20 +177,18 @@ func TestTemplateShrink(t *testing.T) {
 		},
 		{
 			name: "no shrink call is one rigid part",
-			tmpl: `{{.title}} {{.vol}}%`,
+			src:  `{title} {vol + 0}%`,
 			want: []Part{{Text: "Song 42%"}},
 		},
 		{
-			// Appending after shrink leaves the delimiters intact, so the
-			// value stays elastic and the suffix is rigid.
-			name: "appending after shrink still works",
-			tmpl: `{{shrink .title}}!`,
+			name: "concatenating after shrink keeps the marks",
+			src:  `{shrink(title) + "!"}`,
 			want: []Part{{Text: "Song", Shrink: 1}, {Text: "!"}},
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := MustTemplate(c.tmpl).RenderParts(0, data)
+			got, err := MustFormat(c.src).RenderParts(0, data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -206,11 +204,10 @@ func TestTemplateShrink(t *testing.T) {
 	}
 }
 
-// A pipeline that rewrites shrink's output (quoting, case folding) destroys
-// the delimiters. The text must still come through as ordinary rigid text
-// rather than leaking control characters into the bar.
-func TestTemplateShrinkMangledDegradesToRigid(t *testing.T) {
-	got, err := MustTemplate(`{{shrink .title | printf "%q"}}`).RenderParts(0, P{"title": "Song"})
+// rewriting shrink's output destroys the marks; the text must still come
+// through as rigid text without leaking control bytes
+func TestExprShrinkMangledDegradesToRigid(t *testing.T) {
+	got, err := MustFormat(`{upper(shrink(title))}`).RenderParts(0, P{"title": "Song"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,15 +221,22 @@ func TestTemplateShrinkMangledDegradesToRigid(t *testing.T) {
 	}
 }
 
-func TestTemplateShrinkBadArgs(t *testing.T) {
+func TestExprFunctionErrorsFailTheBrace(t *testing.T) {
 	for _, bad := range []string{
-		`{{shrink 0 .title}}`,
-		`{{shrink -1 .title}}`,
-		`{{shrink}}`,
-		`{{shrink 1 2 .title}}`,
+		`{shrink(title, 0)}`,
+		`{shrink(title, -1)}`,
+		`{shrink()}`,
+		`{shrink(title, 1, 2)}`,
+		`{style(title, "nocolour")}`,
+		`{fmt(title)}`,
+		`{clamp(title, 0, 1)}`,
 	} {
-		if _, err := MustTemplate(bad).Render(P{"title": "Song"}); err == nil {
-			t.Errorf("%q should fail to render", bad)
+		got, err := MustFormat("a " + bad + " b").Render(P{"title": "Song"})
+		if err == nil {
+			t.Errorf("%q should report an error", bad)
+		}
+		if got != "a "+failMark+" b" {
+			t.Errorf("%q: got %q, want the rest rendered around %s", bad, got, failMark)
 		}
 	}
 }
@@ -264,13 +268,68 @@ func TestTimeGranularity(t *testing.T) {
 	}
 }
 
-func TestTemplateRender(t *testing.T) {
-	tpl := MustTemplate("{{.icon}} {{round .vol}}%")
-	got, err := tpl.Render(P{"icon": "V", "vol": 41.6})
-	if err != nil {
-		t.Fatal(err)
+func TestExprRender(t *testing.T) {
+	cases := []struct {
+		src  string
+		data P
+		want string
+	}{
+		{"{icon} {round(vol)}%", P{"icon": "V", "vol": 41.6}, "V 42%"},
+		{"{now / max * 100}", P{"now": 30, "max": 100}, "30"},
+		{"{muted ? 'M' : 'V'}", P{"muted": true}, "M"},
+		{"{fmt(load, '.1f')}", P{"load": 1.25}, "1.2"},
+		{"{fmt(time, '%H')}", P{"time": time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)}, "09"},
+		{"{clamp(v, 0, 10)}", P{"v": 42}, "10"},
+		{"{title | trimSuffix(' - Firefox') | upper()}", P{"title": "docs - Firefox"}, "DOCS"},
+		{"{len(title) > 3 ? title[:3] : title}", P{"title": "pawbar"}, "paw"},
+		{"{({a: 1}).a}", P{}, "1"},
+		{"{'}' + x}", P{"x": "y"}, "}y"},
+		{"{let d = v * 2; d + 1}", P{"v": 4}, "9"},
 	}
-	if got != "V 42%" {
+	for _, c := range cases {
+		got, err := MustFormat(c.src).Render(c.data)
+		if err != nil {
+			t.Errorf("%s: %v", c.src, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: got %q want %q", c.src, got, c.want)
+		}
+	}
+}
+
+func TestExprCompileErrors(t *testing.T) {
+	for _, bad := range []string{"{vol +}", "{ }", "{unknownfn(vol)}", "{ {a: 1}.a }"} {
+		if _, err := CompileFormat(bad); err == nil {
+			t.Errorf("%q should fail to compile", bad)
+		}
+	}
+	_, err := CompileFormat("{ {a: 1}.a }")
+	if err == nil || !strings.Contains(err.Error(), "parentheses") {
+		t.Errorf("want the parentheses hint, got %v", err)
+	}
+}
+
+func TestMissingPlaceholderFailsOnlyItsBrace(t *testing.T) {
+	got, err := MustFormat("{a} {b + 1} {c}").Render(P{"a": "x", "c": "z"})
+	if err == nil {
+		t.Fatal("want an error for the missing placeholder")
+	}
+	if got != "x "+failMark+" z" {
 		t.Errorf("got %q", got)
+	}
+	got, err = MustFormat("{a} {b}").Render(P{"a": "x"})
+	if err == nil || got != "x "+failMark {
+		t.Errorf("plain name: got %q err %v", got, err)
+	}
+}
+
+func TestExprPlaceholdersAndGranularity(t *testing.T) {
+	f := MustFormat("{fmt(time, '%H:%M:%S')} {now / max} {let x = 1; x}")
+	if got := f.Placeholders(); !slices.Equal(got, []string{"time", "now", "max"}) {
+		t.Errorf("placeholders = %v", got)
+	}
+	if got := f.TimeGranularity(); got != time.Second {
+		t.Errorf("granularity = %v", got)
 	}
 }

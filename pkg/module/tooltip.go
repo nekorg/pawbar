@@ -12,8 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"go.rockorager.dev/vaxis"
-	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -30,11 +31,11 @@ type TooltipPadding struct {
 }
 
 // UnmarshalYAML accepts a single int, [y, x], or {x, y}.
-func (p *TooltipPadding) UnmarshalYAML(n *yaml.Node) error {
-	switch n.Kind {
-	case yaml.ScalarNode:
+func (p *TooltipPadding) UnmarshalYAML(n ast.Node) error {
+	switch yamlx.KindOf(n) {
+	case yamlx.Scalar, yamlx.Null:
 		var v int
-		if err := n.Decode(&v); err != nil {
+		if err := yamlx.Decode(n, &v); err != nil {
 			return err
 		}
 		if v < 0 {
@@ -42,9 +43,9 @@ func (p *TooltipPadding) UnmarshalYAML(n *yaml.Node) error {
 		}
 		p.X, p.Y = v, v
 		return nil
-	case yaml.SequenceNode:
+	case yamlx.Seq:
 		var vals []int
-		if err := n.Decode(&vals); err != nil {
+		if err := yamlx.Decode(n, &vals); err != nil {
 			return err
 		}
 		if len(vals) != 2 {
@@ -55,12 +56,12 @@ func (p *TooltipPadding) UnmarshalYAML(n *yaml.Node) error {
 		}
 		p.Y, p.X = vals[0], vals[1]
 		return nil
-	case yaml.MappingNode:
+	case yamlx.Map:
 		var m struct {
 			X int `yaml:"x"`
 			Y int `yaml:"y"`
 		}
-		if err := n.Decode(&m); err != nil {
+		if err := yamlx.Decode(n, &m); err != nil {
 			return err
 		}
 		if m.X < 0 || m.Y < 0 {
@@ -76,7 +77,6 @@ func (p *TooltipPadding) UnmarshalYAML(n *yaml.Node) error {
 // TooltipSpec configures a floating hover tooltip on a module block or group.
 type TooltipSpec struct {
 	Format   *Format         `yaml:"format"`
-	Template *Template       `yaml:"template"`
 	Delay    *Duration       `yaml:"delay"`
 	MaxWidth *int            `yaml:"max_width"`
 	Padding  *TooltipPadding `yaml:"padding"`
@@ -87,13 +87,10 @@ type TooltipSpec struct {
 	Clear    bool            `yaml:"-"`
 }
 
-// Formatter returns the tooltip's active formatter, Template winning over Format.
+// Formatter returns the tooltip's format, or nil.
 func (t *TooltipSpec) Formatter() Formatter {
 	if t == nil {
 		return nil
-	}
-	if t.Template != nil {
-		return t.Template
 	}
 	if t.Format != nil {
 		return t.Format
@@ -102,32 +99,31 @@ func (t *TooltipSpec) Formatter() Formatter {
 }
 
 // UnmarshalYAML accepts a shorthand format string, false/null to clear, or a mapping.
-func (t *TooltipSpec) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.ScalarNode {
-		if n.Tag == "!!null" || (n.Tag == "!!bool" && n.Value == "false") {
+func (t *TooltipSpec) UnmarshalYAML(n ast.Node) error {
+	if yamlx.IsScalar(n) {
+		if yamlx.IsNull(n) || (yamlx.IsBool(n) && yamlx.Text(n) == "false") {
 			*t = TooltipSpec{Clear: true}
 			return nil
 		}
-		if n.Tag != "!!str" {
+		if !yamlx.IsString(n) {
 			return fmt.Errorf("tooltip must be a format string, false, or mapping")
 		}
-		if n.Value == "" {
+		if yamlx.Text(n) == "" {
 			*t = TooltipSpec{Clear: true}
 			return nil
 		}
-		f, err := CompileFormat(n.Value)
+		f, err := CompileFormat(yamlx.Text(n))
 		if err != nil {
 			return err
 		}
 		*t = TooltipSpec{Format: f}
 		return nil
 	}
-	if n.Kind != yaml.MappingNode {
+	if !yamlx.IsMap(n) {
 		return fmt.Errorf("tooltip must be a format string, false, or mapping")
 	}
 	type rawTooltip struct {
 		Format   *Format         `yaml:"format"`
-		Template *Template       `yaml:"template"`
 		Delay    *Duration       `yaml:"delay"`
 		MaxWidth *int            `yaml:"max_width"`
 		Padding  *TooltipPadding `yaml:"padding"`
@@ -137,18 +133,17 @@ func (t *TooltipSpec) UnmarshalYAML(n *yaml.Node) error {
 		Effects  *Effects        `yaml:"effects"`
 	}
 	var raw rawTooltip
-	if err := n.Decode(&raw); err != nil {
+	if err := yamlx.Decode(n, &raw); err != nil {
 		return err
 	}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		k, v := n.Content[i], n.Content[i+1]
-		if k.Value == "effects" && v.Kind == yaml.ScalarNode && v.Tag == "!!null" {
+	for k, v := range yamlx.Pairs(n) {
+		if yamlx.Text(k) == "effects" && yamlx.IsScalar(v) && yamlx.IsNull(v) {
 			raw.Effects = &Effects{Clear: true}
 		}
-		switch k.Value {
-		case "format", "template", "delay", "max_width", "padding", "fg", "bg", "opacity", "effects":
+		switch yamlx.Text(k) {
+		case "format", "delay", "max_width", "padding", "fg", "bg", "opacity", "effects":
 		default:
-			return fmt.Errorf("tooltip: unknown key %q", k.Value)
+			return fmt.Errorf("tooltip: unknown key %q", yamlx.Text(k))
 		}
 	}
 	if raw.Delay != nil && raw.Delay.Go() < 0 {
@@ -162,7 +157,6 @@ func (t *TooltipSpec) UnmarshalYAML(n *yaml.Node) error {
 	}
 	*t = TooltipSpec{
 		Format:   raw.Format,
-		Template: raw.Template,
 		Delay:    raw.Delay,
 		MaxWidth: raw.MaxWidth,
 		Padding:  raw.Padding,

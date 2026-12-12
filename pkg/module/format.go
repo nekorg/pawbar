@@ -7,25 +7,16 @@
 package module
 
 import (
+	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/go-sprout/sprout"
-	sproutconversion "github.com/go-sprout/sprout/registry/conversion"
-	sproutmaps "github.com/go-sprout/sprout/registry/maps"
-	sproutnumeric "github.com/go-sprout/sprout/registry/numeric"
-	sproutregex "github.com/go-sprout/sprout/registry/regex"
-	sproutslices "github.com/go-sprout/sprout/registry/slices"
-	sproutstd "github.com/go-sprout/sprout/registry/std"
-	sproutstrings "github.com/go-sprout/sprout/registry/strings"
-	sprouttime "github.com/go-sprout/sprout/registry/time"
+	"github.com/goccy/go-yaml/ast"
 	"github.com/itchyny/timefmt-go"
-	"github.com/nekorg/pawbar/internal/template"
-	"gopkg.in/yaml.v3"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 // P carries the placeholder values a module exposes to its format string,
@@ -42,8 +33,7 @@ type Part struct {
 	Style  StyleDelta
 }
 
-// Formatter renders placeholder data to the text shown in the bar. Format
-// (placeholder syntax) and Template (Go text/template) both implement it.
+// Formatter renders placeholder data to the text shown in the bar.
 //
 // A formatter can offer several detail levels, widest first: when the bar
 // runs short of room the layout steps down to a more compact level rather
@@ -53,24 +43,30 @@ type Formatter interface {
 	// Levels is how many detail levels this formatter offers; at least 1.
 	Levels() int
 	// RenderParts renders one level to pieces, so the layout can shrink
-	// the elastic ones independently. The level is clamped to range.
+	// the elastic ones independently. The level is clamped to range. A
+	// brace that fails shows ‹?› and its error is returned alongside the
+	// parts, which are still usable.
 	RenderParts(level int, data P) ([]Part, error)
 }
 
-// Format is a compiled placeholder format string.
+// Format is a compiled format string.
 //
 // Syntax:
 //
-//	{name}          value formatted with fmt.Sprint
-//	{name:spec}     value formatted with spec
-//	{name~}         value, elastic with weight 1
-//	{name~2}        value, elastic with weight 2
-//	{{  }}          literal braces
+//	{name}          placeholder
+//	{name:spec}     placeholder formatted with spec
+//	{name~}         placeholder, elastic with weight 1
+//	{name~2}        placeholder, elastic with weight 2
+//	{expr}          any expr-lang expression over the placeholders
+//	[style] [/]     inline style tags
+//	{{ }} [[ ]]     literal braces and brackets
 //
 // For time.Time values the spec is a strftime layout ({time:%H:%M}).
 // For everything else the spec is a printf spec without the leading '%':
 // a trailing letter is used as the verb ({load:.2f}), otherwise the verb
-// is inferred ({vol:3} -> %3v). The two combine: {title~2:.60s}.
+// is inferred ({vol:3} -> %3v). The two combine: {title~2:.60s}. Specs and
+// weights only go on plain names; inside expressions use fmt(v, spec),
+// shrink(s, weight) and style(s, spec).
 //
 // A Format may hold several levels (compiled from a yaml list), widest
 // first; the layout steps down them when space runs out.
@@ -80,14 +76,18 @@ type Format struct {
 }
 
 type ftok struct {
-	lit    string // literal text; used when name == ""
+	lit    string // literal text; used when name == "" and x == nil
 	name   string
 	spec   string
 	shrink int // flex weight; 0 for rigid pieces and literals
+	x      *expression
 	style  StyleDelta
 }
 
-// CompileFormat parses a placeholder format string.
+// failMark stands in for a brace that could not be rendered.
+const failMark = "‹?›"
+
+// CompileFormat parses a format string.
 func CompileFormat(s string) (*Format, error) {
 	toks, err := compileTokens(s)
 	if err != nil {
@@ -112,6 +112,64 @@ func CompileFormatList(ss []string) (*Format, error) {
 		f.alts = append(f.alts, toks)
 	}
 	return f, nil
+}
+
+// braceEnd returns the index of the '}' closing the brace opened at
+// s[open], skipping quoted strings and nested braces, or -1.
+func braceEnd(s string, open int) int {
+	depth := 0
+	for i := open; i < len(s); i++ {
+		switch c := s[i]; c {
+		case '\'', '"', '`':
+			for i++; i < len(s) && s[i] != c; i++ {
+				if s[i] == '\\' && c != '`' {
+					i++
+				}
+			}
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// plainBrace splits a brace body of the shortcut form name[~w][:spec].
+// ok is false when the body is an expression.
+func plainBrace(body string) (name, spec string, shrink int, ok bool, err error) {
+	name, spec, _ = strings.Cut(body, ":")
+	base, weight, marked := strings.Cut(name, "~")
+	if !isIdent(base) {
+		return "", "", 0, false, nil
+	}
+	if marked {
+		shrink = 1
+		if weight != "" {
+			w, werr := strconv.Atoi(weight)
+			if werr != nil || w <= 0 {
+				return "", "", 0, true, fmt.Errorf("shrink weight %q must be a positive integer", weight)
+			}
+			shrink = w
+		}
+	}
+	return base, spec, shrink, true, nil
+}
+
+func isIdent(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i, r := range s {
+		if r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || i > 0 && r >= '0' && r <= '9' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func compileTokens(s string) ([]ftok, error) {
@@ -172,31 +230,18 @@ func compileTokens(s string) ([]ftok, error) {
 		case s[i] == '}':
 			return nil, fmt.Errorf("format %q: unmatched '}' at column %d (use '}}' for a literal)", s, i+1)
 		case s[i] == '{':
-			body, rest, ok := strings.Cut(s[i+1:], "}")
-			if !ok {
+			end := braceEnd(s, i)
+			if end < 0 {
 				return nil, fmt.Errorf("format %q: unclosed '{' at column %d (use '{{' for a literal)", s, i+1)
 			}
-			name, spec, _ := strings.Cut(body, ":")
-			// The spec is cut off first, so {title~2:.60s} splits cleanly.
-			shrink := 0
-			if base, weight, marked := strings.Cut(name, "~"); marked {
-				name, shrink = base, 1
-				if weight != "" {
-					w, err := strconv.Atoi(weight)
-					if err != nil || w <= 0 {
-						return nil, fmt.Errorf(
-							"format %q: shrink weight %q at column %d must be a positive integer",
-							s, weight, i+1)
-					}
-					shrink = w
-				}
-			}
-			if name == "" {
-				return nil, fmt.Errorf("format %q: empty placeholder at column %d", s, i+1)
+			tok, err := compileBrace(s[i+1 : end])
+			if err != nil {
+				return nil, fmt.Errorf("format %q: at column %d: %w", s, i+1, err)
 			}
 			flushLit()
-			toks = append(toks, ftok{name: name, spec: spec, shrink: shrink, style: curStyle()})
-			i = len(s) - len(rest)
+			tok.style = curStyle()
+			toks = append(toks, tok)
+			i = end + 1
 		default:
 			lit.WriteByte(s[i])
 			i++
@@ -204,6 +249,28 @@ func compileTokens(s string) ([]ftok, error) {
 	}
 	flushLit()
 	return toks, nil
+}
+
+func compileBrace(body string) (ftok, error) {
+	name, spec, shrink, plain, err := plainBrace(body)
+	if err != nil {
+		return ftok{}, err
+	}
+	if plain {
+		return ftok{name: name, spec: spec, shrink: shrink}, nil
+	}
+	src := strings.TrimSpace(body)
+	switch {
+	case src == "":
+		return ftok{}, fmt.Errorf("empty placeholder")
+	case src[0] == '{':
+		return ftok{}, fmt.Errorf("an expression cannot start with '{', wrap it in parentheses")
+	}
+	x, err := compileExpr(src)
+	if err != nil {
+		return ftok{}, err
+	}
+	return ftok{x: x}, nil
 }
 
 // MustFormat compiles a placeholder format and panics on failure. Intended
@@ -220,10 +287,10 @@ func MustFormat(s string) *Format {
 //
 //	format: "{icon} {bat}%"
 //	format: ["{icon} {bat}% ({time})", "{icon} {bat}%", "{icon}"]
-func (f *Format) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.SequenceNode {
+func (f *Format) UnmarshalYAML(n ast.Node) error {
+	if yamlx.IsSeq(n) {
 		var ss []string
-		if err := n.Decode(&ss); err != nil {
+		if err := yamlx.Decode(n, &ss); err != nil {
 			return err
 		}
 		c, err := CompileFormatList(ss)
@@ -234,7 +301,7 @@ func (f *Format) UnmarshalYAML(n *yaml.Node) error {
 		return nil
 	}
 	var s string
-	if err := n.Decode(&s); err != nil {
+	if err := yamlx.Decode(n, &s); err != nil {
 		return err
 	}
 	c, err := CompileFormat(s)
@@ -269,11 +336,21 @@ func (f *Format) Levels() int { return len(f.alts) }
 func (f *Format) Placeholders() []string {
 	seen := make(map[string]bool)
 	var out []string
+	add := func(name string) {
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
 	for _, toks := range f.alts {
 		for _, t := range toks {
-			if t.name != "" && !seen[t.name] {
-				seen[t.name] = true
-				out = append(out, t.name)
+			switch {
+			case t.name != "":
+				add(t.name)
+			case t.x != nil:
+				for _, v := range t.x.vars {
+					add(v)
+				}
 			}
 		}
 	}
@@ -282,23 +359,20 @@ func (f *Format) Placeholders() []string {
 
 func (f *Format) Render(data P) (string, error) {
 	parts, err := f.RenderParts(0, data)
-	if err != nil {
-		return "", err
-	}
 	var b strings.Builder
 	for _, p := range parts {
 		b.WriteString(p.Text)
 	}
-	return b.String(), nil
+	return b.String(), err
 }
 
-// RenderParts renders each elastic placeholder as its own part; everything
+// RenderParts renders each elastic piece as its own part; everything
 // between them coalesces into rigid parts.
 func (f *Format) RenderParts(level int, data P) ([]Part, error) {
 	level = min(max(level, 0), len(f.alts)-1)
-	src := f.srcs[level]
 
 	var out []Part
+	var errs []error
 	var lit strings.Builder
 	var litStyle StyleDelta
 	flush := func() {
@@ -319,28 +393,47 @@ func (f *Format) RenderParts(level int, data P) ([]Part, error) {
 		}
 		lit.WriteString(s)
 	}
-	for _, t := range f.alts[level] {
-		if t.name == "" {
-			writeRigid(t.lit, t.style)
-			continue
-		}
-		v, ok := data[t.name]
-		if !ok {
-			return nil, fmt.Errorf("format %q: no value for placeholder %q", src, t.name)
-		}
-		s, err := formatValue(v, t.spec)
-		if err != nil {
-			return nil, fmt.Errorf("format %q: {%s:%s}: %w", src, t.name, t.spec, err)
-		}
-		if t.shrink == 0 {
-			writeRigid(s, t.style)
-			continue
+	write := func(p Part) {
+		if p.Shrink == 0 {
+			writeRigid(p.Text, p.Style)
+			return
 		}
 		flush()
-		out = append(out, Part{Text: s, Shrink: t.shrink, Style: t.style})
+		out = append(out, p)
+	}
+	for _, t := range f.alts[level] {
+		switch {
+		case t.x != nil:
+			v, err := t.x.eval(data)
+			if err != nil {
+				errs = append(errs, err)
+				writeRigid(failMark, t.style)
+				continue
+			}
+			for _, p := range splitMarks(valueText(v)) {
+				p.Style = p.Style.Over(t.style)
+				write(p)
+			}
+		case t.name != "":
+			v, ok := data[t.name]
+			if !ok {
+				errs = append(errs, fmt.Errorf("{%s}: no value for placeholder %q", t.name, t.name))
+				writeRigid(failMark, t.style)
+				continue
+			}
+			s, err := formatValue(v, t.spec)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("{%s:%s}: %w", t.name, t.spec, err))
+				writeRigid(failMark, t.style)
+				continue
+			}
+			write(Part{Text: s, Shrink: t.shrink, Style: t.style})
+		default:
+			writeRigid(t.lit, t.style)
+		}
 	}
 	flush()
-	return out, nil
+	return out, errors.Join(errs...)
 }
 
 func formatValue(v any, spec string) (string, error) {
@@ -351,7 +444,7 @@ func formatValue(v any, spec string) (string, error) {
 		return timefmt.Format(t, spec), nil
 	}
 	if spec == "" {
-		return fmt.Sprint(v), nil
+		return valueText(v), nil
 	}
 	last := spec[len(spec)-1]
 	if last >= 'a' && last <= 'z' || last >= 'A' && last <= 'Z' {
@@ -368,13 +461,20 @@ func formatValue(v any, spec string) (string, error) {
 // level the layout ends up showing.
 func (f *Format) TimeGranularity() time.Duration {
 	g := time.Duration(0)
+	fold := func(spec string) {
+		if d := StrftimeGranularity(spec); d > 0 && (g == 0 || d < g) {
+			g = d
+		}
+	}
 	for _, toks := range f.alts {
 		for _, t := range toks {
-			if t.name == "" || t.spec == "" || !strings.Contains(t.spec, "%") {
-				continue
-			}
-			if d := StrftimeGranularity(t.spec); d > 0 && (g == 0 || d < g) {
-				g = d
+			switch {
+			case t.x != nil:
+				for _, spec := range t.x.timeSpecs {
+					fold(spec)
+				}
+			case t.name != "" && strings.Contains(t.spec, "%"):
+				fold(t.spec)
 			}
 		}
 	}
@@ -409,270 +509,19 @@ func StrftimeGranularity(layout string) time.Duration {
 	}
 }
 
-// Template is an opt-in Go text/template Formatter for power users; the
-// yaml key is "template". The placeholder data P is the template's dot.
+// in-band markers the shrink and style functions wrap their text in:
 //
-// Like Format it may hold several levels, compiled from a yaml list.
-type Template struct {
-	srcs []string
-	ts   []*template.Template
-}
-
-// in-band markers for template shrink and style helpers:
-//   \x00W<weight>\x01 ... \x00w
-//   \x00S<spec>\x01   ... \x00s
+//	\x00W<weight>\x01 ... \x00w
+//	\x00S<spec>\x01   ... \x00s
 const (
-	shrinkMark = "\x00"
-	markEnd    = "\x01"
+	markOpen = "\x00"
+	markEnd  = "\x01"
 )
 
-var templateFuncs = buildTemplateFuncs()
-
-// go text/template built-ins that sprout must never shadow
-var goTemplateBuiltins = map[string]bool{
-	"and": true, "call": true, "html": true, "index": true, "slice": true,
-	"js": true, "len": true, "not": true, "or": true,
-	"print": true, "printf": true, "println": true, "urlquery": true,
-	"eq": true, "ge": true, "gt": true, "le": true, "lt": true, "ne": true,
-}
-
-func buildTemplateFuncs() template.FuncMap {
-	fm := make(template.FuncMap)
-	h := sprout.New(sprout.WithRegistries(
-		sproutstd.NewRegistry(),
-		sproutstrings.NewRegistry(),
-		sproutnumeric.NewRegistry(),
-		sproutslices.NewRegistry(),
-		sproutconversion.NewRegistry(),
-		sproutmaps.NewRegistry(),
-		sproutregex.NewRegistry(),
-		sprouttime.NewRegistry(),
-	))
-	for k, v := range h.Build() {
-		if goTemplateBuiltins[k] {
-			continue
-		}
-		fm[k] = v
-	}
-
-	// pawbar builtins take precedence over sprout functions
-	fm["shrink"] = func(args ...any) (string, error) {
-		weight, v := 1, any(nil)
-		switch len(args) {
-		case 1:
-			v = args[0]
-		case 2:
-			w, ok := toInt(args[0])
-			if !ok || w <= 0 {
-				return "", fmt.Errorf("shrink: weight must be a positive number, got %v", args[0])
-			}
-			weight, v = w, args[1]
-		default:
-			return "", fmt.Errorf("shrink: want (value) or (weight, value), got %d arguments", len(args))
-		}
-		text := fmt.Sprint(v)
-		return shrinkMark + "W" + strconv.Itoa(weight) + markEnd + text + shrinkMark + "w", nil
-	}
-	fm["style"] = func(spec string, v any) (string, error) {
-		if _, err := ParseStyleDelta(spec); err != nil {
-			return "", fmt.Errorf("style: %w", err)
-		}
-		text := fmt.Sprint(v)
-		return shrinkMark + "S" + spec + markEnd + text + shrinkMark + "s", nil
-	}
-	fm["round"] = func(v any) (int64, error) {
-		switch n := v.(type) {
-		case float64:
-			return int64(math.Round(n)), nil
-		case float32:
-			return int64(math.Round(float64(n))), nil
-		case int:
-			return int64(n), nil
-		case int64:
-			return n, nil
-		default:
-			return 0, fmt.Errorf("round: unsupported type %T", v)
-		}
-	}
-	fm["strftime"] = func(layout string, t time.Time) string {
-		return timefmt.Format(t, layout)
-	}
-	fm["addf"] = func(a, b any) (float64, error) {
-		fa, ok := toFloat(a)
-		if !ok {
-			return 0, fmt.Errorf("addf: unsupported type %T", a)
-		}
-		fb, ok := toFloat(b)
-		if !ok {
-			return 0, fmt.Errorf("addf: unsupported type %T", b)
-		}
-		return fa + fb, nil
-	}
-	fm["subf"] = func(a, b any) (float64, error) {
-		fa, ok := toFloat(a)
-		if !ok {
-			return 0, fmt.Errorf("subf: unsupported type %T", a)
-		}
-		fb, ok := toFloat(b)
-		if !ok {
-			return 0, fmt.Errorf("subf: unsupported type %T", b)
-		}
-		return fa - fb, nil
-	}
-	fm["mulf"] = func(a, b any) (float64, error) {
-		fa, ok := toFloat(a)
-		if !ok {
-			return 0, fmt.Errorf("mulf: unsupported type %T", a)
-		}
-		fb, ok := toFloat(b)
-		if !ok {
-			return 0, fmt.Errorf("mulf: unsupported type %T", b)
-		}
-		return fa * fb, nil
-	}
-	fm["divf"] = func(a, b any) (float64, error) {
-		fa, ok := toFloat(a)
-		if !ok {
-			return 0, fmt.Errorf("divf: unsupported type %T", a)
-		}
-		fb, ok := toFloat(b)
-		if !ok {
-			return 0, fmt.Errorf("divf: unsupported type %T", b)
-		}
-		if fb == 0 {
-			return 0, nil
-		}
-		return fa / fb, nil
-	}
-	fm["clamp"] = func(v, lo, hi any) (float64, error) {
-		fv, ok := toFloat(v)
-		if !ok {
-			return 0, fmt.Errorf("clamp: unsupported type %T", v)
-		}
-		flo, ok := toFloat(lo)
-		if !ok {
-			return 0, fmt.Errorf("clamp: unsupported type %T", lo)
-		}
-		fhi, ok := toFloat(hi)
-		if !ok {
-			return 0, fmt.Errorf("clamp: unsupported type %T", hi)
-		}
-		return min(max(fv, flo), fhi), nil
-	}
-	return fm
-}
-
-// CompileTemplate parses a Go text/template format.
-func CompileTemplate(s string) (*Template, error) {
-	t, err := parseTemplate(s)
-	if err != nil {
-		return nil, err
-	}
-	return &Template{srcs: []string{s}, ts: []*template.Template{t}}, nil
-}
-
-// CompileTemplateList parses a ladder of templates, widest first — the
-// template counterpart of CompileFormatList.
-func CompileTemplateList(ss []string) (*Template, error) {
-	if len(ss) == 0 {
-		return nil, fmt.Errorf("template: a list of templates must not be empty")
-	}
-	out := &Template{srcs: slices.Clone(ss)}
-	for _, s := range ss {
-		t, err := parseTemplate(s)
-		if err != nil {
-			return nil, err
-		}
-		out.ts = append(out.ts, t)
-	}
-	return out, nil
-}
-
-func parseTemplate(s string) (*template.Template, error) {
-	return template.New("format").Funcs(templateFuncs).Parse(s)
-}
-
-// MustTemplate compiles a template and panics on failure.
-func MustTemplate(s string) *Template {
-	t, err := CompileTemplate(s)
-	if err != nil {
-		panic(err)
-	}
-	return t
-}
-
-// UnmarshalYAML accepts a single template or a list of them, widest first.
-func (t *Template) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.SequenceNode {
-		var ss []string
-		if err := n.Decode(&ss); err != nil {
-			return err
-		}
-		c, err := CompileTemplateList(ss)
-		if err != nil {
-			return err
-		}
-		*t = *c
-		return nil
-	}
-	var s string
-	if err := n.Decode(&s); err != nil {
-		return err
-	}
-	c, err := CompileTemplate(s)
-	if err != nil {
-		return err
-	}
-	*t = *c
-	return nil
-}
-
-// String returns the source text the template was compiled from; a ladder
-// renders as its levels in order.
-func (t *Template) String() string {
-	if len(t.srcs) == 1 {
-		return t.srcs[0]
-	}
-	return "[" + strings.Join(t.srcs, ", ") + "]"
-}
-
-func (t *Template) MarshalYAML() (any, error) {
-	if len(t.srcs) == 1 {
-		return t.srcs[0], nil
-	}
-	return t.srcs, nil
-}
-
-// Levels is how many detail levels the template offers.
-func (t *Template) Levels() int { return len(t.ts) }
-
-func (t *Template) Render(data P) (string, error) {
-	parts, err := t.RenderParts(0, data)
-	if err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	for _, p := range parts {
-		b.WriteString(p.Text)
-	}
-	return b.String(), nil
-}
-
-// RenderParts executes the template and splits the `shrink` helper's
-// markers back out. A template without shrink calls is one rigid part.
-func (t *Template) RenderParts(level int, data P) ([]Part, error) {
-	level = min(max(level, 0), len(t.ts)-1)
-	var b strings.Builder
-	if err := t.ts[level].Execute(&b, map[string]any(data)); err != nil {
-		return nil, err
-	}
-	return splitShrink(b.String()), nil
-}
-
-// splitShrink recovers parts marked by the shrink and style helpers.
-// stray or mangled markers are dropped so control bytes never leak.
-func splitShrink(s string) []Part {
-	if !strings.Contains(s, shrinkMark) {
+// splitMarks recovers the parts marked by shrink and style. stray or
+// mangled markers are dropped so control bytes never leak.
+func splitMarks(s string) []Part {
+	if !strings.Contains(s, markOpen) {
 		if s == "" {
 			return nil
 		}
@@ -703,13 +552,20 @@ func splitShrink(s string) []Part {
 		}
 	}
 
+	bad := false
 	for i := 0; i < len(s); {
-		if s[i] != shrinkMark[0] {
+		if s[i] == markEnd[0] {
+			bad = true
+			i++
+			continue
+		}
+		if s[i] != markOpen[0] {
 			lit.WriteByte(s[i])
 			i++
 			continue
 		}
 		if i+1 >= len(s) {
+			bad = true
 			i++
 			continue
 		}
@@ -717,19 +573,23 @@ func splitShrink(s string) []Part {
 		case 'W':
 			end := strings.IndexByte(s[i+2:], markEnd[0])
 			if end < 0 {
-				i++
+				bad = true
+				i += 2
 				continue
 			}
 			w, err := strconv.Atoi(s[i+2 : i+2+end])
 			if err != nil || w <= 0 {
-				i++
+				bad = true
+				i += 2
 				continue
 			}
 			flush()
 			shrinkStack = append(shrinkStack, w)
 			i = i + 2 + end + 1
 		case 'w':
-			if len(shrinkStack) > 0 {
+			if len(shrinkStack) == 0 {
+				bad = true
+			} else {
 				flush()
 				shrinkStack = shrinkStack[:len(shrinkStack)-1]
 			}
@@ -737,76 +597,43 @@ func splitShrink(s string) []Part {
 		case 'S':
 			end := strings.IndexByte(s[i+2:], markEnd[0])
 			if end < 0 {
-				i++
+				bad = true
+				i += 2
 				continue
 			}
 			delta, err := ParseStyleDelta(s[i+2 : i+2+end])
 			if err != nil {
-				i++
+				bad = true
+				i += 2
 				continue
 			}
 			flush()
 			styleStack = append(styleStack, delta.Over(curStyle()))
 			i = i + 2 + end + 1
 		case 's':
-			if len(styleStack) > 0 {
+			if len(styleStack) == 0 {
+				bad = true
+			} else {
 				flush()
 				styleStack = styleStack[:len(styleStack)-1]
 			}
 			i += 2
 		default:
-			i++
+			bad = true
+			i += 2
 		}
 	}
 	flush()
+	if bad || len(shrinkStack) > 0 || len(styleStack) > 0 {
+		// something rewrote the marks; keep the text, drop the structure
+		var b strings.Builder
+		for _, p := range out {
+			b.WriteString(p.Text)
+		}
+		if b.Len() == 0 {
+			return nil
+		}
+		return []Part{{Text: b.String()}}
+	}
 	return out
-}
-
-// toInt coerces a template argument to an int, since template literals
-// arrive as int and pipeline values may be floats.
-func toInt(v any) (int, bool) {
-	switch n := v.(type) {
-	case int:
-		return n, true
-	case int64:
-		return int(n), true
-	case float64:
-		return int(n), n == math.Trunc(n)
-	default:
-		return 0, false
-	}
-}
-
-func toFloat(v any) (float64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return n, true
-	case float32:
-		return float64(n), true
-	case int:
-		return float64(n), true
-	case int8:
-		return float64(n), true
-	case int16:
-		return float64(n), true
-	case int32:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	case uint:
-		return float64(n), true
-	case uint8:
-		return float64(n), true
-	case uint16:
-		return float64(n), true
-	case uint32:
-		return float64(n), true
-	case uint64:
-		return float64(n), true
-	case string:
-		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
-		return f, err == nil
-	default:
-		return 0, false
-	}
 }
