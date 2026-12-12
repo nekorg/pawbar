@@ -30,7 +30,7 @@ type TooltipPadding struct {
 	Y int
 }
 
-// UnmarshalYAML accepts a single int, [y, x], or {x, y}.
+// UnmarshalYAML accepts a single int, [x, y], or {x, y}.
 func (p *TooltipPadding) UnmarshalYAML(n ast.Node) error {
 	switch yamlx.KindOf(n) {
 	case yamlx.Scalar, yamlx.Null:
@@ -49,12 +49,12 @@ func (p *TooltipPadding) UnmarshalYAML(n ast.Node) error {
 			return err
 		}
 		if len(vals) != 2 {
-			return fmt.Errorf("tooltip padding list must have 2 elements [y, x], got %d", len(vals))
+			return fmt.Errorf("tooltip padding list must have 2 elements [x, y], got %d", len(vals))
 		}
 		if vals[0] < 0 || vals[1] < 0 {
 			return fmt.Errorf("tooltip padding cannot be negative")
 		}
-		p.Y, p.X = vals[0], vals[1]
+		p.X, p.Y = vals[0], vals[1]
 		return nil
 	case yamlx.Map:
 		var m struct {
@@ -70,7 +70,7 @@ func (p *TooltipPadding) UnmarshalYAML(n ast.Node) error {
 		p.X, p.Y = m.X, m.Y
 		return nil
 	default:
-		return fmt.Errorf("tooltip padding must be an integer, [y, x], or {x, y}")
+		return fmt.Errorf("tooltip padding must be an integer, [x, y], or {x, y}")
 	}
 }
 
