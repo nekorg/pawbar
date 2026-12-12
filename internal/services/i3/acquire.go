@@ -6,16 +6,24 @@
 
 package i3
 
-import "github.com/nekorg/pawbar/internal/services"
+import (
+	"github.com/nekorg/pawbar/internal/services"
+	"github.com/nekorg/pawbar/pkg/module"
+)
 
-// Acquire returns the shared refcounted i3/sway service, starting it on
-// first use. Call release when done (module Stop hook).
-func Acquire() (*Service, func(), error) {
-	return services.Acquire("i3", func() (*Service, error) {
-		s := &Service{}
-		if err := s.Start(); err != nil {
-			return nil, err
-		}
-		return s, nil
-	})
-}
+// service is the shared refcounted i3/sway service.
+var service = services.New("i3", func() (*Service, error) {
+	s := &Service{}
+	if err := s.Start(); err != nil {
+		return nil, err
+	}
+	return s, nil
+})
+
+// Use returns the shared i3/sway service for a module, released when the
+// module stops.
+func Use(ctx module.Context) (*Service, error) { return service.Use(ctx) }
+
+// Acquire returns the shared i3/sway service for a holder that is not a
+// module. Call release when done.
+func Acquire() (*Service, func(), error) { return service.Acquire() }

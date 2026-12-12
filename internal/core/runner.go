@@ -11,15 +11,18 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/effects"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
 )
@@ -34,15 +37,17 @@ const (
 // runner drives one module instance. Every hook, source delivery, verb and
 // state change executes on its single goroutine via the mailbox.
 type runner struct {
-	eng  *Engine
-	side Side
-	idx  int
+	eng *Engine
+	// pos is the slot, side<<32 | index; reload moves runners matched by
+	// id while their goroutine publishes
+	pos atomic.Uint64
 	// inst is swapped on hot reload (runner goroutine) and read from both
 	// the runner and the main goroutine; access it through in().
 	inst atomic.Pointer[config.Instance]
 
-	mod module.Module
-	ctx *module.Ctx
+	mod   module.Instance
+	hooks module.Hooks
+	ctx   *module.CtxCore
 
 	mailbox  chan func()
 	done     chan struct{}
@@ -82,13 +87,19 @@ type cfgEffect struct {
 func newRunner(eng *Engine, side Side, idx int, inst *config.Instance) *runner {
 	r := &runner{
 		eng:     eng,
-		side:    side,
-		idx:     idx,
 		mailbox: make(chan func(), mailboxCap),
 		done:    make(chan struct{}),
 	}
+	r.moveTo(side, idx)
 	r.inst.Store(inst)
 	return r
+}
+
+func (r *runner) moveTo(side Side, idx int) { r.pos.Store(uint64(side)<<32 | uint64(uint32(idx))) }
+
+func (r *runner) slot() SlotRef {
+	p := r.pos.Load()
+	return SlotRef{Side(p >> 32), int(uint32(p))}
 }
 
 // in returns the runner's current instance configuration.
@@ -126,8 +137,8 @@ func (r *runner) applyPending() {
 	if !p.onConfig {
 		return
 	}
-	if rc, ok := r.mod.(module.Reconfigurer); ok {
-		if err := rc.OnConfig(r.ctx); err != nil {
+	if r.hooks.Config != nil {
+		if err := r.hooks.Config(r.ctx); err != nil {
 			r.eng.log.Error().Str("module", p.inst.Name).Msgf("OnConfig: %v; restarting", err)
 			r.eng.requestRestart(r)
 		}
@@ -150,7 +161,8 @@ func (r *runner) start() {
 		r.park(err.Error())
 		return
 	}
-	r.ctx = module.NewCtx(hostFor(r), opts)
+	r.hooks = r.mod.Hooks()
+	r.ctx = module.NewCtxCore(hostFor(r), opts)
 
 	r.subsMu.Lock()
 	r.open = true
@@ -250,8 +262,8 @@ func (r *runner) settle() {
 			return
 		}
 		r.ctx.SetOptions(opts)
-		if so, ok := r.mod.(module.StateObserver); ok {
-			so.OnState(r.ctx)
+		if r.hooks.State != nil {
+			r.hooks.State(r.ctx)
 		}
 	}
 	r.eng.log.Warn().Str("module", r.in().Name).Msg("state churn: OnState kept flipping states, giving up")
@@ -263,7 +275,7 @@ func (r *runner) render() {
 		return
 	}
 	seenCfgFx := map[string]bool{}
-	w := module.NewWriter(func(extra []string) module.Resolved {
+	w := module.NewWriterCore(func(extra []string) module.Resolved {
 		states := r.active
 		if len(extra) > 0 {
 			states = append(slices.Clone(r.active), extra...)
@@ -305,10 +317,24 @@ func (r *runner) render() {
 	r.mod.Render(w)
 	r.prevCfgFx = seenCfgFx
 	if err := w.Err(); err != nil {
-		r.eng.log.Error().Str("module", r.in().Name).Msgf("render: %v", err)
+		// a broken brace fails every frame; say it once per config
+		for _, line := range strings.Split(err.Error(), "\n") {
+			key := "render\x00" + line
+			if r.fxWarned[key] || len(r.fxWarned) >= maxWarned {
+				continue
+			}
+			if r.fxWarned == nil {
+				r.fxWarned = map[string]bool{}
+			}
+			r.fxWarned[key] = true
+			r.eng.log.Error().Str("module", r.in().Name).Msgf("render: %s", line)
+		}
 	}
 	r.publish(w.Levels())
 }
+
+// cap on remembered warnings, in case messages carry changing values
+const maxWarned = 256
 
 func (r *runner) warnEffect(key, format string, args ...any) {
 	if r.fxWarned[key] {
@@ -418,7 +444,8 @@ func (r *runner) publish(segs [][]module.Segment) {
 	}
 	r.segsMu.Unlock()
 	if !same {
-		r.eng.push(r, Update{Side: r.side, Index: r.idx, Levels: segs})
+		at := r.slot()
+		r.eng.push(r, Update{Side: at.Side, Index: at.Index, Levels: segs})
 	}
 }
 
@@ -487,7 +514,7 @@ func (r *runner) stop() {
 		r.eng.log.Warn().Str("module", r.in().Name).Msgf("stop: goroutine did not settle in %v, releasing anyway", stopTimeout)
 	}
 
-	if st, ok := r.mod.(module.Stopper); ok {
+	if r.ctx != nil {
 		fin := make(chan struct{})
 		go func() {
 			defer close(fin)
@@ -496,7 +523,11 @@ func (r *runner) stop() {
 					r.eng.log.Error().Str("module", r.in().Name).Str("stack", string(debug.Stack())).Msgf("Stop panic: %v", p)
 				}
 			}()
-			st.Stop(r.ctx)
+			// services taken with Use release after Stop, even if it panics
+			defer r.ctx.Teardown()
+			if r.hooks.Stop != nil {
+				r.hooks.Stop(r.ctx)
+			}
 		}()
 		select {
 		case <-fin:
@@ -557,6 +588,31 @@ func (h host) Go(fn func()) {
 		}()
 		fn()
 	}()
+}
+
+func (h host) Menus() menu.Menus {
+	if h.r.eng.env.Menus == nil {
+		return noMenus{}
+	}
+	return h.r.eng.env.Menus(h.r, h.Go)
+}
+
+func (h host) Monitor() module.Monitor {
+	if h.r.eng.env.Monitor == nil {
+		return module.Monitor{}
+	}
+	return h.r.eng.env.Monitor()
+}
+
+// noMenus is a bar without menus, as in tests and previews.
+type noMenus struct{}
+
+var errNoMenus = errors.New("this bar has no menus")
+
+func (noMenus) Open(menu.Anchor, menu.Spec) error      { return errNoMenus }
+func (noMenus) OpenList(menu.Anchor, *menu.List) error { return errNoMenus }
+func (noMenus) OpenListH(menu.Anchor, *menu.List) (menu.ListHandle, error) {
+	return nil, errNoMenus
 }
 
 func (h host) SubscriptionAdded(s *module.Subscription) {

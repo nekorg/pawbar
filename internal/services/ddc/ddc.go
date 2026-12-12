@@ -65,13 +65,19 @@ type Service struct {
 	workers map[string]*worker
 }
 
-// Acquire returns the shared DDC service. It performs no I/O: probing costs
-// seconds and belongs on a worker goroutine, not on whoever acquires first.
-func Acquire() (*Service, func(), error) {
-	return services.Acquire("ddc", func() (*Service, error) {
-		return &Service{workers: make(map[string]*worker)}, nil
-	})
-}
+// service is the shared refcounted DDC service. starting it does no I/O:
+// probing takes seconds and belongs on a worker goroutine.
+var service = services.New("ddc", func() (*Service, error) {
+	return &Service{workers: make(map[string]*worker)}, nil
+})
+
+// Use returns the shared DDC service for a module, released when the
+// module stops.
+func Use(ctx module.Context) (*Service, error) { return service.Use(ctx) }
+
+// Acquire returns the shared DDC service for a holder that is not a
+// module. Call release when done.
+func Acquire() (*Service, func(), error) { return service.Acquire() }
 
 // Watch returns a source of state for d, starting its worker on first use.
 // It never blocks: the probe result arrives as the first Event.

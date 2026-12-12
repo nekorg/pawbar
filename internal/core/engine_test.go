@@ -25,31 +25,29 @@ func (m *testMod) note(s string) {
 	m.mu.Unlock()
 }
 
-func (m *testMod) Init(ctx *module.Ctx) error {
+var busy = module.State("busy", "")
+
+func (m *testMod) Init(ctx *module.Ctx[module.None]) error {
 	module.On(ctx, module.Chan(testFeed), func(s string) {
 		m.note("feed:" + s)
-		ctx.SetState("busy", s == "busy")
-	})
-	ctx.HandleVerb("do-it", func(a module.VerbArgs) error {
-		m.note("verb:" + a.Region)
-		return m.verbErr
+		busy.Set(ctx, s == "busy")
 	})
 	m.note("init")
 	return nil
 }
 
-func (m *testMod) Render(w *module.Writer) {
+func (m *testMod) Render(w *module.Writer[module.None]) {
 	m.mu.Lock()
 	n := len(m.events)
 	m.mu.Unlock()
 	w.Raw(fmt.Sprintf("t%d", n), module.Region("r1"))
 }
 
-func (m *testMod) OnHover(ctx *module.Ctx, entered bool, region string) {
+func (m *testMod) OnHover(ctx *module.Ctx[module.None], entered bool, region string) {
 	m.note(fmt.Sprintf("hover:%v:%s", entered, region))
 }
 
-func (m *testMod) Stop(ctx *module.Ctx) { m.note("stop") }
+func (m *testMod) Stop(*module.Ctx[module.None]) { m.note("stop") }
 
 var (
 	testFeed    = make(chan string, 8)
@@ -59,20 +57,19 @@ var (
 
 func testRegister() {
 	registerT.Do(func() {
-		module.Register(module.Def{
-			Name: "coretest",
-			New:  func() module.Module { testModInst = &testMod{}; return testModInst },
-			States: []module.StateDef{
-				{Name: "busy"},
-			},
-			Verbs: []module.VerbDef{{Name: "do-it"}},
+		module.Define(func() *testMod { testModInst = &testMod{}; return testModInst }, module.Def{
+			Name:   "coretest",
+			States: []module.StateDef{busy},
 			Defaults: []byte(`
 states:
   busy: { fg: "#ff0000" }
 on:
   left: do-it
 `),
-		})
+		}, module.Verb("do-it", "", func(m *testMod, a module.VerbArgs) error {
+			m.note("verb:" + a.Region)
+			return m.verbErr
+		}))
 	})
 }
 
@@ -85,7 +82,7 @@ func startTestEngine(t *testing.T, yamlSrc string) (*Engine, *config.Bar) {
 	if len(issues) > 0 {
 		t.Fatalf("config issues: %v", issues.Err())
 	}
-	e := New(bar, zerolog.New(zerolog.NewTestWriter(t)))
+	e := New(bar, zerolog.New(zerolog.NewTestWriter(t)), Env{})
 	e.Start()
 	t.Cleanup(e.Stop)
 	return e, bar
@@ -203,7 +200,7 @@ func TestEngineUnknownModuleChips(t *testing.T) {
 	if len(issues) == 0 {
 		t.Fatal("expected issues")
 	}
-	e := New(bar, zerolog.New(zerolog.NewTestWriter(t)))
+	e := New(bar, zerolog.New(zerolog.NewTestWriter(t)), Env{})
 	e.Start()
 	t.Cleanup(e.Stop)
 

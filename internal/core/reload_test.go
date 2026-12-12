@@ -16,10 +16,10 @@ type reconfMod struct {
 	failOnConfig atomic.Bool
 }
 
-func (m *reconfMod) Init(ctx *module.Ctx) error { return nil }
-func (m *reconfMod) Render(w *module.Writer)    { w.Raw("rc") }
+func (m *reconfMod) Init(*module.Ctx[module.None]) error  { return nil }
+func (m *reconfMod) Render(w *module.Writer[module.None]) { w.Raw("rc") }
 
-func (m *reconfMod) OnConfig(ctx *module.Ctx) error {
+func (m *reconfMod) OnConfig(*module.Ctx[module.None]) error {
 	m.reconfigured.Add(1)
 	if m.failOnConfig.Load() {
 		return errFail
@@ -39,9 +39,8 @@ func (e errTest) Error() string { return string(e) }
 
 func rcRegister() {
 	registerRC.Do(func() {
-		module.Register(module.Def{
+		module.Define(func() *reconfMod { reconfModInst = &reconfMod{}; return reconfModInst }, module.Def{
 			Name: "coretest-rc",
-			New:  func() module.Module { reconfModInst = &reconfMod{}; return reconfModInst },
 		})
 	})
 }
@@ -158,5 +157,37 @@ func TestSnapshotsReseedAfterReload(t *testing.T) {
 	})
 	if seen != 1 {
 		t.Fatalf("kept runner's snapshot must survive reload, got %d snapshots", seen)
+	}
+}
+
+func TestReloadMatchesIDsAcrossSides(t *testing.T) {
+	e, _ := startTestEngine(t, "left: [coretest]\nright:\n  - coretest: {id: keep}\n  - coretest\n")
+	waitUpdate(t, e, 2*time.Second)
+
+	moved, plainL, plainR := e.sides[Right][0], e.sides[Left][0], e.sides[Right][1]
+	// the id'd entry moves to the middle and an entry is inserted in front
+	// of the un-id'd one on the right: neither may restart
+	e.Reload(compileBar(t, "left: [coretest]\nmiddle:\n  - coretest: {id: keep}\nright: [coretest]\n"))
+	if e.sides[Middle][0] != moved {
+		t.Fatal("id'd runner was not moved to its new side")
+	}
+	if got := moved.slot(); got != (SlotRef{Middle, 0}) {
+		t.Fatalf("moved runner thinks it is at %+v", got)
+	}
+	if e.sides[Left][0] != plainL || e.sides[Right][0] != plainR {
+		t.Fatal("un-id'd runners were not matched among themselves")
+	}
+
+	// dropping the id breaks the match: the entry restarts
+	e.Reload(compileBar(t, "left: [coretest]\nmiddle: [coretest]\nright: [coretest]\n"))
+	if e.sides[Middle][0] == moved {
+		t.Fatal("runner kept after its id was removed")
+	}
+}
+
+func TestDuplicateIDsAreIssues(t *testing.T) {
+	f, _ := config.Load([]byte("left:\n  - coretest: {id: a}\n  - group: {id: a, modules: [coretest]}\n"), "")
+	if _, ci := config.Compile(f); len(ci) != 1 {
+		t.Fatalf("want one duplicate id issue, got %v", ci.Err())
 	}
 }

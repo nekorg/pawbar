@@ -9,29 +9,27 @@ import (
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/pkg/module/fx"
 	"github.com/rs/zerolog"
 )
 
 type fxMod struct {
-	fx *module.Effect
+	fx *fx.MeterEffect
 }
 
-func (m *fxMod) Init(ctx *module.Ctx) error {
-	m.fx = ctx.Effect("meter")
-	m.fx.SetState("level", 0.5)
+func (m *fxMod) Init(ctx *module.Ctx[module.None]) error {
+	m.fx = fx.Meter(ctx)
+	m.fx.SetLevel(0.5)
 	return nil
 }
 
-func (m *fxMod) Render(w *module.Writer) {
-	w.Text(module.P{}, module.Use(m.fx))
+func (m *fxMod) Render(w *module.Writer[module.None]) {
+	w.Text(module.None{}, module.Use(m.fx))
 }
 
 func TestBlockEffectsAttachOverrideAndSuppress(t *testing.T) {
 	if _, ok := module.Lookup("corefx"); !ok {
-		module.Register(module.Def{
-			Name: "corefx",
-			New:  func() module.Module { return &fxMod{} },
-		})
+		module.Define(func() *fxMod { return &fxMod{} }, module.Def{Name: "corefx"})
 	}
 	res, err := effects.Install(effects.Options{
 		Dir:     filepath.Join(t.TempDir(), "fx"),
@@ -68,7 +66,7 @@ left:
 		t.Fatalf("compile: %v", ci)
 	}
 
-	eng := New(bar, zerolog.New(io.Discard))
+	eng := New(bar, zerolog.New(io.Discard), Env{})
 	eng.SetEffects(res.Set)
 	eng.Start()
 	t.Cleanup(eng.Stop)
@@ -127,7 +125,7 @@ type dynMod struct {
 	pct int
 }
 
-func (m *dynMod) Init(ctx *module.Ctx) error {
+func (m *dynMod) Init(ctx *module.Ctx[module.None]) error {
 	src := module.NewSource(func(emit func(int)) (module.Conn, error) {
 		done := make(chan struct{})
 		go func() {
@@ -146,17 +144,14 @@ func (m *dynMod) Init(ctx *module.Ctx) error {
 	return nil
 }
 
-func (m *dynMod) Render(w *module.Writer) {
+func (m *dynMod) Render(w *module.Writer[module.P]) {
 	w.Text(module.P{"pct": m.pct})
 }
 
 func TestDynamicEffectTemplateBinding(t *testing.T) {
 	ch := make(chan int, 4)
 	if _, ok := module.Lookup("coredynfx"); !ok {
-		module.Register(module.Def{
-			Name: "coredynfx",
-			New:  func() module.Module { return &dynMod{ch: ch, pct: 75} },
-		})
+		module.Define(func() *dynMod { return &dynMod{ch: ch, pct: 75} }, module.Def{Name: "coredynfx"})
 	}
 	res, err := effects.Install(effects.Options{
 		Dir:     filepath.Join(t.TempDir(), "fx"),
@@ -183,8 +178,8 @@ left:
       effects:
         meter:
           strength: 0.5
-          level: "{{ divf .pct 100 }}"
-          tint: '{{ if lt .pct 20 }}@red{{ else }}@green{{ end }}'
+          level: "{pct / 100}"
+          tint: "{pct < 20 ? '@red' : '@green'}"
 `
 	f, issues := config.Load([]byte(src), "test.yaml")
 	if len(issues) != 0 {
@@ -195,7 +190,7 @@ left:
 		t.Fatalf("compile: %v", ci)
 	}
 
-	eng := New(bar, zerolog.New(io.Discard))
+	eng := New(bar, zerolog.New(io.Discard), Env{})
 	eng.SetEffects(res.Set)
 	eng.Start()
 	t.Cleanup(eng.Stop)
@@ -231,10 +226,7 @@ left:
 
 func TestApplyEffectsLiveRebind(t *testing.T) {
 	if _, ok := module.Lookup("corefx"); !ok {
-		module.Register(module.Def{
-			Name: "corefx",
-			New:  func() module.Module { return &fxMod{} },
-		})
+		module.Define(func() *fxMod { return &fxMod{} }, module.Def{Name: "corefx"})
 	}
 	res, err := effects.Install(effects.Options{
 		Dir:     filepath.Join(t.TempDir(), "fx"),
@@ -262,7 +254,7 @@ left:
 	}
 
 	// start with nil effects (async startup mode)
-	eng := New(bar, zerolog.New(io.Discard))
+	eng := New(bar, zerolog.New(io.Discard), Env{})
 	eng.Start()
 	t.Cleanup(eng.Stop)
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // lingerDelay keeps a service alive briefly after its last release so a
@@ -150,4 +151,29 @@ func stopIfIdle(a *acquired) {
 			logging.Log.Warn().Msgf("service %s: stop: %v", a.name, err)
 		}
 	}
+}
+
+// Handle is a typed registry handle for one shared service.
+type Handle[S any] struct {
+	name  string
+	start func() (S, error)
+}
+
+// New declares the shared service name, started by start on first use.
+func New[S any](name string, start func() (S, error)) Handle[S] {
+	return Handle[S]{name: name, start: start}
+}
+
+// Acquire is Acquire for this service, for holders that are not modules.
+func (h Handle[S]) Acquire() (S, func(), error) { return Acquire(h.name, h.start) }
+
+// Use acquires the service for a module instance and releases it when the
+// instance stops.
+func (h Handle[S]) Use(ctx module.Context) (S, error) {
+	svc, release, err := h.Acquire()
+	if err != nil {
+		return svc, err
+	}
+	ctx.Core().OnTeardown(release)
+	return svc, nil
 }

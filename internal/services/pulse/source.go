@@ -11,17 +11,22 @@ import (
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
-// Acquire returns the shared refcounted pulse service, starting it on
-// first use. Call release when done (module Stop hook).
-func Acquire() (*PulseService, func(), error) {
-	return services.Acquire("pulse", func() (*PulseService, error) {
-		p := &PulseService{}
-		if err := p.Start(); err != nil {
-			return nil, err
-		}
-		return p, nil
-	})
-}
+// service is the shared refcounted pulse service.
+var service = services.New("pulse", func() (*PulseService, error) {
+	p := &PulseService{}
+	if err := p.Start(); err != nil {
+		return nil, err
+	}
+	return p, nil
+})
+
+// Use returns the shared pulse service for a module, released when the
+// module stops.
+func Use(ctx module.Context) (*PulseService, error) { return service.Use(ctx) }
+
+// Acquire returns the shared pulse service for a holder that is not a
+// module. Call release when done.
+func Acquire() (*PulseService, func(), error) { return service.Acquire() }
 
 // Sinks is a typed source of state snapshots from an acquired service.
 // Each subscription issues its own listener and detaches it on stop, so

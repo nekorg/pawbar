@@ -25,11 +25,8 @@ import (
 )
 
 const (
-	// Event turns the pipeline on for one panel, see katnip.Kitty.ShaderEvent.
+	// Event turns the pipeline on for one panel, see katnip.Panel.Event.
 	Event = "pawbar-fx"
-	// Env is set on a panel's environment to the pipeline's directory when
-	// its kitty loaded the pipeline.
-	Env = "PAWBAR_SHADERS"
 
 	// bump when moduleSource changes what it generates, it voids cached checks
 	genVersion = 8

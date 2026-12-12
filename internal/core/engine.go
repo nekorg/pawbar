@@ -12,6 +12,7 @@ import (
 
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/effects"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/module"
 	"github.com/rs/zerolog"
 	"go.rockorager.dev/vaxis"
@@ -61,9 +62,20 @@ type Engine struct {
 
 	// read by runners; swapped via SetEffects or ApplyEffects
 	effects atomic.Pointer[effects.Set]
-	factory func(*config.Instance) module.Module
+	factory func(*config.Instance) module.Instance
 	vars    atomic.Pointer[map[string]string]
 	barFont atomic.Pointer[module.FontSpec]
+	env     Env
+}
+
+// Env is what modules can reach of the bar they live on.
+type Env struct {
+	// Menus returns the menu opener for one module instance. owner tells
+	// instances apart for toggling; spawn runs blocking work off the
+	// module goroutine.
+	Menus func(owner any, spawn func(func())) menu.Menus
+	// Monitor returns the bar's monitor as it is now.
+	Monitor func() module.Monitor
 }
 
 // Vars returns the active theme variable map (without leading @).
@@ -107,7 +119,7 @@ func (e *Engine) ApplyEffects(s *effects.Set) {
 }
 
 // overrides module instantiation for deterministic preview fixtures.
-func (e *Engine) SetModuleFactory(fn func(*config.Instance) module.Module) { e.factory = fn }
+func (e *Engine) SetModuleFactory(fn func(*config.Instance) module.Instance) { e.factory = fn }
 
 // finds the first slot matching name (or name#n for the nth occurrence, 1-based).
 func (e *Engine) FindSlot(name string) (Side, int, bool) {
@@ -145,9 +157,10 @@ func (e *Engine) FindSlot(name string) (Side, int, bool) {
 }
 
 // New builds an engine for a compiled bar. Call Start to launch modules.
-func New(bar *config.Bar, log zerolog.Logger) *Engine {
+func New(bar *config.Bar, log zerolog.Logger, env Env) *Engine {
 	e := &Engine{
 		log:      log,
+		env:      env,
 		updates:  make(chan Update, 64),
 		restarts: make(chan SlotRef, 16),
 	}
@@ -212,7 +225,7 @@ func (e *Engine) SlotHandlesButton(side Side, idx int, btn string) bool {
 	if r == nil || r.broken.Load() {
 		return false
 	}
-	if _, ok := r.mod.(module.MouseHandler); ok {
+	if r.hooks.Mouse != nil {
 		return true
 	}
 	return len(r.in().On[btn]) > 0
@@ -315,7 +328,7 @@ func (e *Engine) Interactive(side Side, idx int) bool {
 	if r == nil || r.broken.Load() {
 		return false
 	}
-	if _, ok := r.mod.(module.MouseHandler); ok {
+	if r.hooks.Mouse != nil {
 		return true
 	}
 	for btn, acts := range r.in().On {
@@ -386,8 +399,8 @@ func (e *Engine) setHover(cur *runner, region string) {
 		}
 		prev.post(func() {
 			prev.setState(config.HoverState, false)
-			if ho, ok := prev.mod.(module.HoverObserver); ok {
-				ho.OnHover(prev.ctx, false, prevRegion)
+			if prev.hooks.Hover != nil {
+				prev.hooks.Hover(prev.ctx, false, prevRegion)
 			}
 		})
 		e.runActionsOff(prev)
@@ -396,8 +409,8 @@ func (e *Engine) setHover(cur *runner, region string) {
 		entered := cur != prev
 		cur.post(func() {
 			cur.setState(config.HoverState, true)
-			if ho, ok := cur.mod.(module.HoverObserver); ok {
-				ho.OnHover(cur.ctx, true, region)
+			if cur.hooks.Hover != nil {
+				cur.hooks.Hover(cur.ctx, true, region)
 			}
 		})
 		if entered {
@@ -418,7 +431,7 @@ func (e *Engine) setPressed(r *runner, on bool) {
 }
 
 func (e *Engine) postMouse(r *runner, ev vaxis.Mouse, btn, kind, region string) {
-	if _, ok := r.mod.(module.MouseHandler); !ok {
+	if r.hooks.Mouse == nil {
 		return
 	}
 	m := module.Mouse{
@@ -430,8 +443,8 @@ func (e *Engine) postMouse(r *runner, ev vaxis.Mouse, btn, kind, region string) 
 		YPixel: ev.YPixel,
 	}
 	r.post(func() {
-		if mh, ok := r.mod.(module.MouseHandler); ok {
-			mh.OnMouse(r.ctx, m)
+		if r.hooks.Mouse != nil {
+			r.hooks.Mouse(r.ctx, m)
 		}
 	})
 }

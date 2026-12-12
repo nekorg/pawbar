@@ -12,7 +12,6 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/nekorg/pawbar/internal/config"
-	"github.com/nekorg/pawbar/pkg/module"
 	"github.com/rs/zerolog"
 )
 
@@ -84,7 +83,7 @@ func (e *Engine) Restarts() <-chan SlotRef { return e.restarts }
 
 func (e *Engine) requestRestart(r *runner) {
 	select {
-	case e.restarts <- SlotRef{r.side, r.idx}:
+	case e.restarts <- r.slot():
 	default:
 	}
 }
@@ -105,8 +104,10 @@ func (e *Engine) RestartSlot(s SlotRef) {
 	nr.start()
 }
 
-// Reload applies a newly compiled bar, positionally diffing each side
-// against the running slots:
+// Reload applies a newly compiled bar, matching each new entry to a
+// running slot: entries with an id: to the runner with that id on any
+// side, the rest by position among the entries without one on the same
+// side. Then for a match:
 //
 //   - same name, same hash  → keep the runner; swap the compiled tables in
 //     place (they may embed a changed theme)
@@ -114,8 +115,7 @@ func (e *Engine) RestartSlot(s SlotRef) {
 //     implements Reconfigurer, restart otherwise
 //   - anything else         → stop the old slot, start the new one
 //
-// Reordering entries therefore restarts them; positional diffing is the
-// predictable trade for short bar lists. Main goroutine only.
+// Main goroutine only.
 func (e *Engine) Reload(bar *config.Bar) {
 	e.PointerLeft()
 	v := bar.Vars
@@ -127,39 +127,59 @@ func (e *Engine) Reload(bar *config.Bar) {
 		e.barFont.Store(nil)
 	}
 	newInsts := [3][]*config.Instance{bar.Left, bar.Middle, bar.Right}
-	var starts []*runner
 
-	for s := range e.sides {
-		old, insts := e.sides[s], newInsts[s]
-		next := make([]*runner, len(insts))
+	byID := map[string]*runner{}
+	var plain [3][]*runner
+	for s, side := range e.sides {
+		for _, r := range side {
+			if id := r.in().ID; id != "" {
+				byID[id] = r
+			} else {
+				plain[s] = append(plain[s], r)
+			}
+		}
+	}
+
+	used := map[*runner]bool{}
+	var next [3][]*runner
+	var starts []*runner
+	for s, insts := range newInsts {
+		next[s] = make([]*runner, len(insts))
+		k := 0
 		for i, inst := range insts {
 			var o *runner
-			if i < len(old) {
-				o = old[i]
+			if inst.ID != "" {
+				o = byID[inst.ID]
+			} else {
+				if k < len(plain[s]) {
+					o = plain[s][k]
+				}
+				k++
 			}
 			switch {
 			case o != nil && canKeep(o, inst):
 				o.applyConfig(inst, false)
-				next[i] = o
 			case o != nil && canReconfigure(o, inst):
 				o.applyConfig(inst, true)
-				next[i] = o
 			default:
-				if o != nil {
-					o.stop()
-				}
-				nr := newRunner(e, Side(s), i, inst)
-				next[i] = nr
-				starts = append(starts, nr)
+				o = newRunner(e, Side(s), i, inst)
+				starts = append(starts, o)
+			}
+			used[o] = true
+			o.moveTo(Side(s), i)
+			next[s][i] = o
+		}
+	}
+	for _, side := range e.sides {
+		for _, r := range side {
+			if !used[r] {
+				r.stop()
 			}
 		}
-		for i := len(insts); i < len(old); i++ {
-			old[i].stop()
-		}
-		e.mu.Lock()
-		e.sides[s] = next
-		e.mu.Unlock()
 	}
+	e.mu.Lock()
+	e.sides = next
+	e.mu.Unlock()
 
 	for _, r := range starts {
 		r.start()
@@ -177,6 +197,5 @@ func canReconfigure(o *runner, inst *config.Instance) bool {
 	if cur.Name != inst.Name || cur.Err != nil || inst.Err != nil || o.broken.Load() {
 		return false
 	}
-	_, ok := o.mod.(module.Reconfigurer)
-	return ok
+	return o.hooks.Config != nil
 }

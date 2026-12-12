@@ -11,17 +11,22 @@ import (
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
-// Acquire returns the shared refcounted sni service, starting it on first
-// use. Call release when done (module Stop hook).
-func Acquire() (*Service, func(), error) {
-	return services.Acquire("sni", func() (*Service, error) {
-		s := &Service{}
-		if err := s.Start(); err != nil {
-			return nil, err
-		}
-		return s, nil
-	})
-}
+// service is the shared refcounted sni service.
+var service = services.New("sni", func() (*Service, error) {
+	s := &Service{}
+	if err := s.Start(); err != nil {
+		return nil, err
+	}
+	return s, nil
+})
+
+// Use returns the shared sni service for a module, released when the
+// module stops.
+func Use(ctx module.Context) (*Service, error) { return service.Use(ctx) }
+
+// Acquire returns the shared sni service for a holder that is not a
+// module. Call release when done.
+func Acquire() (*Service, func(), error) { return service.Acquire() }
 
 // Events is a typed source of item events from an acquired service. Each
 // subscription issues its own listener and detaches it on stop, so a

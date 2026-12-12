@@ -212,3 +212,12 @@ func builtinDecl(name string, src []byte) (Decl, bool) {
 	d.State = slices.Clone(d.State)
 	return d, true
 }
+
+// BuiltinDecls returns the shipped builtins' declarations, by name.
+func BuiltinDecls() map[string]Decl {
+	out := make(map[string]Decl, len(staticBuiltins))
+	for name, sb := range staticBuiltins {
+		out[name] = sb.decl
+	}
+	return out
+}

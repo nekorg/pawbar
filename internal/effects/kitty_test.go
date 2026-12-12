@@ -5,6 +5,7 @@ package effects
 import (
 	"image"
 	"image/png"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nekorg/katnip"
 	"go.rockorager.dev/vaxis"
 )
 
@@ -24,9 +24,11 @@ import (
 
 const (
 	childEnv = "PAWBAR_FX_CHILD"
-	appID    = "pawbar-fx-test"
-	glowX0   = 400
-	glowX1   = 800
+	// fxEnv carries the pipeline directory to the child
+	fxEnv  = "PAWBAR_FX_DIR"
+	appID  = "pawbar-fx-test"
+	glowX0 = 400
+	glowX1 = 800
 	// bars paints tint over every 100 px whose byte is set
 	barsSrc = `#language slang 2026
 import pawbar_v1;
@@ -153,7 +155,7 @@ func TestMain(m *testing.M) {
 // child draws a line of text and, while dir/cmd says "on", the glow under
 // [glowX0, glowX1).
 func child(dir string) error {
-	set, err := Load(os.Getenv(Env))
+	set, err := Load(os.Getenv(fxEnv))
 	if err != nil {
 		return err
 	}
@@ -162,8 +164,9 @@ func child(dir string) error {
 		return err
 	}
 	defer vx.Close()
-	k := katnip.NewSelfKitty(vx.ControlWriter())
-	if err := k.ShaderEvent(Event); err != nil {
+	// in-band remote control: the child is the panel's own program
+	ev := `{"cmd":"action","version":[0,42,2],"no_response":true,"payload":{"action":"shader_event ` + Event + `"}}`
+	if _, err := io.WriteString(vx.ControlWriter(), "\x1bP@kitty-cmd"+ev+"\x1b\\"); err != nil {
 		return err
 	}
 	painter := NewPainter(vx, set)
@@ -349,7 +352,7 @@ func startPanel(t *testing.T, list []Effect, persist bool) *kharness {
 	self, _ := os.Executable()
 	h.send("off")
 	env := h.env
-	h.env = append(append([]string{}, env...), childEnv+"="+h.dir, Env+"="+o.Dir)
+	h.env = append(append([]string{}, env...), childEnv+"="+h.dir, fxEnv+"="+o.Dir)
 	args := []string{"--config", "NONE", "--class", appID, "-o", res.Override, "-o", "allow_remote_control=yes",
 		"-o", "linux_display_server=wayland", "-o", "confirm_os_window_close=0"}
 	if g := os.Getenv("PAWBAR_FX_GPU"); g != "" {
