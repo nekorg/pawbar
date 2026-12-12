@@ -42,6 +42,7 @@ type tooltipCtrl struct {
 	hasPending bool
 	lastCol    int
 	lastRow    int
+	lastLeft   bool
 	hasCol     bool
 }
 
@@ -77,9 +78,9 @@ func (c *tooltipCtrl) nextDeadline() (time.Time, bool) {
 	return c.pendingDue, true
 }
 
-func (c *tooltipCtrl) onHover(col, row, yPx, cw int, lay *tui.Layout, bar *config.Bar, now time.Time) {
-	c.lastCol, c.lastRow, c.hasCol = col, row, true
-	key, tip, x0, x1, ok := resolveTooltipAt(col, row, cw, lay, bar)
+func (c *tooltipCtrl) onHover(col, row int, leftHalf bool, yPx, cw int, lay *tui.Layout, bar *config.Bar, now time.Time) {
+	c.lastCol, c.lastRow, c.lastLeft, c.hasCol = col, row, leftHalf, true
+	key, tip, x0, x1, ok := resolveTooltipAt(col, row, leftHalf, cw, lay, bar)
 	if !ok || tip == nil || tip.Empty() {
 		c.hide()
 		return
@@ -116,7 +117,7 @@ func (c *tooltipCtrl) onRefresh(yPx, cw int, lay *tui.Layout, bar *config.Bar, n
 	if !c.open && !c.hasPending {
 		return
 	}
-	c.onHover(c.lastCol, c.lastRow, yPx, cw, lay, bar, now)
+	c.onHover(c.lastCol, c.lastRow, c.lastLeft, yPx, cw, lay, bar, now)
 }
 
 func (c *tooltipCtrl) onTick(now time.Time, bar *config.Bar) {
@@ -142,9 +143,9 @@ func (c *tooltipCtrl) showNow(key tooltipTarget, tip *module.TooltipContent, at 
 	c.m.ShowTooltip(at, toWireTooltip(tip), compileTooltipTheme(bar.Menus, tip))
 }
 
-func resolveTooltipAt(col, row, cw int, lay *tui.Layout, bar *config.Bar) (tooltipTarget, *module.TooltipContent, int, int, bool) {
-	if tip, x0, x1, ok := lay.TooltipAtRow(col, row, cw); ok {
-		hit, _ := lay.HitAtRow(col, row, true)
+func resolveTooltipAt(col, row int, leftHalf bool, cw int, lay *tui.Layout, bar *config.Bar) (tooltipTarget, *module.TooltipContent, int, int, bool) {
+	if tip, x0, x1, ok := lay.TooltipAtRow(col, row, leftHalf, cw); ok {
+		hit, _ := lay.HitAtRow(col, row, leftHalf)
 		return tooltipTarget{kind: 1, side: hit.Side, index: hit.Index, region: hit.Region}, tip, x0, x1, true
 	}
 	groups := lay.GroupAncestors(lay.GroupAtRow(col, row))

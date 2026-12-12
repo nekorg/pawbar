@@ -228,6 +228,25 @@ func TestGapDonatesHitArea(t *testing.T) {
 	}
 }
 
+// tooltips must follow the same half-gap donation as clicks. the pointer
+// gliding in from the left lands on the gap's right half first; if that
+// finds no tooltip, the hover dedupe never asks again.
+func TestGapDonatesTooltip(t *testing.T) {
+	t.Parallel()
+	lay := setup(t, " ", []slot{{text: "cpu"}, {text: "ram"}})
+	tip := &module.TooltipContent{Lines: [][]module.TooltipSpan{{{Text: "tip"}}}}
+	lay.SetSnapshot(0, 1, [][]module.Segment{{{Content: module.Text{S: "ram"}, Tooltip: tip}}})
+	copy(lay.state[0], runsCells(lay.flatten(0)))
+
+	const gapCol = 3
+	if got, _, _, ok := lay.TooltipAtRow(gapCol, 0, false, 10); !ok || got != tip {
+		t.Errorf("right half of the gap: got %v ok=%v, want ram's tooltip", got, ok)
+	}
+	if _, _, _, ok := lay.TooltipAtRow(gapCol, 0, true, 10); ok {
+		t.Errorf("left half of the gap belongs to cpu, which has no tooltip")
+	}
+}
+
 func TestIconsTakeTwoColumns(t *testing.T) {
 	t.Parallel()
 	lay := New(nil, nil, 20, config.BarSettings{}, vaxis.Style{})

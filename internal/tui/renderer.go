@@ -435,8 +435,16 @@ func (lay *Layout) HitAt(col int, leftHalf bool) (Hit, bool) {
 // of the cell the pointer is on: a spacer cell donates its module-facing
 // half to an adjacent non-spacer module, widening that module's hitbox.
 func (lay *Layout) HitAtRow(col, row int, leftHalf bool) (Hit, bool) {
+	c, ok := lay.pointedCell(col, row, leftHalf)
+	return c.hit, ok && c.hasMod
+}
+
+// pointedCell is the cell the pointer counts as being on: a spacer hands
+// its half to the module beside it. hit testing and tooltips both go
+// through here so they never disagree about which module is hovered.
+func (lay *Layout) pointedCell(col, row int, leftHalf bool) (cell, bool) {
 	if row < 0 || row >= len(lay.state) || col < 0 || col >= len(lay.state[row]) {
-		return Hit{}, false
+		return cell{}, false
 	}
 	rowCells := lay.state[row]
 	c := rowCells[col]
@@ -448,11 +456,11 @@ func (lay *Layout) HitAtRow(col, row int, leftHalf bool) (Hit, bool) {
 		if nbr >= 0 && nbr < len(rowCells) {
 			n := rowCells[nbr]
 			if n.hasMod && !n.isSpacer {
-				return n.hit, true
+				return n, true
 			}
 		}
 	}
-	return c.hit, c.hasMod
+	return c, true
 }
 
 // Span is the columns [c0, c1) of the interactive unit behind hit, as of the
@@ -673,18 +681,13 @@ func (lay *Layout) GroupSpanPx(groupID, cw int) (x0, x1 int, ok bool) {
 	return x0, x1, true
 }
 
-// TooltipAt returns the segment tooltip at col on row 0 along with the hovered
-// region/slot pixel bounds [x0, x1) for horizontal centering.
-func (lay *Layout) TooltipAt(col, cw int) (*module.TooltipContent, int, int, bool) {
-	return lay.TooltipAtRow(col, 0, cw)
-}
-
 // returns the segment tooltip at (col, row) along with horizontal bounds [x0, x1).
-func (lay *Layout) TooltipAtRow(col, row, cw int) (*module.TooltipContent, int, int, bool) {
-	if row < 0 || row >= len(lay.state) || col < 0 || col >= len(lay.state[row]) || cw <= 0 {
+// leftHalf resolves spacers the same way HitAtRow does.
+func (lay *Layout) TooltipAtRow(col, row int, leftHalf bool, cw int) (*module.TooltipContent, int, int, bool) {
+	c, ok := lay.pointedCell(col, row, leftHalf)
+	if !ok || cw <= 0 {
 		return nil, 0, 0, false
 	}
-	c := lay.state[row][col]
 	if c.tooltip == nil || c.tooltip.Empty() || !c.hasMod || c.isSpacer {
 		return nil, 0, 0, false
 	}

@@ -782,7 +782,7 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 		}
 	}
 	if ev.EventType == vaxis.EventMotion {
-		l.tooltips.onHover(ev.Col, ev.Row, ev.YPixel, l.cellWidthPx(), lay, cfg, now)
+		l.tooltips.onHover(ev.Col, ev.Row, leftHalf, ev.YPixel, l.cellWidthPx(), lay, cfg, now)
 		l.tipAt.arm(l.tooltips.nextDeadline())
 		for _, gid := range groups {
 			if slices.Contains(prevGroups, gid) {
