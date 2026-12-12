@@ -314,7 +314,7 @@ func (s *supervisor) reloadSelection() bool {
 	s.reportPendingEffects()
 	if dir := f.Bar.ResolveEffectsDir(configPath()); dir != s.effectsDir {
 		s.effectsDir = dir
-		s.log.Info().Msgf("config: bar.effects_dir is now %s, restart pawbar for it to apply", dir)
+		s.log.Info().Msgf("config: bar.shaders.effects_dir is now %s, restart pawbar for it to apply", dir)
 	}
 	if !f.Bar.FullscreenReveal.Equal(s.fullscreenReveal) {
 		s.syncFullscreenReveal(f.Bar.FullscreenReveal)

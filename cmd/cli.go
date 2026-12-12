@@ -94,7 +94,7 @@ func Pawbar() {
 func newParser(c *cli, stdout, stderr io.Writer) *kong.Kong {
 	return kong.Must(c,
 		kong.Name("pawbar"),
-		kong.Description("A kitty-powered status bar for wayland compositors."),
+		kong.Description("A status bar where every surface is a kitty window."),
 		kong.Writers(stdout, stderr),
 		kong.ConfigureHelp(kong.HelpOptions{Compact: true}),
 		kong.Exit(func(code int) { panic(kongExit(code)) }),

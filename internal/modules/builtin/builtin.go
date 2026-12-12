@@ -5,8 +5,8 @@
 // SPDX-License-Identifier: bsd
 
 // Package builtin registers every built-in module with the SDK registry.
-// The main package blank-imports it; ported module packages get added to
-// the import list below as the migration progresses.
+// The main package blank-imports it; a new module's package goes in the
+// import list below.
 package builtin
 
 import (
@@ -33,7 +33,7 @@ import (
 
 func init() {
 	// gap is the only punctuation module: written between two entries it
-	// overrides bar.gap at that join, and `- gap: ""` joins them flush.
+	// overrides bar.layout.gap at that join, and `- gap: ""` joins them flush.
 	// It replaces the old sep and space, which differed only in default
 	// text; config.removedModules points the way for existing configs.
 	module.Register(module.Spacer("gap", " "))
