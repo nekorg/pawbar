@@ -2,14 +2,19 @@
 prev:
   text: 'Modules'
   link: '/docs/modules'
-next: false
+next:
+  text: 'CLI'
+  link: '/docs/cli'
 ---
 # Shader effects
 
-pawbar can run [Slang](https://shader-slang.org/) post-processing shaders over
-the bar through kitty's custom shader pipeline. Effects are scoped to
-individual modules or interactive regions, configured in `pawbar.yaml`, and can
-be extended with your own `.slang` files.
+Yes, your status bar can run GPU shaders. No, nobody needed this. pawbar
+runs [Slang](https://shader-slang.org/) post-processing shaders over the bar
+through kitty's custom shader pipeline: a ripple where you click, a glow
+under what you hover, a spring when you switch workspaces. Effects are
+scoped to individual modules or interactive regions, configured in
+`pawbar.yaml`, and extensible with your own `.slang` files. All of it is
+off by default and costs nothing until you turn it on.
 
 # Enabling
 
@@ -20,7 +25,10 @@ bar:
   shaders:
     enabled: true
     compile_all: false
-  # effects_dir: ""   # defaults to effects/ next to pawbar.yaml
+    async: false
+    prewarm_kitty: true
+    prewarm_unused: false
+    effects_dir: ""     # defaults to effects/ next to pawbar.yaml
 ```
 
 Requirements:
@@ -30,7 +38,7 @@ Requirements:
 - kitty 0.49 or newer.
 
 When either is missing, pawbar reports why in its log, in a desktop
-notification, and in `pawbar --check`, then runs normally without effects.
+notification, and in `pawbar config check`, then runs normally without effects.
 
 The shorthand `shaders: true` enables shaders and uses the default
 `compile_all: false`. Pawbar compiles the effects required by the startup
@@ -38,11 +46,23 @@ config, including effects used by module defaults, states, menus, tooltips,
 and configured outputs. Set `compile_all: true` to compile all built-in and
 user effects at startup so they can be enabled during a config reload.
 
+| key | default | meaning |
+|---|---|---|
+| `compile_all` | `false` | compile every built-in and user effect, not just the ones the config uses |
+| `async` | `false` | on a cold cache, start the bar without effects and switch them on once compiled, instead of waiting |
+| `prewarm_kitty` | `true` | with `async`, also warm kitty's own shader cache in the background so the switch is quick |
+| `prewarm_unused` | `false` | after startup, compile the effects the config does not use into the cache, so enabling one later is fast |
+| `effects_dir` | `""` | where user `*.slang` files live; relative paths resolve against `pawbar.yaml` |
+
+`pawbar shaders warmup` does the same compiling ahead of time, with no bar
+running: run it after an upgrade or a `.slang` edit and the next start is
+warm. `--all` also covers unused effects.
+
 The first start with a new set of effects takes longer while `slangc` checks
 the effects and kitty compiles the pipeline. Later starts reuse the caches
 under `$XDG_CACHE_HOME/pawbar/effects` and `$XDG_CACHE_HOME/pawbar/shaders`.
 
-Restart pawbar after changing `bar.shaders`, `bar.effects_dir`, or a `.slang`
+Restart pawbar after changing `bar.shaders`, `bar.shaders.effects_dir`, or a `.slang`
 file, or requesting an effect outside the startup set. Parameter changes and
 switches between effects already in the pipeline take effect on config reload.
 Pawbar watches `effects_dir` and notifies you when a `.slang` file changes.
@@ -58,7 +78,7 @@ to the largest window ever created, so pawbar enables persist only on kitty
 newer than 0.51.1.
 
 If you run kitty built from master or a patched distro build that still reports
-0.51.1, set `PAWBAR_KITTY_PERSIST=1` in pawbar's environment to enable persist
+0.51.1, set `PAWBAR_KITTY_PERSIST=on` in pawbar's environment to enable persist
 (or `PAWBAR_KITTY_PERSIST=0` to force it off).
 
 Without persist:
@@ -70,7 +90,7 @@ Without persist:
 
 # Configuring effects
 
-Every [block](/docs/configuration#blocks-style--format) accepts an `effects:`
+Every [block](/docs/configuration#blocks) accepts an `effects:`
 key, so effects work in `theme.defaults`, per module entry, and inside `states:`.
 
 ```yaml
@@ -99,7 +119,7 @@ right:
 
 ## Syntax
 
-`effects:` accepts four forms:
+`effects:` accepts three forms:
 
 - **Single name:** `effects: ripple` enables that effect with its default
   parameters.
@@ -133,7 +153,7 @@ parameter without rewriting the rest:
     states:
       muted:
         effects:
-          meter: { tint: "@warn" }
+          meter: { tint: "@warning" }
 ```
 
 Using `effects: none` (or `false`/`~`) at a higher layer drops everything below
@@ -178,7 +198,7 @@ selected via `bar.fullscreen_reveal.effect`.
 # Writing custom effects
 
 Drop flat `*.slang` files into the `effects/` directory next to `pawbar.yaml`
-(or wherever `bar.effects_dir` points). The filename stem becomes the effect
+(or wherever `bar.shaders.effects_dir` points). The filename stem becomes the effect
 name (`pulse.slang` is referenced as `pulse`). Giving a file the same name as a
 built-in effect (such as `glow.slang`) overrides that built-in.
 
@@ -317,3 +337,6 @@ against every shader target your installed kitty can link (for example both
 GLSL and SPIR-V on kitty 1.0). If one effect fails to compile or breaks a
 contract rule, pawbar logs the compiler error, sends a notification, leaves
 only that effect out, and loads the rest.
+
+Made something pretty? Send a PR. Made something that hurts to look at?
+Send that too, we have `reveal.holo` already.

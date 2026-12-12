@@ -36,7 +36,8 @@ save it and the bar reloads. the rest is in the
 
 ### requirements
 
-* (build) go 1.27.4+, make, cargo. yes there's rust in here. no i won't apologize.
+* (build) go 1.27.4+, make, a C compiler, cargo. yes there's rust in here. no i won't
+  apologize.
 * (runtime) kitty 0.42.2+, 0.49+ for shaders
 * (runtime) harfbuzz, freetype, fontconfig. if you don't have these, how are you
   reading this

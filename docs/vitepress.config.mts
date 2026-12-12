@@ -42,28 +42,45 @@ export default defineConfig({
         base: '/docs/modules',
         link: '/',
         items: [
-          { text: 'Backlight', link: '#backlight' }, 
-          { text: 'Battery', link: '#battery' }, 
-          { text: 'Bluetooth', link: '#bluetooth' }, 
-          { text: 'Clock', link: '#clock' }, 
-          { text: 'CPU', link: '#cpu' }, 
-          { text: 'Custom', link: '#custom' }, 
-          { text: 'Disk', link: '#disk' }, 
-          { text: 'Idle Inhibitor', link: '#idleInhibitor' }, 
-          { text: 'Locale', link: '#locale' }, 
-          { text: 'Mpris', link: '#mpris' }, 
-          { text: 'RAM', link: '#ram' }, 
-          { text: 'Window Title', link: '#title' }, 
-          { text: 'Tray', link: '#tray' }, 
-          { text: 'Volume', link: '#volume' }, 
-          { text: 'Wi-Fi', link: '#wifi' }, 
-          { text: 'Workspace', link: '#ws' }, 
+          { text: 'Backlight', link: '#backlight' },
+          { text: 'Battery', link: '#battery' },
+          { text: 'Bluetooth', link: '#bluetooth' },
+          { text: 'Clock', link: '#clock' },
+          { text: 'CPU', link: '#cpu' },
+          { text: 'Custom', link: '#custom' },
+          { text: 'Disk', link: '#disk' },
+          { text: 'Gap', link: '#gap' },
+          { text: 'Idle Inhibitor', link: '#idleinhibitor' },
+          { text: 'Locale', link: '#locale' },
+          { text: 'Mpris', link: '#mpris' },
+          { text: 'Power Profiles', link: '#powerprofiles' },
+          { text: 'RAM', link: '#ram' },
+          { text: 'Session Controls', link: '#sessioncontrols' },
+          { text: 'Window Title', link: '#title' },
+          { text: 'Tray', link: '#tray' },
+          { text: 'Volume', link: '#volume' },
+          { text: 'Wi-Fi', link: '#wifi' },
+          { text: 'Workspace', link: '#ws' },
         ]
       },
       {
         text: 'Effects',
         link: '/docs/effects',
-      }
+      },
+      {
+        text: 'CLI',
+        link: '/docs/cli',
+      },
+      {
+        text: 'FAQ',
+        link: '/docs/faq',
+      },
+      {
+        text: 'Developing',
+        items: [
+          { text: 'Writing a module', link: '/docs/writing-a-module' },
+        ]
+      },
     ],
 
     socialLinks: [

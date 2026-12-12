@@ -9,20 +9,44 @@ next:
 
 # Module reference
 
-Every module accepts the common [block keys](/docs/configuration#blocks-style--format)
-(`fg`, `bg`, `effects`, `format`, ...), a `states:` mapping and an `on:` mapping.
-This page lists what each module adds on top: its options, placeholders,
-condition states and verbs. A few modules also drive built-in
-[shader effects](/docs/effects) (`ws` drives `spring`; `volume` and `backlight`
-drive `meter`).
+Every module here ships with defaults that work, so `- battery` is a
+complete entry and this page is for when you want more than "it works".
 
-Each section starts with the module's **shipped defaults**: the yaml file
-embedded in pawbar that forms the bottom layer of the cascade for that
-module. It is real config in exactly the syntax you write; a bare module
-name behaves exactly as if you pasted it. Print it any time with
-`pawbar defaults <name>`, override any key in your entry, unbind a shipped
-`on:` binding with `~`, or drop the whole layer with `defaults: false`
-(see [configuration](/docs/configuration#shipped-defaults)).
+| module | shows |
+|---|---|
+| [`backlight`](#backlight) | screen brightness, internal panels and DDC/CI monitors |
+| [`battery`](#battery) | battery level via upower |
+| [`bluetooth`](#bluetooth) | adapter and device status via bluez |
+| [`clock`](#clock) | date and time, plus a calendar menu |
+| [`cpu`](#cpu) | cpu usage |
+| [`custom`](#custom) | your own text, states and bindings |
+| [`disk`](#disk) | filesystem usage |
+| [`gap`](#gap) | punctuation between modules |
+| [`idleinhibitor`](#idleinhibitor) | keep the system awake |
+| [`locale`](#locale) | current locale |
+| [`mpris`](#mpris) | media player status |
+| [`powerprofiles`](#powerprofiles) | power profile via power-profiles-daemon |
+| [`ram`](#ram) | memory usage |
+| [`sessioncontrols`](#sessioncontrols) | lock, logout, shutdown menu |
+| [`title`](#title) | focused window title |
+| [`tray`](#tray) | status notifier tray, with menus |
+| [`volume`](#volume) | default sink volume, plus a device picker |
+| [`wifi`](#wifi) | wifi status via NetworkManager |
+| [`ws`](#ws) | workspaces |
+
+Every module also takes the common [block keys](/docs/configuration#blocks)
+(`fg`, `bg`, `format`, `tooltip`, `effects`, ...), a `states:` mapping and
+an `on:` mapping. Each section below lists what the module adds: options,
+placeholders, condition states and verbs. `ws` drives the `spring`
+[shader effect](/docs/effects); `volume` and `backlight` drive `meter`.
+
+Each section opens with the module's **shipped defaults**: the yaml file
+embedded in pawbar that forms the bottom layer of its cascade. It is real
+config in exactly the syntax you write, and a bare module name behaves as
+if you pasted it. Print it with `pawbar config defaults <name>`, override
+any key in your entry, unbind a shipped `on:` binding with `~`, or drop the
+whole layer with `defaults: false` (see
+[Shipped defaults](/docs/configuration#shipped-defaults)).
 
 ## `backlight`
 
@@ -77,7 +101,7 @@ any configuration:
 3. Otherwise fall back to whatever backlight device exists.
 
 Step 1 comes first on purpose. A laptop panel usually exposes an I2C channel
-too — its DisplayPort AUX line — and talking DDC/CI to it does nothing good,
+too (its DisplayPort AUX line), and talking DDC/CI to it does nothing good,
 so an attached backlight device always wins.
 
 A monitor that is not answering DDC/CI yet does not settle the question. Many
@@ -106,7 +130,7 @@ that gets noticed. Internal panels do emit udev events and ignore `poll`.
 ### Permissions
 
 Internal panels need no setup. pawbar asks logind to write the brightness,
-which any active session may do — no group, no udev rule, no polkit prompt.
+which any active session may do: no group, no udev rule, no polkit prompt.
 On a system without logind it writes `/sys/class/backlight/*/brightness`
 directly, which needs membership in `video`, and falls back to `brightnessctl`
 if that is installed.
@@ -123,7 +147,7 @@ writing `/dev/i2c-*`.
 
 2. Grant access, either way:
 
-   - **Easiest — install `ddcutil` (2.0 or newer).** Its udev rules tag
+   - **Easiest: install `ddcutil` (2.0 or newer).** Its udev rules tag
      display I2C devices with `uaccess`, so the logged-in user gets an ACL
      automatically, with no group to join and no logout. Check it took with
      `getfacl /dev/i2c-*`.
@@ -500,7 +524,7 @@ minus `path` (and with its own default `icon`).
 ## `gap`
 
 The punctuation between modules. Written between two entries it overrides
-[`bar.gap`](/docs/configuration#bar) at that one join, and `- gap: ""` puts
+[`bar.layout.gap`](/docs/configuration#layout) at that one join, and `- gap: ""` puts
 its neighbours flush together.
 
 Shipped defaults are just a format:
@@ -514,12 +538,12 @@ and block keys style it like any other module:
 
 ```yaml
 - gap: ""                                # neighbours flush together
-- gap: "   "                             # wider than bar.gap, here only
+- gap: "   "                             # wider than the layout gap, here only
 - gap: " · "                             # a divider
 - gap: { format: " │ ", fg: "@cool" }    # a styled divider
 ```
 
-An automatic `bar.gap` is never inserted next to a `gap` entry, so writing
+An automatic `bar.layout.gap` is never inserted next to a `gap` entry, so writing
 one replaces it at that join rather than doubling up on it.
 
 `gap` replaces the old `sep` and `space` modules, which were the same module
@@ -758,7 +782,7 @@ to it:
     monitor: all
 ```
 
-Exactly one workspace in the session is `active` — the one with keyboard
+Exactly one workspace in the session is `active`: the one with keyboard
 focus. The workspace displayed on each *other* monitor is `visible`, so
 the bar on the screen you are not typing on still marks where you are.
 
@@ -780,3 +804,7 @@ right click:
     on:
       right: { cycle: [focus] }
 ```
+
+Missing a module? [Write one](/docs/writing-a-module). It's a Go file, a
+yaml file and an afternoon, assuming the daemon you are talking to has
+documentation. It won't.

@@ -5,120 +5,178 @@ next:
 ---
 # Configuration
 
-pawbar reads `~/.config/pawbar/pawbar.yaml` (override with `PAWBAR_CONFIG` or
-`--config`). The file is hot-reloaded: save it and the bar updates in place.
+One yaml file, hot-reloaded, with every problem reported at its line and
+column. No templating language, no plugin manager, no "just source this
+lua file". You write what you want different from the defaults and leave
+the rest alone.
 
-A config has six top-level sections, all optional:
+pawbar reads `$XDG_CONFIG_HOME/pawbar/pawbar.yaml`, which is usually
+`~/.config/pawbar/pawbar.yaml`, or whatever `--config` or `PAWBAR_CONFIG`
+names. Six top-level sections, all optional:
 
 ```yaml
 bar:      # bar-global settings
-theme:    # variables and bar-wide default styling
+theme:    # variables, bar-wide default styling, menu styling
 left:     # modules anchored left
 middle:   # modules centered
 right:    # modules anchored right
 outputs:  # per-monitor overrides of everything above
 ```
 
-Every problem in the config is reported with its file position and a
-"did you mean" hint. By default a broken module entry renders as an error
-chip (`⚠name`) while the rest of the bar runs; set `bar.strict: true`
-(or pass `--strict`) to refuse to start instead. `pawbar --check`
-validates the config and exits; `pawbar --resolved` prints the fully
-merged per-slot configuration for cascade debugging.
+Every issue comes with its position and a "did you mean" where one fits.
+A broken module entry draws as an error chip (`⚠name`) and the rest of
+the bar runs; set `bar.strict: true` or pass `--strict` to refuse to start
+instead. `pawbar config check` validates and exits, `pawbar config
+resolved` prints the fully merged configuration of every slot. See
+[CLI](/docs/cli).
 
 # `bar`
 
+Every key, at its default:
+
 ```yaml
 bar:
-  gap: " "
-  shrink_min: 3
-  truncate_priority: [right, left, middle]
-  enable_ellipsis: true
-  ellipsis: "…"
+  layout:
+    edge: top
+    height: 1
+    rows: 1
+    margin: 0
+    exclusive_zone: auto
+    gap: ""
+  overflow:
+    priority: [right, left, middle]
+    ellipsis: "…"
+    shrink_min: 3
+  bg: ""
+  opacity: ~
+  font: ""
+  effects: ~
+  text:
+    baseline_nudge: 0
+  motion:
+    hover_in: 45ms
+    hover_out: 90ms
+    press: 30ms
+    spring: { stiffness: 260 }
   strict: false
   defaults: true
   outputs: all
   exit_without_monitors: false
   shaders: false
-  effects_dir: ""
-  font: ""
-  text: {}
-  kitty: {}
-  menus: {}
   fullscreen_reveal: false
+  kitty:
+    config: inherit
+    overrides: []
+    command: kitty
+  menus:
+    target: 2
 ```
 
-- `gap`: inserted between adjacent modules on a side, so you don't have to
-  spell one out between every pair. Empty (the default) keeps modules flush.
-  Automatic gaps are layout rather than modules: they are never added at a
-  side's edge, never next to an explicit [`gap` entry](#separators-and-gaps),
-  and they take `theme.defaults` styling; for anything else, write the join
-  out.
-- `shrink_min`: the floor, in columns, that an
-  [elastic placeholder](#elastic-text) is never shrunk below.
-- `truncate_priority`: which anchors keep their content when the bar
-  overflows; earlier wins. Must list all three. A middle block never leaves
-  its centred columns, so a long left module can cover it and it will simply
-  not draw; put `middle` first if something there must always be visible.
-- `enable_ellipsis` / `ellipsis`: mark truncation points.
-- `strict`: any config issue aborts startup (and rejects hot reloads).
-- `defaults`: set `false` to drop every module's
-  [shipped defaults](#shipped-defaults) bar-wide.
-- `outputs`: which monitors get a bar. See [Monitors](#monitors).
-- `exit_without_monitors`: leave instead of waiting when the compositor
-  reports no monitors at all. See [Monitors](#monitors).
-- `shaders` turns on kitty custom shader effects. Use `true` or a map with
-  `enabled: true`. By default, pawbar compiles the effects required by the
-  startup config. Set `bar.shaders.compile_all: true` to compile all built-in
-  and user effects. Restart pawbar to change this setting or load an effect
-  outside the startup set. Shaders are compiled by `slangc`, from the `shader-slang` package
-  (or whatever `$SLANGC` names), and need kitty 0.49 or newer (kitty newer than
-  0.51.1, or `PAWBAR_KITTY_PERSIST=1`, for stateful/history effects). When a
-  requirement is missing pawbar says so in its log, in a notification and in
-  `pawbar --check`, and runs without effects. With shaders off,
-  `custom_shaders` from your `kitty.conf` also run on
-  the bar and menus: kitty has no value that clears the option, so use
-  `kitty.config: none` if they get in the way. See
-  [Shader effects](/docs/effects).
-- `effects_dir`: directory containing user `*.slang` shader files. Empty (the
-  default) uses an `effects/` folder next to `pawbar.yaml`. Changing this or
-  editing `.slang` files needs a restart of pawbar. See
-  [Writing custom effects](/docs/effects#writing-custom-effects).
-- `font`: the font family every panel draws with. Unset (the default) takes
-  whatever your `kitty.conf` says. See [Complex scripts](#complex-scripts).
-- `text`: how text a terminal cell grid cannot hold is drawn. See
-  [Complex scripts](#complex-scripts).
-- `kitty`: how many kitty processes the bars and menus run in, and how they
-  are configured. See [Processes and memory](#processes-and-memory).
-- `menus`: how many menu panels are kept warm. See
-  [Processes and memory](#processes-and-memory).
-- `fullscreen_reveal`: reveal the bar above fullscreen windows when hovering
-  the top edge of the screen. Off by default. Set `true` for the defaults, or a
-  mapping to tune the timings and animation (hot-reloaded in place):
+## `layout`
 
-  ```yaml
-  bar:
-    fullscreen_reveal:
-      enabled: true        # default when written as a mapping
-      delay: 200ms         # top-edge hover dwell before revealing the bar
-      hide_delay: 250ms    # grace period after leaving the bar before hiding it
-      duration: 220ms      # shader animation length for both reveal and hide
-      effect: beam         # beam, drop, holo, slide, none, or { name: { param: val } }
-  ```
+Where the bar sits and how big it is.
 
-  On Hyprland and Sway/i3, the top-edge trigger is armed only on monitors
-  currently showing a true fullscreen window (maximized windows with the bar
-  still visible are excluded). On other Wayland compositors, it falls back to
-  pointer-crossing detection and parks the trigger while the pointer is on the
-  bar. Opening a menu from a revealed bar keeps the bar visible until the menu
-  closes.
+| key | default | meaning |
+|---|---|---|
+| `edge` | `top` | `top`, `bottom`, `left` or `right` |
+| `height` | `rows` | thickness in cells (`2`) or logical pixels (`"36px"`) |
+| `rows` | `1` | logical cell rows, 1 to 8 |
+| `margin` | `0` | offset from the monitor edges in logical pixels: one int for every side, or `{top, bottom, left, right}` |
+| `exclusive_zone` | `auto` | space the compositor reserves for the bar: `auto`, `none`, or an int |
+| `gap` | `""` | inserted between adjacent non-empty modules on a side |
 
-  When `bar.shaders: true`, the reveal and hide transitions run `effect` over
-  the full bar (`reveal.beam`, `reveal.drop`, `reveal.holo`, `reveal.slide`,
-  or any custom `.slang` shader from `effects_dir`). Short names `beam`,
-  `drop`, `holo`, and `slide` resolve to their `reveal.*` built-ins; set
-  `effect: none` or `duration: 0s` for an instant toggle. See
-  [Shader effects](/docs/effects#built-in-effects).
+`gap` saves spelling one out between every pair; empty keeps modules
+flush. Automatic gaps are layout, not modules: they never land at a side's
+edge, never next to an explicit [`gap` entry](#separators-and-gaps), and
+they take `theme.defaults` styling. For anything fancier, write the join
+out.
+
+## `overflow`
+
+What gives when the sides do not fit.
+
+| key | default | meaning |
+|---|---|---|
+| `priority` | `[right, left, middle]` | which anchors keep their content; earlier wins, all three required |
+| `ellipsis` | `"…"` | marks truncation points; `false` turns it off |
+| `shrink_min` | `3` | floor, in columns, an [elastic placeholder](#elastic-text) never shrinks below |
+
+A middle block never leaves its centred columns, so a long left side can
+cover it and it simply will not draw. Put `middle` first if something
+there must always be visible. The full order of events is in
+[Elastic text](#elastic-text).
+
+## Look
+
+| key | default | meaning |
+|---|---|---|
+| `bg` | kitty's | bar background: `#rrggbb[aa]`, `@var`, a color name, or `transparent` |
+| `opacity` | kitty's | background opacity of the bar window, `0` to `1` |
+| `font` | kitty's | font family every panel draws with; see [Complex scripts](#complex-scripts) |
+| `effects` | none | shader effects over the whole bar; see [Shader effects](/docs/effects) |
+| `text.baseline_nudge` | `0` | shift drawn complex-script runs by this many pixels, -64 to 64 |
+
+## `motion`
+
+Timing for shader easing and the rect springs effects like `spring` ride.
+
+| key | default | meaning |
+|---|---|---|
+| `hover_in` | `45ms` | ease into hover (`c.hover` in shaders) |
+| `hover_out` | `90ms` | ease out of hover |
+| `press` | `30ms` | ease into press (`c.press`) |
+| `spring.stiffness` | `260` | spring stiffness for `active_rect` and `hover_rect` |
+| `spring.damping` | critical | spring damping; unset is `2 * sqrt(stiffness)`, no overshoot |
+
+## Behaviour
+
+| key | default | meaning |
+|---|---|---|
+| `strict` | `false` | any config issue aborts startup and rejects hot reloads |
+| `defaults` | `true` | `false` drops every module's [shipped defaults](#shipped-defaults) bar-wide |
+| `outputs` | `all` | which monitors get a bar; see [Monitors](#monitors) |
+| `exit_without_monitors` | `false` | exit instead of waiting when the compositor reports no monitors |
+| `kitty` | | the kitty instance; see [Processes and memory](#processes-and-memory) |
+| `menus` | | the warm menu pool; see [Processes and memory](#processes-and-memory) |
+
+## `shaders`
+
+Turns on kitty custom shader effects: `true`, or a mapping with
+`enabled: true` and its settings. They need `slangc` and kitty 0.49 or
+newer; without either, pawbar says so in its log, in a notification and in
+`pawbar config check`, and runs without effects. The settings, caching and
+restart rules are in [Shader effects](/docs/effects#enabling).
+
+With shaders off, `custom_shaders` from your `kitty.conf` run on the bar
+and menus too. kitty has no value that clears that option, so use
+`kitty.config: none` if they get in the way.
+
+## `fullscreen_reveal`
+
+Shows the bar above fullscreen windows while the pointer dwells on the top
+edge of the screen. Off by default; `true` takes the defaults below, a
+mapping tunes them. Changes apply on reload.
+
+```yaml
+bar:
+  fullscreen_reveal:
+    enabled: true      # implied by writing a mapping
+    delay: 200ms       # dwell on the edge before revealing
+    hide_delay: 250ms  # grace period after the pointer leaves the bar
+    duration: 220ms    # animation length, reveal and hide
+    effect: beam       # beam, drop, holo, slide, none, or { name: { param: value } }
+```
+
+On Hyprland and sway/i3 the trigger is armed only on monitors showing a
+true fullscreen window; a maximized window with the bar still visible does
+not count. Other compositors fall back to pointer-crossing detection and
+park the trigger while the pointer is on the bar. A menu opened from a
+revealed bar keeps it up until the menu closes.
+
+With shaders on, the transitions run `effect` over the whole bar. `beam`,
+`drop`, `holo` and `slide` are short for the `reveal.*` built-ins, and any
+user shader works too. `effect: none` or `duration: 0s` makes it instant.
+See [Built-in effects](/docs/effects#built-in-effects).
 
 # `theme`
 
@@ -129,194 +187,100 @@ theme:
     warn: orange
   defaults:
     fg: "@accent"
-    bold: false
     states:
-      hover: { bold: true }     # applies to every module's hover
+      hover: { bold: true }    # every module's hover
+  menus:
+    bg: "#1a1b26"
+    states:
+      hover: { bg: "@accent", fg: "@black" }
 ```
 
-- `vars`: named values. Reference them anywhere with `@name`. Built-in
-  color names (`@urgent`, `@good`, `@color112`, ...) still work where your
-  vars don't shadow them.
-- `defaults`: a [block](#blocks-style--format) applied to every module,
-  plus per-state blocks under `states:`.
+- `vars`: named values, referenced anywhere as `@name`. The built-in names
+  `@default`, `@urgent`, `@error`, `@warning`, `@active`, `@cool`,
+  `@special`, `@black`, `@good` and `@color0` to `@color255` work wherever
+  your vars do not shadow them.
+- `defaults`: a [block](#blocks) applied to every module, plus per-state
+  blocks under `states:`.
+- `menus`: the look of every menu and tooltip panel.
+
+## `theme.menus`
+
+| key | meaning |
+|---|---|
+| `bg`, `fg` | item colors; `bg` also fills the panel |
+| `bold`, `italic`, `underline`, `dim` | item attributes |
+| `opacity` | panel background opacity, `0` to `1` |
+| `padding` | cell padding inside the panel: int, `[x, y]`, or `{x, y}` |
+| `effects` | shader effects over menu panels |
+| `states.hover`, `states.pressed`, `states.disabled` | item style in that state, over the base |
+| `separator.fg` | separator row color |
 
 # Monitors
 
-One `pawbar` runs the whole desktop: it starts a bar on every monitor,
-pinned to it, and keeps them in step with the compositor. Plug a monitor
-in and its bar appears; unplug it and the bar goes away and comes back
-with the monitor. You never run pawbar twice — a second one refuses to
-start, because it would stack a duplicate bar on every screen.
-
-Pick which monitors get a bar with `bar.outputs`:
+One pawbar runs the whole desktop. It puts a bar on every monitor, pinned
+to it, and follows the compositor: plug a monitor in and its bar appears,
+unplug it and the bar goes with it. Run it once. A second instance refuses
+to start, because the alternative is two bars on every screen and a very
+confused you.
 
 ```yaml
 bar:
-  outputs: all            # every monitor (the default)
-  # outputs: eDP-1        # just the laptop screen
+  outputs: all              # every monitor (the default)
+  # outputs: eDP-1          # just the laptop screen
   # outputs: [eDP-1, HDMI-A-1]
-  # outputs: none         # no bars at all
+  # outputs: none           # no bars at all
 ```
 
-Names are the compositor's output names (`hyprctl monitors`,
-`swaymsg -t get_outputs`, `wlr-randr`). Naming a monitor that is not
-plugged in is not an error: its bar appears when it does. `pawbar
---output NAME` overrides the selection for one run, and can be repeated.
+Names are the compositor's (`hyprctl monitors`, `swaymsg -t get_outputs`,
+`wlr-randr`). Naming a monitor that is not plugged in is fine; its bar
+shows up when it does. `pawbar run --output NAME` overrides the selection
+for one run and can be repeated.
 
-With no monitors at all (every screen unplugged, a closed lid) pawbar
-waits. It holds no bars and no kitty, just the supervisor, and rebuilds
-everything when a monitor comes back. If you would rather it left, set
-`bar.exit_without_monitors: true` (or pass `--exit-without-monitors`) and
-it exits instead; use it when something else starts pawbar per seat and
-would start it again. `outputs: none` is not that case: it is a config
-that asks for no bars, so pawbar keeps running and honours the next
-reload.
+With no monitors at all (everything unplugged, lid closed) pawbar waits:
+no bars, no kitty, just the supervisor, and it rebuilds everything when a
+monitor comes back. Set `bar.exit_without_monitors: true` or pass
+`--exit-without-monitors` to exit instead, for setups where something else
+starts pawbar per seat. `outputs: none` is different: it is a config that
+asks for no bars, so pawbar keeps running and picks up the next reload.
 
 ## Per-output overrides
 
-The top-level `outputs:` section tailors the bar on one monitor. Each
-entry takes the same keys as the root document, applied over it:
+The top-level `outputs:` section tailors one monitor's bar. Each entry
+takes the same keys as the root document and applies over it:
 
 ```yaml
 bar:
-  gap: " "
+  layout: { gap: " " }
 left:  [ws, title]
 right: [volume, clock]
 
 outputs:
   HDMI-A-1:
-    bar: { gap: "  " }    # merged key by key over the base bar
-    right: [clock]        # replaces the base list entirely
-    middle:               # named with nothing under it: empty this side
+    bar: { layout: { gap: "  " } }   # merged key by key
+    right: [clock]                   # replaces the side
+    middle:                          # empty: clears the side
 ```
 
-- `left`, `middle`, `right`: **replaced** when the section mentions them.
-  A list cannot be merged predictably, so an override is the whole side;
-  mentioning a side with nothing under it clears it.
-- `bar` and `theme`: merged key by key, so an override only says what
-  differs. `theme.vars` are merged too, and `theme.defaults` merges per
-  key (a state block replaces that state, not the whole `states:` map).
+| section | how it applies |
+|---|---|
+| `left`, `middle`, `right` | replaced whole when mentioned; mentioned with nothing under it clears the side |
+| `bar` | merged key by key |
+| `theme` | merged key by key; `vars` merge, `defaults` merge per key, a state block replaces that state |
 
-Everything else works as usual: issues are reported with their position,
-`pawbar --check` validates every output's section, and
-`pawbar --resolved --output HDMI-A-1` prints that monitor's fully merged
-configuration.
+`pawbar config check` validates every section, and `pawbar config
+resolved --output HDMI-A-1` prints that monitor's merged configuration. An
+`outputs:` entry for a monitor `bar.outputs` does not select is reported,
+since it can never apply.
 
-Modules that mean something different per screen follow the monitor their
-bar is on: [`ws`](/docs/modules#ws) shows that monitor's workspaces and
-[`title`](/docs/modules#title) the window it is showing. Menus open on
-the monitor they were clicked from, at that monitor's scale.
-
-# Complex scripts
-
-A terminal cell grid cannot hold Devanagari and its neighbours. Their marks
-reorder, stack and join, and the spacing ones carry real width that every
-terminal width table scores as zero, so the terminal allots a fraction of
-the columns the text needs and overlaps the rest. Kitty gives
-`विकिपीडिया` five cells, eighty pixels, for a hundred and thirty eight
-pixels of ink. No font and no width pinning fixes that: the cell count is
-the contract with every program, and the text does not fit it.
-
-So pawbar shapes those scripts itself and draws them as a graphic over
-blank columns, at the terminal's own em and baseline. The columns keep
-their background, their underline and their clicks; only the ink is
-pawbar's. Truncation cuts at cluster boundaries, so a matra is never
-stranded from its base, and the ellipsis is drawn inside the image, flush
-against the ink.
-
-This covers Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu,
-Kannada, Malayalam, Sinhala, Thai, Lao, Khmer, Myanmar, Tibetan, Arabic,
-Hebrew, Syriac and Thaana. Everything else is left to the terminal, which
-places it honestly: Latin, Greek, Cyrillic, CJK, Hangul, emoji, box drawing
-and Nerd Font glyphs are all untouched.
-
-```yaml
-bar:
-  font: ""              # family every panel draws with; unset reads kitty.conf
-  text:
-    baseline_nudge: 0   # shift a drawn run by this many pixels
-```
-
-Nothing here normally needs setting. pawbar asks kitty itself for the cell
-size, the em and the baseline it is drawing at, which honours your
-`kitty.conf` including `include` directives and `symbol_map`; naming a face
-for a script with `symbol_map` is how you choose the font a script is drawn
-in. `bar.font` pins the family on the panels instead, and
-`bar.text.baseline_nudge` is the escape hatch for when kitty cannot be
-asked and the derived baseline lands a pixel out.
-
-Menus are not covered: they draw through the terminal, so complex scripts
-look there the way they look in any terminal.
-
-# Processes and memory
-
-Every bar and every menu panel is a kitty desktop panel, and they all live
-in one kitty process. That process is not started separately: the first bar
-is it, and it exits with the last one. A panel inside it costs a few
-megabytes of kitty plus the pawbar process drawing in it, which is around
-35 MB, so the memory pawbar uses is roughly one kitty plus one small
-process per panel on screen.
-
-Menus are the reason that matters. Spawning a panel to open a menu is slow
-enough to feel, so pawbar keeps some warm, off-screen and ready, and
-reuses them: a menu opens instantly out of the pool, and closing it parks
-the panel rather than throwing it away. The pool is what that memory buys.
-
-```yaml
-bar:
-  kitty:
-    host: own          # own (default) | none, a kitty process per panel
-    config: inherit    # inherit (default) | none | /path/to/kitty.conf
-    overrides: []      # extra kitty -o settings for the instance
-    command: kitty     # the kitty binary to run
-  menus:
-    target: 2          # warm panels one monitor wants
-    max: 4             # cap for the whole desktop; omit to work it out
-```
-
-- `host`: `none` gives every panel its own kitty process, which is how
-  pawbar used to work. A kitty process costs a couple of hundred megabytes,
-  so on a two-monitor desktop with a warm pool that is the difference
-  between one of them and five.
-- `config`: the shared instance reads your `kitty.conf` by default, so
-  menus use your fonts. `none` ignores it and uses kitty's built-in
-  defaults, which is faster to start and looks nothing like your terminal.
-- `overrides`: extra `-o` settings for the instance. Panels sharing a kitty
-  process cannot carry their own, so anything a bar or a menu needs goes
-  here.
-
-`menus.target` is how many warm panels one monitor wants: two, so that a
-menu and the submenu behind it both open instantly. `menus.max` caps the
-whole desktop, because a panel is pinned to one monitor when it is created
-and only ever opens there, so covering every monitor means paying for every
-monitor.
-
-Panels are spread by intent: the monitor the pointer is on, or that a menu
-was last opened on, is filled to `target` first, and what is left of the
-budget hedges the others one panel at a time. With two monitors and
-`target: 2`:
-
-| `max` | 0 | 1 | 2 | 3 | 4 | 5+ |
-|---|---|---|---|---|---|---|
-| pointed at | 0 | 1 | 2 | 2 | 2 | 2 |
-| the other | 0 | 0 | 0 | 1 | 2 | 2 |
-
-Omitting `max` gives `target + monitors - 1`: the pointed-at monitor's
-whole chain, plus one panel on each of the others, so every bar's first
-menu opens warm. `max: 0` turns pooling off entirely; menus still open,
-they just pay the spawn each time. A leased panel counts against the
-budget, so `max` is a cap on the panels that exist, not just the idle ones.
-
-> [!NOTE]
-> On wlroots-based compositors (sway, river, and other non-Hyprland setups)
-> with Intel Arrow Lake GPUs and Mesa 26.3, some menu window sizes can crash
-> the shared kitty process when the compositor rejects CCS-compressed buffers.
-> Starting pawbar with `INTEL_DEBUG=noccs` works around it.
+Modules that mean something different per screen follow their bar's
+monitor: [`ws`](/docs/modules#ws) shows that monitor's workspaces and
+[`title`](/docs/modules#title) its focused window. Menus open on the
+monitor they were clicked from, at its scale.
 
 # Modules
 
-Each side is a list. An entry is a bare name, a `name: {options}` mapping,
-or `name: "text"`: a scalar is shorthand for setting just `format`:
+Each side is a list. An entry is a bare name, a `name: {options}`
+mapping, or `name: "text"`, which is shorthand for `name: {format: "text"}`:
 
 ```yaml
 left:
@@ -329,11 +293,13 @@ right:
   - volume
 ```
 
+What each module offers is in the [module reference](/docs/modules).
+
 ## Separators and gaps
 
-[`bar.gap`](#bar) handles the usual case: uniform breathing room between
-every pair of modules, with nothing to write per entry. Where one join
-should differ, write a `gap` entry there and it wins:
+[`bar.layout.gap`](#layout) covers the usual case: the same breathing room
+between every pair. Where one join should differ, write a `gap` entry and
+it wins there:
 
 ```yaml
 right:
@@ -344,29 +310,66 @@ right:
   - clock
 ```
 
-An automatic gap is never inserted next to an explicit one, so entries
-replace `bar.gap` at that join rather than doubling up on it. `gap` takes
-block keys like any module (`- gap: { format: " │ ", fg: "@dim" }`). It
-replaces the old `sep` and `space` modules: write `- gap: " │ "` and
-`- gap: " "`.
+An automatic gap is never added next to an explicit one, so an entry
+replaces it at that join instead of doubling up. `gap` takes block keys
+like any module: `- gap: { format: " │ ", fg: "@cool" }`.
 
-A module that has nothing to show (mpris with no player, tray with no
-icons) takes up no room, and a separator left facing only empty modules is
-dropped with it, so you never get a stranded `│` floating at the end of a
-side. A separator at the very edge of a side is kept: it divides that side
-from the rest of the bar rather than from a neighbour.
+A module with nothing to show (mpris with no player, an empty tray) takes
+no room, and a separator left facing only empty modules goes with it, so
+no stranded `│` hangs off the end of a side. A separator at the very edge
+of a side stays: it divides that side from the rest of the bar.
+
+## Groups and drawers
+
+A `group` wraps a run of entries so they share styling, padding, a
+tooltip, bindings and effects. Groups nest.
+
+```yaml
+right:
+  - group:
+      bg: "#24283b"
+      padding: 1
+      gap: " "
+      modules:
+        - cpu
+        - ram
+        - disk
+```
+
+| key | meaning |
+|---|---|
+| `modules` | the entries inside, required |
+| `id` | a unique name; also a target for `pawbar dev preview --hover` and friends |
+| `gap` | gap between the group's children, instead of `bar.layout.gap` |
+| `padding` | room inside the group's edges; see [Blocks](#blocks) |
+| style keys | `fg`, `bg`, the attributes, `cursor`, `text_size`, `valign`, `font`: inherited by the children |
+| `effects`, `tooltip`, `on`, `priority` | apply to the group as a whole |
+| `drawer` | collapse the group behind one child |
+
+A drawer shows only its leader and reveals the rest on hover or click:
+
+```yaml
+- group:
+    drawer: click        # or hover, or a mapping
+    modules: [volume, backlight, bluetooth]
+```
+
+| `drawer` key | default | meaning |
+|---|---|---|
+| `reveal` | `hover` | `hover` or `click` |
+| `leader` | `first` | which child stays visible: `first` or `last` |
+| `hide_delay` | `400ms` | how long the drawer stays open after the pointer leaves |
 
 ## Shipped defaults
 
-A module's default configuration is not baked into code: every module
-ships a small yaml file, in exactly this config syntax, that forms the
-bottom layer of its cascade. A bare `- ws` entry gets exactly the
-contents of that file; nothing more. Empty config means an empty bar,
-and everything the bar does is written down somewhere you can read:
+A module's defaults are not baked into code. Each module ships a small
+yaml file, in exactly this syntax, that forms the bottom layer of its
+cascade. A bare `- ws` gets that file and nothing more, so everything the
+bar does is written down somewhere you can read:
 
 ```sh
-pawbar defaults            # list modules
-pawbar defaults ws         # print ws's shipped defaults verbatim
+pawbar config defaults        # list modules
+pawbar config defaults ws     # print ws's shipped defaults
 ```
 
 You control the whole layer:
@@ -374,38 +377,41 @@ You control the whole layer:
 ```yaml
 - ws:
     on:
-      left: ~              # unbind a shipped binding: null removes it
+      left: ~            # unbind a shipped binding
     states:
-      active: ~            # drop a shipped state's styling entirely
+      active: ~          # drop a shipped state's styling
 
-- clock: { defaults: false }   # start this entry from a blank slate
+- clock: { defaults: false }   # start this entry from nothing
 ```
 
-With `defaults: false` (per entry, or bar-wide under `bar:`) nothing is
-inherited and the entry becomes fully manual: a module that renders
-placeholders requires an explicit `format`, and every option the module
+With `defaults: false`, per entry or bar-wide, the entry is fully manual:
+a module with placeholders needs an explicit `format`, and every option it
 declares (`tick`, `warn_at`, ...) must be set. Anything missing is a
-config error listing exactly which keys are absent.
+config error naming the absent keys.
 
-## Blocks (style + format)
+## Blocks
 
-A *block* is the styling surface every module shares. All keys are
-optional; unset keys inherit from the layer below.
+A *block* is the styling surface every module, group and state shares.
+Every key is optional; unset keys inherit from the layer below.
 
 | key | meaning |
 |---|---|
 | `fg`, `bg` | colors: CSS names, `#hex`, `rgb(r,g,b)`, `@var` |
 | `bold`, `dim`, `italic`, `underline`, `blink`, `reverse`, `strikethrough` | booleans |
-| `cursor` | pointer shape while hovering ([CSS cursor names](https://developer.mozilla.org/en-US/docs/Web/CSS/cursor)) |
-| `effects` | shader effects attached to the block (see [Shader effects](/docs/effects#configuring-effects)) |
-| `format` | placeholder format string (see below), or a list of them from widest to most [compact](#compact-formats) |
-| `template` | opt-in Go `text/template` alternative to `format` |
+| `format` | [format string](#format-strings), or a list from widest to most [compact](#compact-formats) |
+| `padding` | horizontal room: cells (`1`) or pixels (`"6px"`), `[left, right]`, or `{left, right, x}` |
+| `cursor` | pointer shape on hover ([CSS cursor names](https://developer.mozilla.org/en-US/docs/Web/CSS/cursor)) |
+| `tooltip` | hover tooltip; see [Tooltips](#tooltips) |
+| `effects` | shader effects; see [Shader effects](/docs/effects#configuring-effects) |
+| `text_size` | kitty text sizing: `"2x"`, `"3/4"`, `"scale:2"`, or `{scale, width, fraction, valign, halign}` |
+| `valign` | how a one-row module sits in a multi-row bar: `auto`, `top`, `center`, `bottom`, `scale` |
+| `font` | per-module font: a family, or `{family, size, weight, proportional}` |
 
-`priority` sits alongside the block keys but is not one: it is per entry
-rather than per state, and orders which modules go
+`priority` sits next to the block keys but is not one: it belongs to the
+entry, not to a state, and orders which modules go
 [compact](#compact-formats) first.
 
-Block keys go directly at the top level of a module entry:
+Block keys go at the top level of an entry:
 
 ```yaml
 - clock:
@@ -415,125 +421,168 @@ Block keys go directly at the top level of a module entry:
 
 ## Format strings
 
-`format` uses placeholders: `{name}` inserts a value the module
-provides, `{name:spec}` formats it. Unknown placeholder names are config
-errors, so typos are caught at load time.
+| syntax | meaning |
+|---|---|
+| `{name}` | a placeholder the module provides |
+| `{name:spec}` | formatted: strftime for times (`{time:%A %d}`), printf without the `%` otherwise (`{vol:3}`, `{load:.2f}`) |
+| `{name~}`, `{name~2}` | [elastic](#elastic-text), with an optional weight |
+| `{expression}` | any [expression](#expressions) over the placeholders |
+| `[style]text[/]` | [inline style](#inline-styles) |
+| <code>&#123;&#123;</code> <code>&#125;&#125;</code> `[[` `]]` | literal braces and brackets |
 
-- Time values take a strftime layout: `{time:%A %d %B}`.
-- Numbers take a printf spec without the `%`: `{vol:3}` pads to 3,
-  `{load:.2f}` renders two decimals.
-- `~` marks a value as [elastic](#elastic-text): `{title~}`.
-- <code>&#123;&#123;</code> and <code>&#125;&#125;</code> are literal braces.
+Spec and weight combine: `{title~2:.60s}`. Unknown placeholders are config
+errors, so a typo fails at load, not at 3am when the battery finally
+discharges.
 
-Each module's placeholders are listed in the [module reference](/docs/modules).
+### Expressions
 
-Power users can set `template` instead: a Go `text/template` over the
-same values (<code>&#123;&#123;.vol&#125;&#125;</code>), with `round`, `strftime` and `shrink` helper
-functions. `format` and `template` are mutually exclusive per block.
+Anything in braces that is not a plain name is an
+[expr](https://expr-lang.org/docs/language-definition) expression:
+
+```yaml
+format: "{vol > 0 ? icon : '󰖁'} {vol}%"
+format: "{upper(class)}"
+format: "{fmt(used / total * 100, '.1f')}%"
+```
+
+Specs and `~` only go on plain names. Inside an expression, use the
+functions:
+
+| function | equivalent |
+|---|---|
+| `fmt(v, spec)` | `{v:spec}` |
+| `shrink(s)`, `shrink(s, w)` | `{s~}`, `{s~w}` |
+| `style(s, spec)` | `[spec]s[/]` |
+| `clamp(v, lo, hi)` | bound a number |
+
+Every expr builtin (`upper`, `trim`, `len`, `round`, `join`, ...) works.
+A placeholder named like a builtin (backlight's `max`) means the
+placeholder. Unknown functions are config errors.
+
+### Inline styles
+
+A `[style]` tag takes space-separated tokens. `[/]` closes the innermost
+tag; tags nest and inherit from the block.
+
+| token | sets |
+|---|---|
+| `@var`, `#rrggbb`, `#rgb`, a color name, `default` | fg |
+| `fg:<color>` | fg |
+| `on <color>`, `bg:<color>` | bg |
+| `bold`/`b`, `dim`, `italic`/`i`, `underline`/`u`, `blink`, `reverse`, `strike`/`s` | that attribute |
+| `no<attr>`, `!<attr>` | clears it |
+
+```yaml
+format: "{icon}[bold @urgent]{bat}%[/]"
+```
 
 ## Elastic text
 
 When the bar runs out of room something has to give, and by default it is
-whatever happens to sit at the end being trimmed away, which is rarely
-what you want. Mark the parts that *should* give way with `~`:
+whatever sits at the end. Mark what *should* give with `~`:
 
 ```yaml
 - mpris:
-    format: "{icon} {title~} • {artists~}"
+    format: "{title~} • {artists~}"
 ```
 
-Now the icon and the `•` are untouchable, and the title and artist shrink
-instead. They shrink *fairly*: the longer one gives way until the two are
-the same length, then they shorten together. Weights bias that split:
-`{title~2} • {artists~1}` keeps twice as many columns for the title.
+The `•` is now untouchable and the title and artists shrink instead,
+fairly: the longer one gives until both are the same length, then they
+shorten together. Weights bias the split: `{title~2} • {artists~1}` keeps
+twice the columns for the title. Nothing shrinks below
+`bar.overflow.shrink_min`.
 
-The floor is `bar.shrink_min` columns; nothing shrinks past it, and a
-specifier still applies (`{title~2:.60s}`).
+In an expression, wrap the value: `{shrink(upper(title), 2)}`. Wrap the
+outermost value; a function applied after `shrink` (`{upper(shrink(title))}`)
+can wipe the marking and leave rigid text. Concatenating after it is fine.
 
-Each anchor is fitted into the room its position actually leaves it, in
-`bar.truncate_priority` order: the anchor listed first keeps its content,
-and the ones after it shrink into what remains. Note that a middle module
-is *centered*, so it splits the bar in half: with a clock in the middle,
-the right side can only use the columns past it, however empty the left
-half is.
+The order of events when the bar overflows:
 
-If shrinking alone cannot close the gap, modules start
-[stepping down](#compact-formats); if that runs out too, the bar falls back
-to trimming blocks by `bar.truncate_priority` as before.
-
-In a `template`, wrap the value in `shrink` instead:
-
-```yaml
-template: '{{shrink .title}} • {{shrink 2 .artists}}'
-```
-
-`shrink` marks its output, so a pipeline stage that rewrites that output
-(<code>&#123;&#123;shrink .title | printf "%q"&#125;&#125;</code>) loses the
-marking and the value becomes ordinary rigid text. Appending after it is
-fine.
+1. Each anchor is fitted into the room its position leaves it, in
+   `bar.overflow.priority` order. A middle module is centred, so it splits
+   the bar in half: with a clock in the middle, the right side only gets
+   the columns past it, however empty the left half is.
+2. Elastic text shrinks.
+3. Modules step down their [compact formats](#compact-formats).
+4. Blocks are trimmed by `bar.overflow.priority`.
 
 ## Compact formats
 
 Shrinking only makes text shorter. When a module would rather *drop* part
-of itself than have everything squeezed, give `format` a list, widest
-first:
+of itself, give `format` a list, widest first:
 
 ```yaml
 - battery:
     format:
-      - "{icon} {bat}% ({time})"
-      - "{icon} {bat}%"
+      - "{icon}{bat}% ({hours}h{minutes}m)"
+      - "{icon}{bat}%"
       - "{icon}"
 ```
 
-The bar shows the first entry that fits and steps down only as far as it
-has to. Nothing is dropped while any elastic text still has room to give,
-so `~` and a format list combine cleanly: text shortens first, structure
-goes last.
+The bar shows the first entry that fits. Nothing steps down while elastic
+text still has room to give: text shortens first, structure goes last.
 
-When several modules could step down, the one with the lowest `priority`
-goes first; ties break toward the middle of the bar, so the modules at the
-outer edges keep their detail longest.
+When several modules could step down, the lowest `priority` goes first;
+ties break toward the middle of the bar, so the outer edges keep their
+detail longest.
 
 ```yaml
 - cpu: { priority: -1 }     # first to go compact
 - clock: { priority: 1 }    # last
 ```
 
-`priority` defaults to `0` and can be set in a module's shipped defaults
-too. Levels are recomputed from scratch on every redraw, so widening the
-bar back out restores whatever a narrower one gave up.
-
-This pairs naturally with `hover`, which re-expands a module under the
-pointer no matter how narrow the bar is:
+`priority` defaults to `0` and can come from shipped defaults. Levels are
+recomputed on every redraw, so widening the bar gives everything back.
+`hover` pairs well with it, re-expanding a module under the pointer:
 
 ```yaml
 - battery:
-    format: ["{icon} {bat}%", "{icon}"]
+    format: ["{icon}{bat}%", "{icon}"]
     states:
-      hover: { format: "{icon} {bat}% ({time})" }
+      hover: { format: "{icon}{bat}% ({hours}h{minutes}m)" }
 ```
 
-`template` accepts a list in exactly the same way.
+## Tooltips
+
+`tooltip` opens a floating panel after the pointer rests on a module or
+group. A string is its format; `false` removes an inherited one.
+
+```yaml
+- battery:
+    tooltip: "{hours}h {minutes}m left"
+
+- volume:
+    tooltip:
+      format: "{sink}"
+      delay: 500ms
+```
+
+| key | default | meaning |
+|---|---|---|
+| `format` | | what it shows, with the module's placeholders |
+| `delay` | `250ms` | hover time before it opens |
+| `max_width` | `48` | wrap width in cells |
+| `padding` | `{x: 1, y: 0}` | cell padding: int, `[x, y]`, or `{x, y}` |
+| `fg`, `bg`, `opacity` | `theme.menus` | colors and background opacity |
+| `effects` | | shader effects on the tooltip panel |
 
 ## States
 
-Modules expose named *condition states* they turn on and off themselves
-(`muted`, `charging`, `high`, ...). A state carries a block that overrides
-the base styling while active:
+Modules turn named *condition states* on and off themselves (`muted`,
+`charging`, `high`, ...). A state carries a block that applies while it is
+active:
 
 ```yaml
 - volume:
-    format: "{icon} {vol}%"
     states:
-      muted: { fg: "@warn", format: "{icon} --" }
+      muted: { fg: "@warning", format: "{icon} --" }
 ```
 
-States can also override module options, not just styling. A state that
-sets `tick: 1m` on the clock changes the refresh rate while active.
+States can override module options too: a clock state with `tick: 1m`
+changes the refresh rate while it is active.
 
-You can also invent *user states* and toggle them from mouse bindings;
-that's how "click to switch format" works:
+*User states* are ones you invent and toggle from bindings, which is how
+"click to switch format" works:
 
 ```yaml
 - clock:
@@ -544,58 +593,156 @@ that's how "click to switch format" works:
       left: { cycle: [full] }
 ```
 
-Two built-in states always exist: `hover` (pointer over the module) and
-`pressed` (button held).
+`hover` (pointer over the module) and `pressed` (button held) always
+exist.
 
 ### Merge priority
 
-Low to high; later layers override earlier ones per key:
+Low to high, later layers override earlier ones per key:
 
-1. the module's [shipped defaults](#shipped-defaults) file
+1. the module's [shipped defaults](#shipped-defaults)
 2. `theme.defaults`
 3. the entry's top-level block keys
-4. active states, in order: condition states (module declaration order),
-   user states, `hover`, `pressed`. Each state's block is itself merged
-   from the shipped defaults' `states.<s>`, then
-   `theme.defaults.states.<s>`, then the entry's `states.<s>`.
+4. active states: condition states in the module's declaration order,
+   then user states, `hover`, `pressed`. Each state's block is itself
+   merged from the shipped `states.<s>`, `theme.defaults.states.<s>` and
+   the entry's `states.<s>`.
 
-## `on:` mouse bindings
+## `on:` bindings
 
 ```yaml
 on:
-  left: toggle-mute              # a module verb (shorthand)
+  left: toggle-mute              # a module verb
   right: { run: "pavucontrol" }
   middle: { notify: "hello" }
   scroll-up: volume-up
   hover: { set: expanded }       # state held while hovering
 ```
 
-Buttons: `left`, `right`, `middle`, `scroll-up`, `scroll-down`,
-`scroll-left`, `scroll-right`, plus `hover`. A binding is one action or
-a list of actions:
+Buttons are `left`, `right`, `middle`, `scroll-up`, `scroll-down`,
+`scroll-left`, `scroll-right`, plus `hover`. A binding is one action or a
+list:
 
-- `verb`: invoke a named action the module implements (bare strings are
-  verb shorthand). Unknown verb names are config errors.
-- `run`: spawn a command (string or argv list).
-- `notify`: send a desktop notification.
-- `set`: toggle a user state.
-- `cycle`: cycle through user states: none, first, ..., last, none.
+| action | does |
+|---|---|
+| `verb` | a named action the module implements; a bare string is shorthand; `args` passes words to it |
+| `run` | spawn a command, string or argv list |
+| `notify` | send a desktop notification |
+| `set` | toggle a user state |
+| `cycle` | step through user states: none, first, ..., last, none |
 
-Shipped defaults may carry bindings (volume's scroll adjusts volume,
-clock's right-click opens the calendar); they are plain `on:` entries in
-the module's defaults file, visible via `pawbar defaults <name>`. An
-`on:` key for the same button replaces the shipped one, and binding a
-button to `~` (null) removes it.
+Shipped bindings are plain `on:` entries in the defaults file. Binding the
+same button replaces the shipped one; binding it to `~` removes it.
+Unknown verbs are config errors.
+
+# Complex scripts
+
+A terminal cell grid cannot hold Devanagari and its neighbours. Their
+marks reorder, stack and join, and the spacing ones carry real width that
+every terminal width table scores as zero, so the terminal allots a
+fraction of the columns the text needs and overlaps the rest. kitty gives
+`विकिपीडिया` five cells, eighty pixels, for a hundred and thirty eight
+pixels of ink. No font and no width pinning fixes that: the cell count is
+the contract with every program, and the text does not fit it.
+
+So pawbar shapes those scripts itself and draws them as a graphic over
+blank columns, at the terminal's own em and baseline. The columns keep
+their background, underline and clicks; only the ink is pawbar's.
+Truncation cuts at cluster boundaries, so a matra is never stranded from
+its base, and the ellipsis is drawn inside the image, flush against the
+ink.
+
+Covered: Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu,
+Kannada, Malayalam, Sinhala, Thai, Lao, Khmer, Myanmar, Tibetan, Arabic,
+Hebrew, Syriac and Thaana. Everything else is left to the terminal, which
+places it correctly: Latin, Greek, Cyrillic, CJK, Hangul, emoji, box
+drawing and Nerd Font glyphs are untouched.
+
+Nothing here normally needs setting. pawbar asks kitty for the cell size,
+em and baseline it draws at, which honours your `kitty.conf` including
+`include` and `symbol_map`; `symbol_map` is how you pick the font a script
+is drawn in. `bar.font` pins the family on the panels instead, and
+`bar.text.baseline_nudge` is the escape hatch for when kitty cannot be
+asked and the derived baseline lands a pixel out.
+
+Menus are not covered. They draw through the terminal, so complex scripts
+look there the way they do in any terminal.
+
+# Processes and memory
+
+Every bar and menu is a kitty panel, and all of them live in one kitty
+instance that pawbar starts and owns. One pawbar process draws every one
+of them. Each panel runs `pawbar-hold`, about a kilobyte of static binary
+whose only job is to keep the panel's terminal open. So the bill is one
+kitty, one pawbar, and a few megabytes of kitty per panel on screen.
+
+```yaml
+bar:
+  kitty:
+    config: inherit    # inherit | none | /path/to/kitty.conf
+    overrides: []      # extra kitty -o settings
+    command: kitty     # the kitty binary
+  menus:
+    target: 2          # warm panels one monitor wants
+    max: 4             # cap for the whole desktop; omit to work it out
+```
+
+| key | meaning |
+|---|---|
+| `kitty.config` | `inherit` reads your `kitty.conf`, so menus get your fonts; `none` uses kitty's built-in defaults, faster to start and nothing like your terminal; or a path |
+| `kitty.overrides` | `-o` settings for the instance. Panels sharing one kitty cannot carry their own, so anything a bar or menu needs goes here |
+| `kitty.command` | the kitty binary, for running a source build next to the packaged one |
+
+Menus are where the memory goes. Spawning a panel is slow enough to feel,
+so pawbar keeps a few warm and off-screen: a menu opens instantly out of
+the pool, and closing it parks the panel instead of throwing it away.
+
+`menus.target` is how many warm panels one monitor wants: two, so a menu
+and the submenu behind it both open instantly. `menus.max` caps the
+desktop, because a panel is pinned to the monitor it was created on, so
+covering every monitor means paying for every monitor.
+
+The monitor the pointer is on, or the one a menu last opened on, is filled
+to `target` first; what is left hedges the others one panel at a time.
+Two monitors, `target: 2`:
+
+| `max` | 0 | 1 | 2 | 3 | 4 | 5+ |
+|---|---|---|---|---|---|---|
+| pointed at | 0 | 1 | 2 | 2 | 2 | 2 |
+| the other | 0 | 0 | 0 | 1 | 2 | 2 |
+
+Omitting `max` gives `target + monitors - 1`: a full chain where you are
+pointing and one panel everywhere else, so every bar's first menu opens
+warm. `max: 0` turns pooling off; menus still open, they just pay the
+spawn every time. Panels in use count against `max`, so it caps the panels
+that exist, not just the idle ones.
+
+> [!NOTE]
+> Arrow Lake GPUs on wlroots compositors can crash the shared kitty. See
+> the [FAQ](/docs/faq).
 
 # Hot reload
 
-Editing the config applies it live:
+Save the file and:
 
 - unchanged entries keep running untouched,
 - a changed entry is reconfigured in place when the module supports it,
   restarted otherwise,
 - theme changes restyle everything without restarts,
-- a file that fails to parse is ignored (last good config stays) and the
-  error is logged.
+- a file that fails to parse is ignored, the last good config stays, and
+  the error is logged.
 
-Reordering entries restarts the moved modules; diffing is positional.
+Matching is positional, so moving an entry can restart it and the entries
+it moved past. Give an entry an `id:` and it is matched by that instead, keeping
+its state through any move, even to another side:
+
+```yaml
+- mpris: { id: player }
+```
+
+`bar.shaders`, `bar.kitty` and `bar.menus` are read once at startup and
+need a restart. Edits to your own `kitty.conf` are picked up live.
+
+That's the whole file format. If something in here lied to you, the
+[edit link](https://github.com/nekorg/pawbar/edit/main/docs/docs/configuration.md)
+is right there.
