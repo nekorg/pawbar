@@ -12,7 +12,6 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/menus/power"
-	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
@@ -20,24 +19,26 @@ import (
 var defaults []byte
 
 func init() {
-	module.Register(module.Def{
-		Name: "powerprofiles",
-		Doc:  "power profile via upower power-profiles-daemon",
-		New:  func() module.Module { return &ppModule{} },
-		States: []module.StateDef{
-			{Name: "performance", Doc: "performance profile active"},
-			{Name: "balanced", Doc: "balanced profile active"},
-			{Name: "power-saver", Doc: "power-saver profile active"},
-		},
-		Placeholders: []module.Placeholder{
-			{Name: "profile", Doc: "active profile name", Kind: module.KindString},
-		},
-		Verbs: []module.VerbDef{
-			{Name: "toggle", Doc: "cycle performance, power-saver, balanced"},
-			{Name: "menu", Doc: "open the power profile menu at the pointer"},
-		},
+	module.Define(func() *ppModule { return &ppModule{} }, module.Def{
+		Name:     "powerprofiles",
+		Doc:      "power profile via upower power-profiles-daemon",
+		States:   profiles,
 		Defaults: defaults,
-	})
+	},
+		module.Verb("toggle", "cycle performance, power-saver, balanced", (*ppModule).toggle),
+		module.Verb("menu", "open the power profile menu at the pointer", (*ppModule).menu),
+	)
+}
+
+type data struct {
+	Profile string `ph:"profile" doc:"active profile name"`
+}
+
+// one state per profile, named after it
+var profiles = []module.StateDef{
+	module.State("performance", "performance profile active"),
+	module.State("balanced", "balanced profile active"),
+	module.State("power-saver", "power-saver profile active"),
 }
 
 const (
@@ -46,12 +47,14 @@ const (
 )
 
 type ppModule struct {
+	ctx     *module.Ctx[module.None]
 	conn    *dbus.Conn
 	obj     dbus.BusObject
 	profile string
 }
 
-func (m *ppModule) Init(ctx *module.Ctx) error {
+func (m *ppModule) Init(ctx *module.Ctx[module.None]) error {
+	m.ctx = ctx
 	conn, err := dbus.ConnectSystemBus()
 	if err != nil {
 		return fmt.Errorf("system bus: %w", err)
@@ -99,33 +102,34 @@ func (m *ppModule) Init(ctx *module.Ctx) error {
 			}
 		}
 	})
-
-	ctx.HandleVerb("toggle", func(module.VerbArgs) error {
-		switch m.profile {
-		case "performance":
-			return m.setProfile("power-saver")
-		case "power-saver":
-			return m.setProfile("balanced")
-		default:
-			return m.setProfile("performance")
-		}
-	})
-	ctx.HandleVerb("menu", func(a module.VerbArgs) error {
-		return menus.OpenList(ctx, menus.FromVerb(a), power.Menu(m.profile, m.setProfile))
-	})
 	return nil
 }
 
-func (m *ppModule) Stop(ctx *module.Ctx) {
+func (m *ppModule) toggle(module.VerbArgs) error {
+	switch m.profile {
+	case "performance":
+		return m.setProfile("power-saver")
+	case "power-saver":
+		return m.setProfile("balanced")
+	default:
+		return m.setProfile("performance")
+	}
+}
+
+func (m *ppModule) menu(a module.VerbArgs) error {
+	return m.ctx.Menus().OpenList(a.Anchor(), power.Menu(m.profile, m.setProfile))
+}
+
+func (m *ppModule) Stop(ctx *module.Ctx[module.None]) {
 	if m.conn != nil {
 		m.conn.Close()
 	}
 }
 
-func (m *ppModule) setProfileState(ctx *module.Ctx, profile string) {
+func (m *ppModule) setProfileState(ctx *module.Ctx[module.None], profile string) {
 	m.profile = profile
-	for _, s := range []string{"performance", "balanced", "power-saver"} {
-		ctx.SetState(s, s == profile)
+	for _, s := range profiles {
+		s.Set(ctx, s.Name == profile)
 	}
 }
 
@@ -148,6 +152,6 @@ func (m *ppModule) setProfile(profile string) error {
 	return nil
 }
 
-func (m *ppModule) Render(w *module.Writer) {
-	w.Text(module.P{"profile": m.profile})
+func (m *ppModule) Render(w *module.Writer[data]) {
+	w.Text(data{Profile: m.profile})
 }

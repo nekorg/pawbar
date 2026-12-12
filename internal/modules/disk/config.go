@@ -25,25 +25,26 @@ type Options struct {
 	CriticalAt module.Percent  `yaml:"critical_at"`
 }
 
+type data struct {
+	Icon    string  `ph:"icon" doc:"module icon"`
+	Used    float64 `ph:"used" doc:"used space in the selected unit"`
+	Free    float64 `ph:"free" doc:"free space in the selected unit"`
+	Total   float64 `ph:"total" doc:"total space in the selected unit"`
+	UsedPct int     `ph:"used_pct" doc:"used percentage"`
+	FreePct int     `ph:"free_pct" doc:"free percentage"`
+	Unit    string  `ph:"unit" doc:"selected unit name"`
+}
+
+var (
+	warn     = module.State("warn", "usage at or above warn_at")
+	critical = module.State("critical", "usage at or above critical_at")
+)
+
 func init() {
-	module.Register(module.Def{
-		Name:    "disk",
-		Doc:     "filesystem usage for a mountpoint",
-		New:     func() module.Module { return &diskModule{} },
-		Options: func() any { return &Options{} },
-		States: []module.StateDef{
-			{Name: "warn", Doc: "usage at or above warn_at"},
-			{Name: "critical", Doc: "usage at or above critical_at"},
-		},
-		Placeholders: []module.Placeholder{
-			{Name: "icon", Doc: "module icon", Kind: module.KindString},
-			{Name: "used", Doc: "used space in the selected unit", Kind: module.KindNumber},
-			{Name: "free", Doc: "free space in the selected unit", Kind: module.KindNumber},
-			{Name: "total", Doc: "total space in the selected unit", Kind: module.KindNumber},
-			{Name: "used_pct", Doc: "used percentage", Kind: module.KindNumber},
-			{Name: "free_pct", Doc: "free percentage", Kind: module.KindNumber},
-			{Name: "unit", Doc: "selected unit name", Kind: module.KindString},
-		},
+	module.Define(func() *diskModule { return &diskModule{} }, module.Def{
+		Name:     "disk",
+		Doc:      "filesystem usage for a mountpoint",
+		States:   []module.StateDef{warn, critical},
 		Defaults: defaults,
 	})
 }

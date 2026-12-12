@@ -20,21 +20,21 @@ type localeModule struct {
 	locale string
 }
 
-func (m *localeModule) Init(ctx *module.Ctx) error {
-	m.opts = ctx.Options().(*Options)
+func (m *localeModule) Init(ctx *module.Ctx[Options]) error {
+	m.opts = ctx.Options()
 	m.ticker = module.NewTicker(m.opts.Tick.Go())
 	m.locale = currentLocale()
 	module.On(ctx, m.ticker.Source(), func(time.Time) { m.locale = currentLocale() })
 	return nil
 }
 
-func (m *localeModule) OnState(ctx *module.Ctx) {
-	m.opts = ctx.Options().(*Options)
+func (m *localeModule) OnState(ctx *module.Ctx[Options]) {
+	m.opts = ctx.Options()
 	m.ticker.Set(m.opts.Tick.Go())
 }
 
-func (m *localeModule) Render(w *module.Writer) {
-	w.Text(module.P{"locale": m.locale})
+func (m *localeModule) Render(w *module.Writer[data]) {
+	w.Text(data{Locale: m.locale})
 }
 
 func currentLocale() string {

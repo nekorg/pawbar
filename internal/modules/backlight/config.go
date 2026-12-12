@@ -36,25 +36,23 @@ type Options struct {
 	Poll module.Duration `yaml:"poll"`
 }
 
+type data struct {
+	Icon    string `ph:"icon" doc:"brightness level icon"`
+	Light   int    `ph:"light" doc:"brightness percentage"`
+	Now     int    `ph:"now" doc:"raw brightness value"`
+	Max     int    `ph:"max" doc:"raw maximum brightness"`
+	Backend string `ph:"backend" doc:"resolved backend: sysfs or ddc"`
+}
+
 func init() {
-	module.Register(module.Def{
-		Name:    "backlight",
-		Doc:     "screen brightness via sysfs/logind or DDC/CI",
-		New:     func() module.Module { return &backlightModule{} },
-		Options: func() any { return &Options{} },
-		Placeholders: []module.Placeholder{
-			{Name: "icon", Doc: "brightness level icon", Kind: module.KindString},
-			{Name: "light", Doc: "brightness percentage", Kind: module.KindNumber},
-			{Name: "now", Doc: "raw brightness value", Kind: module.KindNumber},
-			{Name: "max", Doc: "raw maximum brightness", Kind: module.KindNumber},
-			{Name: "backend", Doc: "resolved backend: sysfs or ddc", Kind: module.KindString},
-		},
-		Verbs: []module.VerbDef{
-			{Name: "brightness-up", Doc: "raise brightness by `step`"},
-			{Name: "brightness-down", Doc: "lower brightness by `step`"},
-			{Name: "set-brightness", Doc: "set brightness to the percentage given as an argument"},
-		},
+	module.Define(func() *backlightModule { return &backlightModule{} }, module.Def{
+		Name:            "backlight",
+		Doc:             "screen brightness via sysfs/logind or DDC/CI",
 		Defaults:        defaults,
 		AttachedEffects: []string{"meter"},
-	})
+	},
+		module.Verb("brightness-up", "raise brightness by `step`", func(m *backlightModule, _ module.VerbArgs) error { return m.step(+1) }),
+		module.Verb("brightness-down", "lower brightness by `step`", func(m *backlightModule, _ module.VerbArgs) error { return m.step(-1) }),
+		module.Verb("set-brightness", "set brightness to the percentage given as an argument", (*backlightModule).setBrightness),
+	)
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/nekorg/pawbar/internal/services/ddc"
 	"github.com/nekorg/pawbar/internal/utils"
 	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/pkg/module/fx"
 )
 
 // monitorSelf means "the output this bar is pinned to".
@@ -29,7 +30,7 @@ type backend interface {
 	Name() string
 
 	// Start subscribes to brightness changes.
-	Start(ctx *module.Ctx) error
+	Start(ctx *module.Ctx[Options]) error
 
 	// Pct is the current brightness, 0-100.
 	Pct() int
@@ -57,13 +58,13 @@ type backlightModule struct {
 	// sys is the sysfs stand-in, built on the first demotion and kept.
 	sys *sysfsBackend
 
-	meter   *module.Effect
+	meter   *fx.MeterEffect
 	lastPct int
 }
 
-func (m *backlightModule) Init(ctx *module.Ctx) error {
-	m.opts = ctx.Options().(*Options)
-	m.meter = ctx.Effect("meter")
+func (m *backlightModule) Init(ctx *module.Ctx[Options]) error {
+	m.opts = ctx.Options()
+	m.meter = fx.Meter(ctx)
 	m.lastPct = -1
 
 	b, err := m.pick(ctx)
@@ -75,35 +76,29 @@ func (m *backlightModule) Init(ctx *module.Ctx) error {
 		return err
 	}
 	m.syncMeter()
+	return nil
+}
 
-	ctx.HandleVerb("brightness-up", func(module.VerbArgs) error {
-		return m.step(+1)
-	})
-	ctx.HandleVerb("brightness-down", func(module.VerbArgs) error {
-		return m.step(-1)
-	})
-	ctx.HandleVerb("set-brightness", func(a module.VerbArgs) error {
-		if len(a.Args) == 0 {
-			return fmt.Errorf("set-brightness needs a percentage")
-		}
-		pct, err := strconv.Atoi(a.Args[0])
-		if err != nil {
-			return fmt.Errorf("set-brightness: %q is not a percentage", a.Args[0])
-		}
-		if err := m.b.Set(utils.Clamp(pct, 0, 100)); err != nil {
-			return err
-		}
-		m.syncMeter()
-		return nil
-	})
+func (m *backlightModule) setBrightness(a module.VerbArgs) error {
+	if len(a.Args) == 0 {
+		return fmt.Errorf("set-brightness needs a percentage")
+	}
+	pct, err := strconv.Atoi(a.Args[0])
+	if err != nil {
+		return fmt.Errorf("set-brightness: %q is not a percentage", a.Args[0])
+	}
+	if err := m.b.Set(utils.Clamp(pct, 0, 100)); err != nil {
+		return err
+	}
+	m.syncMeter()
 	return nil
 }
 
 // pick resolves which backend controls this bar's monitor.
-func (m *backlightModule) pick(ctx *module.Ctx) (backend, error) {
+func (m *backlightModule) pick(ctx *module.Ctx[Options]) (backend, error) {
 	want := m.opts.Monitor
 	if want == monitorSelf {
-		want = monitor.Self()
+		want = ctx.Monitor().Name
 	}
 
 	cs, err := monitor.Connectors()
@@ -116,8 +111,8 @@ func (m *backlightModule) pick(ctx *module.Ctx) (backend, error) {
 	// from the primary monitor; a brightness write cannot, because it
 	// changes hardware the user never named. So auto stays on sysfs.
 	if want == "" && m.opts.Backend == ModeDDC {
-		if info, ok := monitor.Info(); ok {
-			want = info.Name
+		if list, ok := monitor.List(); ok && len(list) > 0 {
+			want = monitor.Primary(list).Name
 			logging.Log.Warn().Msgf(
 				"backlight: no pinned output; assuming %s for the ddc backend", want)
 		}
@@ -151,7 +146,7 @@ func (m *backlightModule) pick(ctx *module.Ctx) (backend, error) {
 }
 
 // demote stands a sysfs backend in for a DDC display that is not answering.
-func (m *backlightModule) demote(ctx *module.Ctx, devs []sysfsDevice, cause error) {
+func (m *backlightModule) demote(ctx *module.Ctx[Options], devs []sysfsDevice, cause error) {
 	if m.ddc == nil || m.b != m.ddc {
 		return
 	}
@@ -223,7 +218,7 @@ func (m *backlightModule) syncMeter() {
 	}
 	if pct := m.b.Pct(); pct != m.lastPct {
 		m.lastPct = pct
-		m.meter.SetState("level", float64(pct)/100)
+		m.meter.SetLevel(float64(pct) / 100)
 	}
 }
 
@@ -231,13 +226,13 @@ func (m *backlightModule) syncMeter() {
 // Only the presentation options are read live — the backend, its output and
 // its poll interval are settled at Init, because tearing an I2C worker down
 // on a state flip would cost far more than it could ever be worth.
-func (m *backlightModule) OnState(ctx *module.Ctx) {
-	m.opts = ctx.Options().(*Options)
+func (m *backlightModule) OnState(ctx *module.Ctx[Options]) {
+	m.opts = ctx.Options()
 }
 
 // Stop tears down both backends: after a demotion the sysfs stand-in and the
 // DDC backend are live at once, and only one of them is the active `b`.
-func (m *backlightModule) Stop(ctx *module.Ctx) {
+func (m *backlightModule) Stop(ctx *module.Ctx[Options]) {
 	if m.ddc != nil {
 		m.ddc.Stop()
 	}
@@ -246,7 +241,7 @@ func (m *backlightModule) Stop(ctx *module.Ctx) {
 	}
 }
 
-func (m *backlightModule) Render(w *module.Writer) {
+func (m *backlightModule) Render(w *module.Writer[data]) {
 	now, max := m.b.Raw()
 	if max == 0 {
 		return
@@ -256,8 +251,5 @@ func (m *backlightModule) Render(w *module.Writer) {
 	if len(m.opts.Icons) > 0 {
 		icon = m.opts.Icons[utils.Clamp(pct*len(m.opts.Icons)/100, 0, len(m.opts.Icons)-1)]
 	}
-	w.Text(module.P{
-		"icon": icon, "light": pct, "now": now, "max": max,
-		"backend": m.b.Name(),
-	}, module.Use(m.meter))
+	w.Text(data{Icon: icon, Light: pct, Now: now, Max: max, Backend: m.b.Name()}, module.Use(m.meter))
 }

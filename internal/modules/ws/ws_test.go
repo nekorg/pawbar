@@ -230,10 +230,10 @@ func (s statesFormatter) RenderParts(int, module.P) ([]module.Part, error) {
 
 func renderStates(t *testing.T, m *wsModule) map[string]string {
 	t.Helper()
-	w := module.NewWriter(func(extra []string) module.Resolved {
+	w := module.NewWriterCore(func(extra []string) module.Resolved {
 		return module.Resolved{Formatter: statesFormatter{states: extra}}
 	})
-	m.Render(w)
+	m.Render(&module.Writer[data]{WriterCore: w})
 
 	out := map[string]string{}
 	for _, seg := range w.Segments() {

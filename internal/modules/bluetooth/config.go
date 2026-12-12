@@ -15,18 +15,20 @@ import (
 //go:embed bluetooth.yaml
 var defaults []byte
 
+type data struct {
+	Device string `ph:"device" doc:"connected device name"`
+}
+
+var (
+	disconnected = module.State("disconnected", "adapter powered, no device connected")
+	off          = module.State("off", "adapter is powered off")
+)
+
 func init() {
-	module.Register(module.Def{
-		Name: "bluetooth",
-		Doc:  "bluetooth adapter/device status via bluez",
-		New:  func() module.Module { return &bluetoothModule{} },
-		States: []module.StateDef{
-			{Name: "disconnected", Doc: "adapter powered, no device connected"},
-			{Name: "off", Doc: "adapter is powered off"},
-		},
-		Placeholders: []module.Placeholder{
-			{Name: "device", Doc: "connected device name", Kind: module.KindString},
-		},
+	module.Define(func() *bluetoothModule { return &bluetoothModule{} }, module.Def{
+		Name:     "bluetooth",
+		Doc:      "bluetooth adapter/device status via bluez",
+		States:   []module.StateDef{disconnected, off},
 		Defaults: defaults,
 	})
 }

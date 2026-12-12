@@ -13,13 +13,13 @@ import (
 )
 
 type batteryModule struct {
-	opts   *Options
+	ctx    *module.Ctx[Options]
 	conn   *dbus.Conn
 	device UPowerDevice
 }
 
-func (m *batteryModule) Init(ctx *module.Ctx) error {
-	m.opts = ctx.Options().(*Options)
+func (m *batteryModule) Init(ctx *module.Ctx[Options]) error {
+	m.ctx = ctx
 
 	conn, ch, err := ConnectUPower()
 	if err != nil {
@@ -47,46 +47,39 @@ func (m *batteryModule) Init(ctx *module.Ctx) error {
 	return nil
 }
 
-func (m *batteryModule) OnState(ctx *module.Ctx) {
-	m.opts = ctx.Options().(*Options)
-}
-
-func (m *batteryModule) Stop(ctx *module.Ctx) {
+func (m *batteryModule) Stop(*module.Ctx[Options]) {
 	if m.conn != nil {
 		m.conn.Close()
 	}
 }
 
-func (m *batteryModule) applyStates(ctx *module.Ctx) {
+func (m *batteryModule) applyStates(ctx *module.Ctx[Options]) {
 	pct := int(m.device.Percentage)
-	ctx.SetState("charging", m.device.State == StateCharging)
-	ctx.SetState("charged", m.device.State == StateFullyCharged)
-	ctx.SetState("low", pct <= m.opts.LowAt.Go())
-	ctx.SetState("warn", pct <= m.opts.WarnAt.Go() && pct > m.opts.LowAt.Go())
+	opts := ctx.Options()
+	charging.Set(ctx, m.device.State == StateCharging)
+	charged.Set(ctx, m.device.State == StateFullyCharged)
+	low.Set(ctx, pct <= opts.LowAt.Go())
+	warn.Set(ctx, pct <= opts.WarnAt.Go() && pct > opts.LowAt.Go())
 }
 
-func (m *batteryModule) Render(w *module.Writer) {
+func (m *batteryModule) Render(w *module.Writer[data]) {
 	pct := int(m.device.Percentage)
+	opts := m.ctx.Options()
 
 	var icon string
 	var eta int
 	switch m.device.State {
 	case StateFullyCharged:
-		icon = m.opts.ChargedIcon
+		icon = opts.ChargedIcon
 	case StateCharging:
-		icon = pickIcon(m.opts.ChargingIcons, pct)
+		icon = pickIcon(opts.ChargingIcons, pct)
 		eta = int(m.device.TimeToFull)
 	default:
-		icon = pickIcon(m.opts.DischargingIcons, pct)
+		icon = pickIcon(opts.DischargingIcons, pct)
 		eta = int(m.device.TimeToEmpty)
 	}
 
-	w.Text(module.P{
-		"icon":    icon,
-		"bat":     pct,
-		"hours":   eta / 3600,
-		"minutes": (eta / 60) % 60,
-	})
+	w.Text(data{Icon: icon, Bat: pct, Hours: eta / 3600, Minutes: (eta / 60) % 60})
 }
 
 func pickIcon(icons []string, pct int) string {

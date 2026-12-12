@@ -19,15 +19,14 @@ type Options struct {
 	Tick module.Duration `yaml:"tick"`
 }
 
+type data struct {
+	Locale string `ph:"locale" doc:"language-REGION, e.g. en-US"`
+}
+
 func init() {
-	module.Register(module.Def{
-		Name:    "locale",
-		Doc:     "current locale from the environment",
-		New:     func() module.Module { return &localeModule{} },
-		Options: func() any { return &Options{} },
-		Placeholders: []module.Placeholder{
-			{Name: "locale", Doc: "language-REGION, e.g. en-US", Kind: module.KindString},
-		},
+	module.Define(func() *localeModule { return &localeModule{} }, module.Def{
+		Name:     "locale",
+		Doc:      "current locale from the environment",
 		Defaults: defaults,
 	})
 }

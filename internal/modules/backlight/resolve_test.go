@@ -9,8 +9,8 @@ package backlight
 import (
 	"testing"
 
+	"github.com/goccy/go-yaml"
 	"github.com/nekorg/pawbar/internal/monitor"
-	"gopkg.in/yaml.v3"
 )
 
 // The topology of a laptop with an external monitor on DP-1. Note that eDP-1

@@ -21,20 +21,20 @@ type cpuModule struct {
 	highStart time.Time
 }
 
-func (m *cpuModule) Init(ctx *module.Ctx) error {
-	m.opts = ctx.Options().(*Options)
+func (m *cpuModule) Init(ctx *module.Ctx[Options]) error {
+	m.opts = ctx.Options()
 	m.ticker = module.NewTicker(m.opts.Tick.Go())
 	m.sample(ctx)
 	module.On(ctx, m.ticker.Source(), func(time.Time) { m.sample(ctx) })
 	return nil
 }
 
-func (m *cpuModule) OnState(ctx *module.Ctx) {
-	m.opts = ctx.Options().(*Options)
+func (m *cpuModule) OnState(ctx *module.Ctx[Options]) {
+	m.opts = ctx.Options()
 	m.ticker.Set(m.opts.Tick.Go())
 }
 
-func (m *cpuModule) sample(ctx *module.Ctx) {
+func (m *cpuModule) sample(ctx *module.Ctx[Options]) {
 	percent, err := cpu.Percent(0, false)
 	if err != nil || len(percent) == 0 {
 		return
@@ -46,13 +46,13 @@ func (m *cpuModule) sample(ctx *module.Ctx) {
 		if m.highStart.IsZero() {
 			m.highStart = time.Now()
 		}
-		ctx.SetState("high", time.Since(m.highStart) >= m.opts.HighFor.Go())
+		high.Set(ctx, time.Since(m.highStart) >= m.opts.HighFor.Go())
 	} else {
 		m.highStart = time.Time{}
-		ctx.SetState("high", false)
+		high.Set(ctx, false)
 	}
 }
 
-func (m *cpuModule) Render(w *module.Writer) {
-	w.Text(module.P{"cpu": m.usage})
+func (m *cpuModule) Render(w *module.Writer[data]) {
+	w.Text(data{CPU: m.usage})
 }

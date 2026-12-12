@@ -21,21 +21,20 @@ type Options struct {
 	Icons       []string        `yaml:"icons"`
 }
 
+type data struct {
+	Icon      string `ph:"icon" doc:"signal strength icon"`
+	SSID      string `ph:"ssid" doc:"connected network name"`
+	Interface string `ph:"interface" doc:"wireless interface name"`
+	Strength  int    `ph:"strength" doc:"signal strength percentage"`
+}
+
+var disconnected = module.State("disconnected", "no active access point")
+
 func init() {
-	module.Register(module.Def{
-		Name:    "wifi",
-		Doc:     "wifi status via NetworkManager",
-		New:     func() module.Module { return &wifiModule{} },
-		Options: func() any { return &Options{} },
-		States: []module.StateDef{
-			{Name: "disconnected", Doc: "no active access point"},
-		},
-		Placeholders: []module.Placeholder{
-			{Name: "icon", Doc: "signal strength icon", Kind: module.KindString},
-			{Name: "ssid", Doc: "connected network name", Kind: module.KindString},
-			{Name: "interface", Doc: "wireless interface name", Kind: module.KindString},
-			{Name: "strength", Doc: "signal strength percentage", Kind: module.KindNumber},
-		},
+	module.Define(func() *wifiModule { return &wifiModule{} }, module.Def{
+		Name:     "wifi",
+		Doc:      "wifi status via NetworkManager",
+		States:   []module.StateDef{disconnected},
 		Defaults: defaults,
 	})
 }

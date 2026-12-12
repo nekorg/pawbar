@@ -75,20 +75,20 @@ type ramModule struct {
 	stat   memStat
 }
 
-func (m *ramModule) Init(ctx *module.Ctx) error {
-	m.opts = ctx.Options().(*Options)
+func (m *ramModule) Init(ctx *module.Ctx[Options]) error {
+	m.opts = ctx.Options()
 	m.ticker = module.NewTicker(m.opts.Tick.Go())
 	m.sample(ctx)
 	module.On(ctx, m.ticker.Source(), func(time.Time) { m.sample(ctx) })
 	return nil
 }
 
-func (m *ramModule) OnState(ctx *module.Ctx) {
-	m.opts = ctx.Options().(*Options)
+func (m *ramModule) OnState(ctx *module.Ctx[Options]) {
+	m.opts = ctx.Options()
 	m.ticker.Set(m.opts.Tick.Go())
 }
 
-func (m *ramModule) sample(ctx *module.Ctx) {
+func (m *ramModule) sample(ctx *module.Ctx[Options]) {
 	stat, err := readMeminfo()
 	if err != nil {
 		ctx.Log("meminfo: %v", err)
@@ -96,8 +96,8 @@ func (m *ramModule) sample(ctx *module.Ctx) {
 	}
 	m.stat = stat
 	pct := usedPct(stat.Used, stat.Total)
-	ctx.SetState("warn", pct >= m.opts.WarnAt.Go() && pct < m.opts.CriticalAt.Go())
-	ctx.SetState("critical", pct >= m.opts.CriticalAt.Go())
+	warn.Set(ctx, pct >= m.opts.WarnAt.Go() && pct < m.opts.CriticalAt.Go())
+	critical.Set(ctx, pct >= m.opts.CriticalAt.Go())
 }
 
 func usedPct(used, total uint64) int {
@@ -107,7 +107,7 @@ func usedPct(used, total uint64) int {
 	return int(float64(used) * 100 / float64(total))
 }
 
-func (m *ramModule) Render(w *module.Writer) {
+func (m *ramModule) Render(w *module.Writer[data]) {
 	system := units.IEC
 	if m.opts.UseSI {
 		system = units.SI
@@ -117,14 +117,14 @@ func (m *ramModule) Render(w *module.Writer) {
 		unit = units.Choose(m.stat.Total, system)
 	}
 	pct := usedPct(m.stat.Used, m.stat.Total)
-	w.Text(module.P{
-		"icon":     m.opts.Icon.Go(),
-		"used":     round2(units.Format(m.stat.Used, unit)),
-		"free":     round2(units.Format(m.stat.Available, unit)),
-		"total":    round2(units.Format(m.stat.Total, unit)),
-		"used_pct": pct,
-		"free_pct": 100 - pct,
-		"unit":     unit.Name,
+	w.Text(data{
+		Icon:    m.opts.Icon.Go(),
+		Used:    round2(units.Format(m.stat.Used, unit)),
+		Free:    round2(units.Format(m.stat.Available, unit)),
+		Total:   round2(units.Format(m.stat.Total, unit)),
+		UsedPct: pct,
+		FreePct: 100 - pct,
+		Unit:    unit.Name,
 	})
 }
 

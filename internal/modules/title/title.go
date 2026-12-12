@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/internal/services/hypr"
 	"github.com/nekorg/pawbar/internal/services/i3"
 	"github.com/nekorg/pawbar/pkg/module"
@@ -34,19 +33,18 @@ const (
 )
 
 type titleModule struct {
-	b       backend
-	release func()
-	win     Window
+	b   backend
+	win Window
 }
 
-func (m *titleModule) Init(ctx *module.Ctx) error {
-	// The backend is wired to one monitor for its lifetime; a bar that
-	// moved to another output is a new panel process anyway.
-	self := monitor.Self()
-	if o, ok := ctx.Options().(*Options); ok && o.Monitor == monitorFocused {
+func (m *titleModule) Init(ctx *module.Ctx[Options]) error {
+	// the backend is wired to one monitor for its lifetime; a bar that
+	// moved to another output is a new bar anyway
+	self := ctx.Monitor().Name
+	if ctx.Options().Monitor == monitorFocused {
 		self = ""
 	}
-	if err := m.selectBackend(self); err != nil {
+	if err := m.selectBackend(ctx, self); err != nil {
 		return err
 	}
 	m.win = m.b.Window()
@@ -78,21 +76,21 @@ func (m *titleModule) source() module.Source[Window] {
 
 // selectBackend picks the compositor backend. self is the output the
 // module follows, "" for whichever monitor has focus.
-func (m *titleModule) selectBackend(self string) error {
+func (m *titleModule) selectBackend(ctx module.Context, self string) error {
 	switch {
 	case os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") != "":
-		svc, release, err := hypr.Acquire()
+		svc, err := hypr.Use(ctx)
 		if err != nil {
 			return fmt.Errorf("hypr service: %w", err)
 		}
-		m.b, m.release = newHyprBackend(svc, self), release
+		m.b = newHyprBackend(svc, self)
 
 	case os.Getenv("I3SOCK") != "" || os.Getenv("SWAYSOCK") != "":
-		svc, release, err := i3.Acquire()
+		svc, err := i3.Use(ctx)
 		if err != nil {
 			return fmt.Errorf("i3 service: %w", err)
 		}
-		m.b, m.release = newI3Backend(svc, self), release
+		m.b = newI3Backend(svc, self)
 
 	default:
 		return fmt.Errorf("no window backend for current environment")
@@ -100,22 +98,19 @@ func (m *titleModule) selectBackend(self string) error {
 	return nil
 }
 
-func (m *titleModule) Stop(ctx *module.Ctx) {
+func (m *titleModule) Stop(*module.Ctx[Options]) {
 	if m.b != nil {
 		m.b.Close()
 	}
-	if m.release != nil {
-		m.release()
-	}
 }
 
-func (m *titleModule) Render(w *module.Writer) {
-	data := module.P{"title": m.win.Title, "class": m.win.Class}
+func (m *titleModule) Render(w *module.Writer[data]) {
+	d := data{Title: m.win.Title, Class: m.win.Class}
 	if m.win.Class != "" {
-		w.Text(data, module.States("class"))
+		w.Text(d, module.States(classChip.Name))
 	}
 	if m.win.Title != "" && m.win.Class != "" {
 		w.Raw(" ")
-		w.Text(data)
+		w.Text(d)
 	}
 }

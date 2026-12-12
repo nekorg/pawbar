@@ -22,20 +22,19 @@ type Options struct {
 	Monitor string `yaml:"monitor"`
 }
 
+type data struct {
+	Title string `ph:"title" doc:"focused window title"`
+	Class string `ph:"class" doc:"focused window class"`
+}
+
+// classChip is a per-segment state: it styles the class chip before the title.
+var classChip = module.State("class", "the window-class chip segment")
+
 func init() {
-	module.Register(module.Def{
-		Name:    "title",
-		Doc:     "focused window title (hyprland, i3/sway)",
-		New:     func() module.Module { return &titleModule{} },
-		Options: func() any { return &Options{} },
-		States: []module.StateDef{
-			// Per-segment state: styles the class chip before the title.
-			{Name: "class", Doc: "the window-class chip segment"},
-		},
-		Placeholders: []module.Placeholder{
-			{Name: "title", Doc: "focused window title", Kind: module.KindString},
-			{Name: "class", Doc: "focused window class", Kind: module.KindString},
-		},
+	module.Define(func() *titleModule { return &titleModule{} }, module.Def{
+		Name:     "title",
+		Doc:      "focused window title (hyprland, i3/sway)",
+		States:   []module.StateDef{classChip},
 		Defaults: defaults,
 	})
 }

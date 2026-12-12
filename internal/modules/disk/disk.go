@@ -22,20 +22,20 @@ type diskModule struct {
 	used, free, total uint64
 }
 
-func (m *diskModule) Init(ctx *module.Ctx) error {
-	m.opts = ctx.Options().(*Options)
+func (m *diskModule) Init(ctx *module.Ctx[Options]) error {
+	m.opts = ctx.Options()
 	m.ticker = module.NewTicker(m.opts.Tick.Go())
 	m.sample(ctx)
 	module.On(ctx, m.ticker.Source(), func(time.Time) { m.sample(ctx) })
 	return nil
 }
 
-func (m *diskModule) OnState(ctx *module.Ctx) {
-	m.opts = ctx.Options().(*Options)
+func (m *diskModule) OnState(ctx *module.Ctx[Options]) {
+	m.opts = ctx.Options()
 	m.ticker.Set(m.opts.Tick.Go())
 }
 
-func (m *diskModule) sample(ctx *module.Ctx) {
+func (m *diskModule) sample(ctx *module.Ctx[Options]) {
 	du, err := disk.Usage(m.opts.Path)
 	if err != nil {
 		ctx.Log("usage %s: %v", m.opts.Path, err)
@@ -43,11 +43,11 @@ func (m *diskModule) sample(ctx *module.Ctx) {
 	}
 	m.used, m.free, m.total = du.Used, du.Free, du.Total
 	pct := int(du.UsedPercent)
-	ctx.SetState("warn", pct >= m.opts.WarnAt.Go() && pct < m.opts.CriticalAt.Go())
-	ctx.SetState("critical", pct >= m.opts.CriticalAt.Go())
+	warn.Set(ctx, pct >= m.opts.WarnAt.Go() && pct < m.opts.CriticalAt.Go())
+	critical.Set(ctx, pct >= m.opts.CriticalAt.Go())
 }
 
-func (m *diskModule) Render(w *module.Writer) {
+func (m *diskModule) Render(w *module.Writer[data]) {
 	system := units.IEC
 	if m.opts.UseSI {
 		system = units.SI
@@ -60,14 +60,14 @@ func (m *diskModule) Render(w *module.Writer) {
 	if m.total > 0 {
 		pct = int(float64(m.used) * 100 / float64(m.total))
 	}
-	w.Text(module.P{
-		"icon":     m.opts.Icon.Go(),
-		"used":     round2(units.Format(m.used, unit)),
-		"free":     round2(units.Format(m.free, unit)),
-		"total":    round2(units.Format(m.total, unit)),
-		"used_pct": pct,
-		"free_pct": 100 - pct,
-		"unit":     unit.Name,
+	w.Text(data{
+		Icon:    m.opts.Icon.Go(),
+		Used:    round2(units.Format(m.used, unit)),
+		Free:    round2(units.Format(m.free, unit)),
+		Total:   round2(units.Format(m.total, unit)),
+		UsedPct: pct,
+		FreePct: 100 - pct,
+		Unit:    unit.Name,
 	})
 }
 

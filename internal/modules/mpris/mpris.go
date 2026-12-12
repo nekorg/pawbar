@@ -25,27 +25,29 @@ const (
 )
 
 func init() {
-	module.Register(module.Def{
-		Name: "mpris",
-		Doc:  "media player status via MPRIS",
-		New:  func() module.Module { return &mprisModule{} },
-		States: []module.StateDef{
-			{Name: "playing", Doc: "a player is playing"},
-			{Name: "paused", Doc: "a player is paused"},
-		},
-		Placeholders: []module.Placeholder{
-			{Name: "artists", Doc: "track artists, comma separated", Kind: module.KindString},
-			{Name: "title", Doc: "track title", Kind: module.KindString},
-		},
-		Verbs: []module.VerbDef{
-			{Name: "play-pause", Doc: "toggle playback on the active player"},
-			{Name: "raise", Doc: "bring the active player's user interface to the front"},
-		},
+	module.Define(func() *mprisModule { return &mprisModule{} }, module.Def{
+		Name:     "mpris",
+		Doc:      "media player status via MPRIS",
+		States:   []module.StateDef{playing, paused},
 		Defaults: defaults,
-	})
+	},
+		module.Verb("play-pause", "toggle playback on the active player", (*mprisModule).playPause),
+		module.Verb("raise", "bring the active player's user interface to the front", (*mprisModule).raise),
+	)
 }
 
+type data struct {
+	Artists string `ph:"artists" doc:"track artists, comma separated"`
+	Title   string `ph:"title" doc:"track title"`
+}
+
+var (
+	playing = module.State("playing", "a player is playing")
+	paused  = module.State("paused", "a player is paused")
+)
+
 type mprisModule struct {
+	ctx  *module.Ctx[module.None]
 	conn *dbus.Conn
 
 	// player is the well-known bus name being tracked; owner is its
@@ -56,7 +58,8 @@ type mprisModule struct {
 	title   string
 }
 
-func (m *mprisModule) Init(ctx *module.Ctx) error {
+func (m *mprisModule) Init(ctx *module.Ctx[module.None]) error {
+	m.ctx = ctx
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return err
@@ -88,36 +91,36 @@ func (m *mprisModule) Init(ctx *module.Ctx) error {
 	// them was never delivered; re-pick from whoever is on the bus now.
 	wake := func() { m.reselect(ctx) }
 	module.On(ctx, module.ChanWake(ch, wake), func(sig *dbus.Signal) { m.handleSignal(ctx, sig) })
+	return nil
+}
 
-	ctx.HandleVerb("play-pause", func(module.VerbArgs) error {
-		obj, player, err := m.resolvePlayer()
-		if err != nil {
-			return err
-		}
-		if call := obj.Call(playerIface+".PlayPause", 0); call.Err != nil {
-			return fmt.Errorf("PlayPause on %s: %w", player, call.Err)
-		}
-		return nil
-	})
+func (m *mprisModule) playPause(module.VerbArgs) error {
+	obj, player, err := m.resolvePlayer()
+	if err != nil {
+		return err
+	}
+	if call := obj.Call(playerIface+".PlayPause", 0); call.Err != nil {
+		return fmt.Errorf("PlayPause on %s: %w", player, call.Err)
+	}
+	return nil
+}
 
-	ctx.HandleVerb("raise", func(module.VerbArgs) error {
-		obj, player, err := m.resolvePlayer()
-		if err != nil {
-			return err
-		}
-		variant, err := obj.GetProperty(playerIface + ".CanRaise")
-		if err != nil {
-			return fmt.Errorf("CanRaise on %s: %w", player, err)
-		}
-		if canRaise, _ := variant.Value().(bool); !canRaise {
-			ctx.Log("raise: %s cannot be raised (CanRaise=false)", player)
-			return nil
-		}
-		if call := obj.Call(playerIface+".Raise", 0); call.Err != nil {
-			return fmt.Errorf("Raise on %s: %w", player, call.Err)
-		}
+func (m *mprisModule) raise(module.VerbArgs) error {
+	obj, player, err := m.resolvePlayer()
+	if err != nil {
+		return err
+	}
+	variant, err := obj.GetProperty(playerIface + ".CanRaise")
+	if err != nil {
+		return fmt.Errorf("CanRaise on %s: %w", player, err)
+	}
+	if canRaise, _ := variant.Value().(bool); !canRaise {
+		m.ctx.Log("raise: %s cannot be raised (CanRaise=false)", player)
 		return nil
-	})
+	}
+	if call := obj.Call(playerIface+".Raise", 0); call.Err != nil {
+		return fmt.Errorf("Raise on %s: %w", player, call.Err)
+	}
 	return nil
 }
 
@@ -134,7 +137,7 @@ func (m *mprisModule) resolvePlayer() (dbus.BusObject, string, error) {
 	return m.conn.Object(player, mprisPath), player, nil
 }
 
-func (m *mprisModule) Stop(ctx *module.Ctx) {
+func (m *mprisModule) Stop(ctx *module.Ctx[module.None]) {
 	if m.conn != nil {
 		m.conn.Close()
 	}
@@ -174,7 +177,7 @@ func (m *mprisModule) activePlayer() (string, error) {
 
 // reselect picks the most relevant player and adopts its state, or
 // clears everything when no player is left.
-func (m *mprisModule) reselect(ctx *module.Ctx) {
+func (m *mprisModule) reselect(ctx *module.Ctx[module.None]) {
 	player, err := m.activePlayer()
 	if err != nil {
 		m.clear(ctx)
@@ -184,7 +187,7 @@ func (m *mprisModule) reselect(ctx *module.Ctx) {
 }
 
 // adopt starts tracking player and loads its current state.
-func (m *mprisModule) adopt(ctx *module.Ctx, player string) {
+func (m *mprisModule) adopt(ctx *module.Ctx[module.None], player string) {
 	m.player = player
 	m.owner = ""
 	var owner string
@@ -206,14 +209,14 @@ func (m *mprisModule) adopt(ctx *module.Ctx, player string) {
 	}
 }
 
-func (m *mprisModule) clear(ctx *module.Ctx) {
+func (m *mprisModule) clear(ctx *module.Ctx[module.None]) {
 	m.player, m.owner = "", ""
 	m.title, m.artists = "", nil
-	ctx.SetState("playing", false)
-	ctx.SetState("paused", false)
+	playing.Set(ctx, false)
+	paused.Set(ctx, false)
 }
 
-func (m *mprisModule) handleSignal(ctx *module.Ctx, sig *dbus.Signal) {
+func (m *mprisModule) handleSignal(ctx *module.Ctx[module.None], sig *dbus.Signal) {
 	switch sig.Name {
 	case "org.freedesktop.DBus.NameOwnerChanged":
 		if len(sig.Body) < 3 {
@@ -281,9 +284,9 @@ func stringProp(props map[string]dbus.Variant, key string) (string, bool) {
 	return s, ok
 }
 
-func (m *mprisModule) setPlayback(ctx *module.Ctx, status string) {
-	ctx.SetState("playing", status == "Playing")
-	ctx.SetState("paused", status == "Paused")
+func (m *mprisModule) setPlayback(ctx *module.Ctx[module.None], status string) {
+	playing.Set(ctx, status == "Playing")
+	paused.Set(ctx, status == "Paused")
 }
 
 // applyMetadata replaces the track info: MPRIS Metadata is a full
@@ -302,9 +305,6 @@ func (m *mprisModule) applyMetadata(metaMap map[string]dbus.Variant) {
 	}
 }
 
-func (m *mprisModule) Render(w *module.Writer) {
-	w.Text(module.P{
-		"artists": strings.Join(m.artists, ","),
-		"title":   m.title,
-	})
+func (m *mprisModule) Render(w *module.Writer[data]) {
+	w.Text(data{Artists: strings.Join(m.artists, ","), Title: m.title})
 }

@@ -8,6 +8,7 @@ package clock
 
 import (
 	_ "embed"
+	"time"
 
 	"github.com/nekorg/pawbar/pkg/module"
 )
@@ -20,18 +21,14 @@ type Options struct {
 	AutoTick bool            `yaml:"auto_tick"`
 }
 
+type data struct {
+	Time time.Time `ph:"time" doc:"current time (spec is a strftime layout)"`
+}
+
 func init() {
-	module.Register(module.Def{
-		Name:    "clock",
-		Doc:     "wall-clock date/time",
-		New:     func() module.Module { return &clockModule{} },
-		Options: func() any { return &Options{} },
-		Placeholders: []module.Placeholder{
-			{Name: "time", Doc: "current time (spec is a strftime layout)", Kind: module.KindTime},
-		},
-		Verbs: []module.VerbDef{
-			{Name: "calendar", Doc: "open the calendar menu at the pointer"},
-		},
+	module.Define(func() *clockModule { return &clockModule{} }, module.Def{
+		Name:     "clock",
+		Doc:      "wall-clock date/time",
 		Defaults: defaults,
-	})
+	}, module.Verb("calendar", "open the calendar menu at the pointer", (*clockModule).calendar))
 }

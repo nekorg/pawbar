@@ -30,25 +30,24 @@ type Options struct {
 	Monitor string `yaml:"monitor"`
 }
 
+type data struct {
+	WS string `ph:"ws" doc:"workspace name"`
+}
+
+// per-segment states
+var (
+	urgent  = module.State("urgent", "workspace has an urgent window (per segment)")
+	active  = module.State("active", "the focused workspace (per segment)")
+	visible = module.State("visible", "on screen on its monitor, but not focused (per segment)")
+	special = module.State("special", "a special/scratchpad workspace (per segment)")
+)
+
 func init() {
-	module.Register(module.Def{
-		Name:    "ws",
-		Doc:     "workspaces (hyprland, i3/sway); click a workspace to switch",
-		New:     func() module.Module { return &wsModule{} },
-		Options: func() any { return &Options{} },
-		States: []module.StateDef{
-			{Name: "urgent", Doc: "workspace has an urgent window (per segment)"},
-			{Name: "active", Doc: "the focused workspace (per segment)"},
-			{Name: "visible", Doc: "on screen on its monitor, but not focused (per segment)"},
-			{Name: "special", Doc: "a special/scratchpad workspace (per segment)"},
-		},
-		Placeholders: []module.Placeholder{
-			{Name: "ws", Doc: "workspace name", Kind: module.KindString},
-		},
-		Verbs: []module.VerbDef{
-			{Name: "goto", Doc: "switch to the workspace under the pointer"},
-		},
+	module.Define(func() *wsModule { return &wsModule{} }, module.Def{
+		Name:            "ws",
+		Doc:             "workspaces (hyprland, i3/sway); click a workspace to switch",
+		States:          []module.StateDef{urgent, active, visible, special},
 		Defaults:        defaults,
 		AttachedEffects: []string{"spring"},
-	})
+	}, module.Verb("goto", "switch to the workspace under the pointer", (*wsModule).gotoWS))
 }

@@ -51,7 +51,7 @@ func (b *sysfsBackend) Pct() int {
 	return (b.now*100 + b.dev.Max/2) / b.dev.Max
 }
 
-func (b *sysfsBackend) Start(ctx *module.Ctx) error {
+func (b *sysfsBackend) Start(ctx *module.Ctx[Options]) error {
 	b.read(ctx)
 	module.On(ctx, udevSource(), func(struct{}) { b.read(ctx) })
 	return nil
@@ -101,7 +101,7 @@ func (b *sysfsBackend) path() string {
 	return filepath.Join(backlightRoot, b.dev.Name, "brightness")
 }
 
-func (b *sysfsBackend) read(ctx *module.Ctx) {
+func (b *sysfsBackend) read(ctx *module.Ctx[Options]) {
 	now, err := readInt(b.path())
 	if err != nil {
 		ctx.Log("read brightness: %v", err)

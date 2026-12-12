@@ -10,35 +10,36 @@ import (
 	"time"
 
 	"github.com/nekorg/pawbar/internal/menus/calendar"
-	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
 type clockModule struct {
+	ctx    *module.Ctx[Options]
 	now    time.Time
 	ticker *module.Ticker
 }
 
-func (m *clockModule) Init(ctx *module.Ctx) error {
+func (m *clockModule) Init(ctx *module.Ctx[Options]) error {
+	m.ctx = ctx
 	m.now = time.Now()
 	m.ticker = module.NewAlignedTicker(m.effectiveTick(ctx))
 	module.On(ctx, m.ticker.Source(), func(t time.Time) { m.now = t })
-
-	ctx.HandleVerb("calendar", func(a module.VerbArgs) error {
-		return menus.Open(ctx, menus.FromVerb(a), calendar.Spec())
-	})
 	return nil
+}
+
+func (m *clockModule) calendar(a module.VerbArgs) error {
+	return m.ctx.Menus().Open(a.Anchor(), calendar.Spec())
 }
 
 // OnState retunes the ticker: a state flip can swap the format, and with
 // auto_tick the tick interval follows the displayed granularity.
-func (m *clockModule) OnState(ctx *module.Ctx) {
+func (m *clockModule) OnState(ctx *module.Ctx[Options]) {
 	m.now = time.Now()
 	m.ticker.Set(m.effectiveTick(ctx))
 }
 
-func (m *clockModule) effectiveTick(ctx *module.Ctx) time.Duration {
-	opts := ctx.Options().(*Options)
+func (m *clockModule) effectiveTick(ctx *module.Ctx[Options]) time.Duration {
+	opts := ctx.Options()
 	if !opts.AutoTick {
 		if d := opts.Tick.Go(); d > 0 {
 			return d
@@ -53,6 +54,6 @@ func (m *clockModule) effectiveTick(ctx *module.Ctx) time.Duration {
 	return time.Second
 }
 
-func (m *clockModule) Render(w *module.Writer) {
-	w.Text(module.P{"time": m.now})
+func (m *clockModule) Render(w *module.Writer[data]) {
+	w.Text(data{Time: m.now})
 }

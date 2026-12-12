@@ -21,18 +21,17 @@ type Options struct {
 	HighFor module.Duration `yaml:"high_for"`
 }
 
+type data struct {
+	CPU int `ph:"cpu" doc:"usage percentage"`
+}
+
+var high = module.State("high", "usage stayed above high_at for high_for")
+
 func init() {
-	module.Register(module.Def{
-		Name:    "cpu",
-		Doc:     "cpu usage percentage",
-		New:     func() module.Module { return &cpuModule{} },
-		Options: func() any { return &Options{} },
-		States: []module.StateDef{
-			{Name: "high", Doc: "usage stayed above high_at for high_for"},
-		},
-		Placeholders: []module.Placeholder{
-			{Name: "cpu", Doc: "usage percentage", Kind: module.KindNumber},
-		},
+	module.Define(func() *cpuModule { return &cpuModule{} }, module.Def{
+		Name:     "cpu",
+		Doc:      "cpu usage percentage",
+		States:   []module.StateDef{high},
 		Defaults: defaults,
 	})
 }

@@ -48,7 +48,7 @@ func (b *ddcBackend) Raw() (now, max int) { return b.cur, b.max }
 
 func (b *ddcBackend) Pct() int { return b.pct }
 
-func (b *ddcBackend) Start(ctx *module.Ctx) error {
+func (b *ddcBackend) Start(ctx *module.Ctx[Options]) error {
 	svc, release, err := ddc.Acquire()
 	if err != nil {
 		return err

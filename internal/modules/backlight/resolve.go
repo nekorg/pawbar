@@ -13,9 +13,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/internal/services/ddc"
-	"gopkg.in/yaml.v3"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 // Mode selects how brightness is read and written.
@@ -30,9 +31,9 @@ const (
 	ModeDDC
 )
 
-func (m *Mode) UnmarshalYAML(n *yaml.Node) error {
+func (m *Mode) UnmarshalYAML(n ast.Node) error {
 	var raw string
-	if err := n.Decode(&raw); err != nil {
+	if err := yamlx.Decode(n, &raw); err != nil {
 		return err
 	}
 	switch strings.ToLower(raw) {

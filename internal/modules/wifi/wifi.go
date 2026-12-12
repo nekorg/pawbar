@@ -31,8 +31,8 @@ type wifiModule struct {
 	ticker *module.Ticker
 }
 
-func (m *wifiModule) Init(ctx *module.Ctx) error {
-	m.opts = ctx.Options().(*Options)
+func (m *wifiModule) Init(ctx *module.Ctx[Options]) error {
+	m.opts = ctx.Options()
 
 	nmgr, err := nm.NewNetworkManager()
 	if err != nil {
@@ -66,12 +66,12 @@ func (m *wifiModule) Init(ctx *module.Ctx) error {
 	return nil
 }
 
-func (m *wifiModule) OnState(ctx *module.Ctx) {
-	m.opts = ctx.Options().(*Options)
+func (m *wifiModule) OnState(ctx *module.Ctx[Options]) {
+	m.opts = ctx.Options()
 	m.ticker.Set(m.opts.Tick.Go())
 }
 
-func (m *wifiModule) Stop(ctx *module.Ctx) {
+func (m *wifiModule) Stop(ctx *module.Ctx[Options]) {
 	if m.nmgr != nil {
 		m.nmgr.Unsubscribe()
 	}
@@ -127,9 +127,9 @@ func (m *wifiModule) refreshConnection() error {
 	return nil
 }
 
-func (m *wifiModule) refreshStrength(ctx *module.Ctx) {
+func (m *wifiModule) refreshStrength(ctx *module.Ctx[Options]) {
 	m.connected = m.ssid != ""
-	ctx.SetState("disconnected", !m.connected)
+	disconnected.Set(ctx, !m.connected)
 	if !m.connected || m.ap == nil || m.ap.GetPath() == "/" {
 		m.strength = 0
 		return
@@ -139,16 +139,11 @@ func (m *wifiModule) refreshStrength(ctx *module.Ctx) {
 	}
 }
 
-func (m *wifiModule) Render(w *module.Writer) {
+func (m *wifiModule) Render(w *module.Writer[data]) {
 	icon := ""
 	if len(m.opts.Icons) > 0 {
 		idx := utils.Clamp(m.strength*len(m.opts.Icons)/100, 0, len(m.opts.Icons)-1)
 		icon = m.opts.Icons[idx]
 	}
-	w.Text(module.P{
-		"icon":      icon,
-		"ssid":      m.ssid,
-		"interface": m.iface,
-		"strength":  m.strength,
-	})
+	w.Text(data{Icon: icon, SSID: m.ssid, Interface: m.iface, Strength: m.strength})
 }

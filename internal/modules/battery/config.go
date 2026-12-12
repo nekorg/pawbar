@@ -23,24 +23,25 @@ type Options struct {
 	LowAt            module.Percent `yaml:"low_at"`
 }
 
+type data struct {
+	Icon    string `ph:"icon" doc:"battery level icon"`
+	Bat     int    `ph:"bat" doc:"battery percentage"`
+	Hours   int    `ph:"hours" doc:"hours until full/empty"`
+	Minutes int    `ph:"minutes" doc:"minutes until full/empty (0-59)"`
+}
+
+var (
+	warn     = module.State("warn", "battery at or below warn_at")
+	low      = module.State("low", "battery at or below low_at")
+	charging = module.State("charging", "plugged in and charging")
+	charged  = module.State("charged", "fully charged")
+)
+
 func init() {
-	module.Register(module.Def{
-		Name:    "battery",
-		Doc:     "battery level via upower",
-		New:     func() module.Module { return &batteryModule{} },
-		Options: func() any { return &Options{} },
-		States: []module.StateDef{
-			{Name: "warn", Doc: "battery at or below warn_at"},
-			{Name: "low", Doc: "battery at or below low_at"},
-			{Name: "charging", Doc: "plugged in and charging"},
-			{Name: "charged", Doc: "fully charged"},
-		},
-		Placeholders: []module.Placeholder{
-			{Name: "icon", Doc: "battery level icon", Kind: module.KindString},
-			{Name: "bat", Doc: "battery percentage", Kind: module.KindNumber},
-			{Name: "hours", Doc: "hours until full/empty", Kind: module.KindNumber},
-			{Name: "minutes", Doc: "minutes until full/empty (0-59)", Kind: module.KindNumber},
-		},
+	module.Define(func() *batteryModule { return &batteryModule{} }, module.Def{
+		Name:     "battery",
+		Doc:      "battery level via upower",
+		States:   []module.StateDef{warn, low, charging, charged},
 		Defaults: defaults,
 	})
 }

@@ -21,28 +21,28 @@ type Options struct {
 	AvailableOnly bool           `yaml:"available_only"`
 }
 
+type data struct {
+	Icon string `ph:"icon" doc:"volume level icon"`
+	Vol  int    `ph:"vol" doc:"volume percentage"`
+	Sink string `ph:"sink" doc:"default sink description"`
+}
+
+var (
+	muted        = module.State("muted", "the default sink is muted")
+	disconnected = module.State("disconnected", "no connection to the audio server")
+)
+
 func init() {
-	module.Register(module.Def{
-		Name:    "volume",
-		Doc:     "default-sink volume via pulseaudio/pipewire",
-		New:     func() module.Module { return &volumeModule{} },
-		Options: func() any { return &Options{} },
-		States: []module.StateDef{
-			{Name: "muted", Doc: "the default sink is muted"},
-			{Name: "disconnected", Doc: "no connection to the audio server"},
-		},
-		Placeholders: []module.Placeholder{
-			{Name: "icon", Doc: "volume level icon", Kind: module.KindString},
-			{Name: "vol", Doc: "volume percentage", Kind: module.KindNumber},
-			{Name: "sink", Doc: "default sink description", Kind: module.KindString},
-		},
-		Verbs: []module.VerbDef{
-			{Name: "toggle-mute", Doc: "mute/unmute the default sink"},
-			{Name: "volume-up", Doc: "raise volume by `step`"},
-			{Name: "volume-down", Doc: "lower volume by `step`"},
-			{Name: "sink-menu", Doc: "open the output-device picker"},
-		},
+	module.Define(func() *volumeModule { return &volumeModule{} }, module.Def{
+		Name:            "volume",
+		Doc:             "default-sink volume via pulseaudio/pipewire",
+		States:          []module.StateDef{muted, disconnected},
 		Defaults:        defaults,
 		AttachedEffects: []string{"meter"},
-	})
+	},
+		module.Verb("toggle-mute", "mute/unmute the default sink", (*volumeModule).toggleMute),
+		module.Verb("volume-up", "raise volume by `step`", (*volumeModule).volumeUp),
+		module.Verb("volume-down", "lower volume by `step`", (*volumeModule).volumeDown),
+		module.Verb("sink-menu", "open the output-device picker", (*volumeModule).sinkMenu),
+	)
 }

@@ -11,10 +11,10 @@ import (
 	"os"
 	"sync"
 
-	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/internal/services/hypr"
 	"github.com/nekorg/pawbar/internal/services/i3"
 	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/pkg/module/fx"
 )
 
 type Workspace struct {
@@ -49,9 +49,9 @@ const (
 )
 
 type wsModule struct {
-	b       backend
-	bname   string
-	release func()
+	ctx   *module.Ctx[Options]
+	b     backend
+	bname string
 
 	list        []Workspace
 	currentOnly bool
@@ -60,16 +60,17 @@ type wsModule struct {
 	monitorOpt string
 	self       string
 	warnOnce   sync.Once
-	spring     *module.Effect
+	spring     *fx.SpringEffect
 	activeKey  string
 }
 
-func (m *wsModule) Init(ctx *module.Ctx) error {
-	m.spring = ctx.Effect("spring")
-	if err := m.selectBackend(); err != nil {
+func (m *wsModule) Init(ctx *module.Ctx[Options]) error {
+	m.ctx = ctx
+	m.spring = fx.Spring(ctx)
+	if err := m.selectBackend(ctx); err != nil {
 		return err
 	}
-	m.self = monitor.Self()
+	m.self = ctx.Monitor().Name
 	m.list = m.b.List()
 	m.refreshOpts(ctx)
 	m.activeKey = m.activeWorkspace(m.list)
@@ -79,20 +80,20 @@ func (m *wsModule) Init(ctx *module.Ctx) error {
 		if k := m.activeWorkspace(list); k != m.activeKey {
 			m.activeKey = k
 			if k != "" {
-				m.spring.SetState("pos", 0)
-				m.spring.SetState("vel", 0)
+				m.spring.SetPos(0)
+				m.spring.SetVel(0)
 			}
 		}
 	})
+	return nil
+}
 
-	ctx.HandleVerb("goto", func(a module.VerbArgs) error {
-		if a.Region == "" {
-			return nil
-		}
-		target := a.Region
-		ctx.Go(func() { m.b.Goto(target) })
+func (m *wsModule) gotoWS(a module.VerbArgs) error {
+	if a.Region == "" {
 		return nil
-	})
+	}
+	target := a.Region
+	m.ctx.Go(func() { m.b.Goto(target) })
 	return nil
 }
 
@@ -120,21 +121,21 @@ func (m *wsModule) source() module.Source[[]Workspace] {
 	})
 }
 
-func (m *wsModule) selectBackend() error {
+func (m *wsModule) selectBackend(ctx module.Context) error {
 	switch {
 	case os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") != "":
-		svc, release, err := hypr.Acquire()
+		svc, err := hypr.Use(ctx)
 		if err != nil {
 			return fmt.Errorf("hypr service: %w", err)
 		}
-		m.b, m.bname, m.release = newHyprBackend(svc), "hypr", release
+		m.b, m.bname = newHyprBackend(svc), "hypr"
 
 	case os.Getenv("I3SOCK") != "" || os.Getenv("SWAYSOCK") != "":
-		svc, release, err := i3.Acquire()
+		svc, err := i3.Use(ctx)
 		if err != nil {
 			return fmt.Errorf("i3 service: %w", err)
 		}
-		m.b, m.bname, m.release = newI3Backend(svc), "i3", release
+		m.b, m.bname = newI3Backend(svc), "i3"
 
 	default:
 		return fmt.Errorf("no workspace backend for current environment")
@@ -142,11 +143,8 @@ func (m *wsModule) selectBackend() error {
 	return nil
 }
 
-func (m *wsModule) refreshOpts(ctx *module.Ctx) {
-	o, ok := ctx.Options().(*Options)
-	if !ok {
-		return
-	}
+func (m *wsModule) refreshOpts(ctx *module.Ctx[Options]) {
+	o := ctx.Options()
 	m.currentOnly = o.CurrentOnly
 	m.monitorOpt = o.Monitor
 	if m.monitorOpt == monitorSelf && m.self == "" {
@@ -156,16 +154,13 @@ func (m *wsModule) refreshOpts(ctx *module.Ctx) {
 	}
 }
 
-func (m *wsModule) OnState(ctx *module.Ctx) {
+func (m *wsModule) OnState(ctx *module.Ctx[Options]) {
 	m.refreshOpts(ctx)
 }
 
-func (m *wsModule) Stop(ctx *module.Ctx) {
+func (m *wsModule) Stop(*module.Ctx[Options]) {
 	if m.b != nil {
 		m.b.Close()
-	}
-	if m.release != nil {
-		m.release()
 	}
 }
 
@@ -208,7 +203,7 @@ func (m *wsModule) activeWorkspace(list []Workspace) string {
 	return ""
 }
 
-func (m *wsModule) Render(w *module.Writer) {
+func (m *wsModule) Render(w *module.Writer[data]) {
 	for _, ws := range view(m.list, m.monitorOpt, m.self) {
 		// current_only keeps what is on screen: the focused workspace,
 		// and on any other monitor shown the one displayed there.
@@ -221,21 +216,21 @@ func (m *wsModule) Render(w *module.Writer) {
 		}
 		var states []string
 		if ws.Urgent {
-			states = append(states, "urgent")
+			states = append(states, urgent.Name)
 		}
 		switch {
 		case ws.Active:
-			states = append(states, "active")
+			states = append(states, active.Name)
 		case ws.Visible:
-			states = append(states, "visible")
+			states = append(states, visible.Name)
 		}
 		if ws.Special {
-			states = append(states, "special")
+			states = append(states, special.Name)
 		}
 		opts := []module.SegOpt{module.States(states...), module.Region(m.b.Region(ws))}
 		if ws.Active {
 			opts = append(opts, module.Use(m.spring))
 		}
-		w.Text(module.P{"ws": name}, opts...)
+		w.Text(data{WS: name}, opts...)
 	}
 }

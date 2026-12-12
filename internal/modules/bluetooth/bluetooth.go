@@ -20,7 +20,7 @@ type bluetoothModule struct {
 	powered   bool
 }
 
-func (m *bluetoothModule) Init(ctx *module.Ctx) error {
+func (m *bluetoothModule) Init(ctx *module.Ctx[module.None]) error {
 	// Private connection: Stop closes it, and closing the shared
 	// dbus.SystemBus() connection would break every other consumer.
 	conn, err := dbus.ConnectSystemBus()
@@ -59,15 +59,15 @@ func (m *bluetoothModule) Init(ctx *module.Ctx) error {
 	return nil
 }
 
-func (m *bluetoothModule) Stop(ctx *module.Ctx) {
+func (m *bluetoothModule) Stop(ctx *module.Ctx[module.None]) {
 	if m.conn != nil {
 		m.conn.Close()
 	}
 }
 
-func (m *bluetoothModule) applyStates(ctx *module.Ctx) {
-	ctx.SetState("off", !m.powered)
-	ctx.SetState("disconnected", m.powered && !m.connected)
+func (m *bluetoothModule) applyStates(ctx *module.Ctx[module.None]) {
+	off.Set(ctx, !m.powered)
+	disconnected.Set(ctx, m.powered && !m.connected)
 }
 
 func (m *bluetoothModule) initState() error {
@@ -138,10 +138,10 @@ func (m *bluetoothModule) handleSignal(sig *dbus.Signal) error {
 	return nil
 }
 
-func (m *bluetoothModule) Render(w *module.Writer) {
+func (m *bluetoothModule) Render(w *module.Writer[data]) {
 	device := ""
 	if m.connected {
 		device = m.device
 	}
-	w.Text(module.P{"device": device})
+	w.Text(data{Device: device})
 }

@@ -26,15 +26,14 @@ var defaults []byte
 //	      left: { cycle: [alt] }
 //	      right: { run: "pavucontrol" }
 func init() {
-	module.Register(module.Def{
+	module.Define(func() *customModule { return &customModule{} }, module.Def{
 		Name:     "custom",
 		Doc:      "user-defined static text with states and actions",
-		New:      func() module.Module { return &customModule{} },
 		Defaults: defaults,
 	})
 }
 
 type customModule struct{}
 
-func (m *customModule) Init(ctx *module.Ctx) error { return nil }
-func (m *customModule) Render(w *module.Writer)    { w.Text(module.P{}) }
+func (m *customModule) Init(*module.Ctx[module.None]) error  { return nil }
+func (m *customModule) Render(w *module.Writer[module.None]) { w.Text(module.None{}) }

@@ -15,7 +15,6 @@ import (
 
 	"github.com/nekorg/pawbar/internal/services/sni"
 	"github.com/nekorg/pawbar/pkg/dbusmenukitty"
-	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
@@ -29,22 +28,18 @@ type Options struct {
 // Left click activates an item, middle click secondary-activates, right
 // click opens its menu, scrolling scrolls it.
 func init() {
-	module.Register(module.Def{
-		Name:         "tray",
-		Doc:          "status notifier item tray",
-		New:          func() module.Module { return &trayModule{} },
-		Options:      func() any { return &Options{} },
-		Defaults:     defaults,
-		HandlesMouse: true,
+	module.Define(func() *trayModule { return &trayModule{} }, module.Def{
+		Name:     "tray",
+		Doc:      "status notifier item tray",
+		Defaults: defaults,
 	})
 }
 
 type trayModule struct {
-	svc     *sni.Service
-	release func()
-	ctx     *module.Ctx
-	opts    *Options
-	items   []sni.Item
+	svc   *sni.Service
+	ctx   *module.Ctx[Options]
+	opts  *Options
+	items []sni.Item
 	// icons caches decoded images by content key across renders, so Render
 	// neither re-decodes nor hands the runtime a fresh pointer for an
 	// unchanged icon (which would defeat snapshot de-duplication). A cached
@@ -52,14 +47,14 @@ type trayModule struct {
 	icons map[string]image.Image
 }
 
-func (m *trayModule) Init(ctx *module.Ctx) error {
-	svc, release, err := sni.Acquire()
+func (m *trayModule) Init(ctx *module.Ctx[Options]) error {
+	svc, err := sni.Use(ctx)
 	if err != nil {
 		return err
 	}
-	m.svc, m.release = svc, release
+	m.svc = svc
 	m.ctx = ctx
-	m.opts = ctx.Options().(*Options)
+	m.opts = ctx.Options()
 	m.icons = make(map[string]image.Image)
 
 	m.items = svc.Items()
@@ -69,17 +64,11 @@ func (m *trayModule) Init(ctx *module.Ctx) error {
 	return nil
 }
 
-func (m *trayModule) OnState(ctx *module.Ctx) {
-	m.opts = ctx.Options().(*Options)
+func (m *trayModule) OnState(ctx *module.Ctx[Options]) {
+	m.opts = ctx.Options()
 }
 
-func (m *trayModule) Stop(ctx *module.Ctx) {
-	if m.release != nil {
-		m.release()
-	}
-}
-
-func (m *trayModule) OnMouse(ctx *module.Ctx, ev module.Mouse) {
+func (m *trayModule) OnMouse(ctx *module.Ctx[Options], ev module.Mouse) {
 	if ev.Kind != "press" {
 		return
 	}
@@ -101,7 +90,7 @@ func (m *trayModule) OnMouse(ctx *module.Ctx, ev module.Mouse) {
 		}
 	case "right":
 		if item.MenuPath != "" {
-			dbusmenukitty.Open(ctx, menus.FromMouse(ev), item.BusName, string(item.MenuPath))
+			dbusmenukitty.Open(ctx, ev.Anchor(), item.BusName, string(item.MenuPath))
 		} else if err := m.svc.ContextMenu(item, x, y); err != nil {
 			ctx.Log("context menu: %v", err)
 		}
@@ -116,7 +105,7 @@ func (m *trayModule) OnMouse(ctx *module.Ctx, ev module.Mouse) {
 	}
 }
 
-func (m *trayModule) Render(w *module.Writer) {
+func (m *trayModule) Render(w *module.Writer[module.None]) {
 	fg := iconColor(m.ctx)
 	live := make(map[string]struct{}, len(m.items))
 	for i, it := range m.items {

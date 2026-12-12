@@ -18,19 +18,15 @@ import (
 var defaults []byte
 
 func init() {
-	module.Register(module.Def{
-		Name: "idleinhibitor",
-		Doc:  "keep the system awake via the desktop portal",
-		New:  func() module.Module { return &idleModule{} },
-		States: []module.StateDef{
-			{Name: "inhibiting", Doc: "idle is currently inhibited"},
-		},
-		Verbs: []module.VerbDef{
-			{Name: "toggle", Doc: "toggle idle inhibition"},
-		},
+	module.Define(func() *idleModule { return &idleModule{} }, module.Def{
+		Name:     "idleinhibitor",
+		Doc:      "keep the system awake via the desktop portal",
+		States:   []module.StateDef{inhibiting},
 		Defaults: defaults,
-	})
+	}, module.Verb("toggle", "toggle idle inhibition", (*idleModule).toggle))
 }
+
+var inhibiting = module.State("inhibiting", "idle is currently inhibited")
 
 const (
 	portalBusName    = "org.freedesktop.portal.Desktop"
@@ -41,36 +37,38 @@ const (
 )
 
 type idleModule struct {
+	ctx        *module.Ctx[module.None]
 	bus        *dbus.Conn
 	handle     dbus.ObjectPath
 	inhibiting bool
 }
 
-func (m *idleModule) Init(ctx *module.Ctx) error {
+func (m *idleModule) Init(ctx *module.Ctx[module.None]) error {
+	m.ctx = ctx
 	bus, err := dbus.SessionBus()
 	if err != nil {
 		return fmt.Errorf("session bus: %w", err)
 	}
 	m.bus = bus
-
-	ctx.HandleVerb("toggle", func(module.VerbArgs) error {
-		if m.inhibiting {
-			if err := m.closeRequest(); err != nil {
-				return err
-			}
-		} else {
-			if err := m.inhibitIdle(); err != nil {
-				return err
-			}
-		}
-		m.inhibiting = !m.inhibiting
-		ctx.SetState("inhibiting", m.inhibiting)
-		return nil
-	})
 	return nil
 }
 
-func (m *idleModule) Stop(ctx *module.Ctx) {
+func (m *idleModule) toggle(module.VerbArgs) error {
+	if m.inhibiting {
+		if err := m.closeRequest(); err != nil {
+			return err
+		}
+	} else {
+		if err := m.inhibitIdle(); err != nil {
+			return err
+		}
+	}
+	m.inhibiting = !m.inhibiting
+	inhibiting.Set(m.ctx, m.inhibiting)
+	return nil
+}
+
+func (m *idleModule) Stop(ctx *module.Ctx[module.None]) {
 	if m.inhibiting {
 		if err := m.closeRequest(); err != nil {
 			ctx.Log("releasing idle inhibition: %v", err)
@@ -100,6 +98,6 @@ func (m *idleModule) closeRequest() error {
 	return nil
 }
 
-func (m *idleModule) Render(w *module.Writer) {
-	w.Text(module.P{})
+func (m *idleModule) Render(w *module.Writer[module.None]) {
+	w.Text(module.None{})
 }

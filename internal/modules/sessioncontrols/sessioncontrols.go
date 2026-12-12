@@ -10,7 +10,6 @@ import (
 	_ "embed"
 
 	"github.com/nekorg/pawbar/internal/menus/session"
-	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
@@ -18,26 +17,26 @@ import (
 var defaults []byte
 
 func init() {
-	module.Register(module.Def{
-		Name: "sessioncontrols",
-		Doc:  "session menu launcher (lock, logout, shutdown, ...)",
-		New:  func() module.Module { return &scModule{} },
-		Verbs: []module.VerbDef{
-			{Name: "menu", Doc: "open the session menu at the pointer"},
-		},
+	module.Define(func() *scModule { return &scModule{} }, module.Def{
+		Name:     "sessioncontrols",
+		Doc:      "session menu launcher (lock, logout, shutdown, ...)",
 		Defaults: defaults,
-	})
+	}, module.Verb("menu", "open the session menu at the pointer", (*scModule).menu))
 }
 
-type scModule struct{}
+type scModule struct {
+	ctx *module.Ctx[module.None]
+}
 
-func (m *scModule) Init(ctx *module.Ctx) error {
-	ctx.HandleVerb("menu", func(a module.VerbArgs) error {
-		return menus.OpenList(ctx, menus.FromVerb(a), session.Menu())
-	})
+func (m *scModule) Init(ctx *module.Ctx[module.None]) error {
+	m.ctx = ctx
 	return nil
 }
 
-func (m *scModule) Render(w *module.Writer) {
-	w.Text(module.P{})
+func (m *scModule) menu(a module.VerbArgs) error {
+	return m.ctx.Menus().OpenList(a.Anchor(), session.Menu())
+}
+
+func (m *scModule) Render(w *module.Writer[module.None]) {
+	w.Text(module.None{})
 }
