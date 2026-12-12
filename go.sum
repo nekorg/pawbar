@@ -12,10 +12,10 @@ github.com/codelif/outputs v0.1.0 h1:qKISjFRoJgD6KDvBer8QEjXGsChFlvmyH6p5aNivRo8
 github.com/codelif/outputs v0.1.0/go.mod h1:Xh071cMvrv+e1krHKW5fwbHwWinQPLO50unk+D/onMA=
 github.com/codelif/pulseaudio v1.2.0 h1:RQFB33mSOm4w83BbGfEwN4w42xGi7ipDJe3+5EUU0rA=
 github.com/codelif/pulseaudio v1.2.0/go.mod h1:XLFQbmGVWnfNJ4lcxftFdm+CwlZRgEAjCgyW96XIeZw=
-github.com/codelif/shmstream v0.2.0 h1:4c4mEOcjIa8gyabF80jMsTt6xISAxR4StcS2F85V9PM=
-github.com/codelif/shmstream v0.2.0/go.mod h1:egLjfn0XvTi8zbz4O2E3EPFMfpQoxh0KK6vbcL5BBgw=
 github.com/codelif/xdgicons v0.4.0 h1:xb0PkdmGLCaS6Z7ch7Msy9LuJMfNbYzqjcluA/fkAD8=
 github.com/codelif/xdgicons v0.4.0/go.mod h1:jCO1b/IxJF2cMbf9tRmesPqYZqx6IJOAFnXxXAJC6hg=
+github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
+github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/expr-lang/expr v1.18.2 h1:GKxKdrmk6zPdYUPR4jgQgkKSuoKcZRv0RWd9njNFbrc=
 github.com/expr-lang/expr v1.18.2/go.mod h1:8/vRC7+7HBzESEqt5kKpYXxrxkr31SaO8r40VO/1IT4=
 github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=
@@ -48,8 +48,8 @@ github.com/mattn/go-colorable v0.1.14 h1:9A9LHSqF/7dyVVX6g0U9cwm9pG3kP9gSzcuIPHP
 github.com/mattn/go-colorable v0.1.14/go.mod h1:6LmQG8QLFO4G5z1gPvYEzlUgJ2wF+stgPZH1UqBm1s8=
 github.com/mattn/go-isatty v0.0.20 h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWEY=
 github.com/mattn/go-isatty v0.0.20/go.mod h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=
-github.com/nekorg/katnip v0.11.0 h1:XHBme1pFlaoamUvz4bLyOz2Rcpf7UHJReZfl1NZmf9Y=
-github.com/nekorg/katnip v0.11.0/go.mod h1:9VdjyLHCqw0KJj2UQXbONGDumqprBDoFF0KwXW7wb6o=
+github.com/nekorg/katnip v0.12.0 h1:jg6+EJoOZV0EGjOv+l9/ylWAjyb57wLMME901TZ9T6A=
+github.com/nekorg/katnip v0.12.0/go.mod h1:wCXnLullM8YtI07ZWaKxOqGP1vNifTF9AYn8Ov6GNl0=
 github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c h1:ncq/mPwQF4JjgDlrVEn3C11VoGHZN7m8qihwgMEtzYw=
 github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c/go.mod h1:OmDBASR4679mdNQnz2pUhc2G8CO2JrUAVFDRBDP/hJE=
 github.com/rockorager/go-uucode v1.2.2 h1:bqVVrZtdwb8v4OB5BIw/aSAKXvGMbOjQwDTHsRC7XhU=
