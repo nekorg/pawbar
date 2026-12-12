@@ -11,8 +11,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/module"
-	"gopkg.in/yaml.v3"
 )
 
 // blockTags are the yaml keys of module.Block, the style surface shared by
@@ -21,7 +22,7 @@ var blockTags = tagsOf(module.Block{})
 
 // reservedEntryKeys are entry keys that are neither Block style nor module
 // options.
-var reservedEntryKeys = []string{"states", "on", "defaults", "priority"}
+var reservedEntryKeys = []string{"states", "on", "defaults", "priority", "id"}
 
 // tagsOf returns the yaml tags of v's struct fields.
 func tagsOf(v any) []string {
@@ -61,38 +62,38 @@ func optionTags(def module.Def) []string {
 
 // checkKeys walks a mapping node and reports unknown keys against the
 // allowed set, with did-you-mean hints.
-func checkKeys(n *yaml.Node, path string, allowed []string, issues *Issues) {
-	if n == nil || n.Kind != yaml.MappingNode {
+func checkKeys(n ast.Node, path string, allowed []string, issues *Issues) {
+	if n == nil || !yamlx.IsMap(n) {
 		return
 	}
 	set := make(map[string]bool, len(allowed))
 	for _, k := range allowed {
 		set[k] = true
 	}
-	for k := range mappingPairs(n) {
-		if !set[k.Value] {
-			issues.addHint(path, k, didYouMean(k.Value, allowed),
-				"unknown key %q", k.Value)
+	for k := range yamlx.Pairs(n) {
+		if !set[yamlx.Text(k)] {
+			issues.addHint(path, k, didYouMean(yamlx.Text(k), allowed),
+				"unknown key %q", yamlx.Text(k))
 		}
 	}
 }
 
 // decodeBlock decodes the Block-tagged keys of a mapping into a Block.
 // Non-Block keys in the node are ignored (they are options/states/on).
-func decodeBlock(n *yaml.Node, path string, issues *Issues) module.Block {
+func decodeBlock(n ast.Node, path string, issues *Issues) module.Block {
 	var b module.Block
 	if n == nil {
 		return b
 	}
-	if err := n.Decode(&b); err != nil {
+	if err := yamlx.Decode(n, &b); err != nil {
 		issues.add(path, n, "%s", yamlErr(err))
 	}
 	// yaml.v3 leaves *Effects nil on explicit `effects: ~` without calling
 	// UnmarshalYAML, so mark Clear here.
-	if ev := subNode(n, "effects"); ev != nil && isNull(ev) {
+	if ev := yamlx.Sub(n, "effects"); ev != nil && yamlx.IsNull(ev) {
 		b.Effects = &module.Effects{Clear: true}
 	}
-	if tv := subNode(n, "tooltip"); tv != nil && isNull(tv) {
+	if tv := yamlx.Sub(n, "tooltip"); tv != nil && yamlx.IsNull(tv) {
 		b.Tooltip = &module.TooltipSpec{Clear: true}
 	}
 	return b
@@ -100,22 +101,9 @@ func decodeBlock(n *yaml.Node, path string, issues *Issues) module.Block {
 
 // subNodeOr returns the value node of key inside mapping n, falling back to
 // alt when the key is absent, so an issue still gets a position.
-func subNodeOr(n *yaml.Node, key string, alt *yaml.Node) *yaml.Node {
-	if v := subNode(n, key); v != nil {
+func subNodeOr(n ast.Node, key string, alt ast.Node) ast.Node {
+	if v := yamlx.Sub(n, key); v != nil {
 		return v
 	}
 	return alt
-}
-
-// subNode returns the value node of key inside mapping n, or nil.
-func subNode(n *yaml.Node, key string) *yaml.Node {
-	if n == nil || n.Kind != yaml.MappingNode {
-		return nil
-	}
-	for k, v := range mappingPairs(n) {
-		if k.Value == key {
-			return v
-		}
-	}
-	return nil
 }

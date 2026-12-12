@@ -10,8 +10,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/module"
-	"gopkg.in/yaml.v3"
 )
 
 // HoverState and PressedState are the built-in user-interaction states,
@@ -45,9 +46,9 @@ type Table struct {
 	// optionNodes are re-decoded onto a fresh options struct per resolve:
 	// yaml decode only touches present keys, which makes it the typed
 	// partial-merge operator for module options.
-	defsNode       *yaml.Node
-	entryNode      *yaml.Node
-	stateOptNodes  map[string][]*yaml.Node // low to high priority
+	defsNode       ast.Node
+	entryNode      ast.Node
+	stateOptNodes  map[string][]ast.Node // low to high priority
 	hasStateOption map[string]bool
 
 	blockCache map[string]module.Block
@@ -103,12 +104,12 @@ func (t *Table) ResolveOptions(active []string) (any, error) {
 	}
 	opts := t.def.Options()
 	if t.defsNode != nil {
-		if err := t.defsNode.Decode(opts); err != nil {
+		if err := yamlx.Decode(t.defsNode, opts); err != nil {
 			return nil, fmt.Errorf("default options: %s", yamlErr(err))
 		}
 	}
 	if t.entryNode != nil {
-		if err := t.entryNode.Decode(opts); err != nil {
+		if err := yamlx.Decode(t.entryNode, opts); err != nil {
 			return nil, fmt.Errorf("options: %s", yamlErr(err))
 		}
 	}
@@ -117,7 +118,7 @@ func (t *Table) ResolveOptions(active []string) (any, error) {
 			continue
 		}
 		for _, n := range t.stateOptNodes[s] {
-			if err := n.Decode(opts); err != nil {
+			if err := yamlx.Decode(n, opts); err != nil {
 				return nil, fmt.Errorf("state %q options: %s", s, yamlErr(err))
 			}
 		}
@@ -140,13 +141,13 @@ func (t *Table) OptionStates() bool {
 // buildTable compiles the cascade for one entry. defs is the module's
 // shipped-defaults mapping (nil when absent or disabled); themeBlock/
 // themeStates come from theme.defaults, already decoded.
-func buildTable(def module.Def, entry, defs *yaml.Node, theme *compiledTheme,
+func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 	inherited module.Block, path string, issues *Issues,
 ) *Table {
 	t := &Table{
 		def:            def,
 		stateBlocks:    make(map[string]module.Block),
-		stateOptNodes:  make(map[string][]*yaml.Node),
+		stateOptNodes:  make(map[string][]ast.Node),
 		hasStateOption: make(map[string]bool),
 		blockCache:     make(map[string]module.Block),
 		optsCache:      make(map[string]any),
@@ -175,32 +176,32 @@ func buildTable(def module.Def, entry, defs *yaml.Node, theme *compiledTheme,
 	entryBlock := decodeBlock(entry, path, issues)
 	t.baseBlock = entryBlock.Over(inherited.Over(theme.block.Over(defsBlock)))
 
-	if len(def.Placeholders) > 0 && t.baseBlock.Format == nil && t.baseBlock.Template == nil {
-		issues.add(path, entry, "module %q needs a `format` or `template`", def.Name)
+	if len(def.Placeholders) > 0 && t.baseBlock.Format == nil {
+		issues.add(path, entry, "module %q needs a `format`", def.Name)
 	}
 
 	// Every declared option must be set somewhere: the shipped defaults
 	// or the entry. With `defaults: false` that makes all of them manual.
 	for _, tag := range optTags {
-		if subNode(defs, tag) == nil && subNode(entry, tag) == nil {
+		if yamlx.Sub(defs, tag) == nil && yamlx.Sub(entry, tag) == nil {
 			issues.add(path, entry, "option %q must be set (no default applies)", tag)
 		}
 	}
 
-	collectStates := func(n *yaml.Node, path string) (map[string]*yaml.Node, []string) {
-		n = subNode(n, "states")
-		if isNull(n) {
+	collectStates := func(n ast.Node, path string) (map[string]ast.Node, []string) {
+		n = yamlx.Sub(n, "states")
+		if yamlx.IsNull(n) {
 			return nil, nil
 		}
-		if n.Kind != yaml.MappingNode {
+		if !yamlx.IsMap(n) {
 			issues.add(path+".states", n, "`states` must be a mapping")
 			return nil, nil
 		}
-		states := map[string]*yaml.Node{}
+		states := map[string]ast.Node{}
 		var order []string
-		for k, v := range mappingPairs(n) {
-			states[k.Value] = v
-			order = append(order, k.Value)
+		for k, v := range yamlx.Pairs(n) {
+			states[yamlx.Text(k)] = v
+			order = append(order, yamlx.Text(k))
 		}
 		return states, order
 	}
@@ -210,7 +211,7 @@ func buildTable(def module.Def, entry, defs *yaml.Node, theme *compiledTheme,
 	// A null entry state (`muted: ~`) clears everything inherited for it.
 	removed := map[string]bool{}
 	for s, n := range entryStates {
-		if isNull(n) {
+		if yamlx.IsNull(n) {
 			removed[s] = true
 			delete(entryStates, s)
 		}
@@ -288,9 +289,9 @@ func buildTable(def module.Def, entry, defs *yaml.Node, theme *compiledTheme,
 	return t
 }
 
-func nodeHasAnyKey(n *yaml.Node, keys []string) bool {
-	for k := range mappingPairs(n) {
-		if contains(keys, k.Value) {
+func nodeHasAnyKey(n ast.Node, keys []string) bool {
+	for k := range yamlx.Pairs(n) {
+		if contains(keys, yamlx.Text(k)) {
 			return true
 		}
 	}
@@ -313,16 +314,16 @@ func compileTheme(t *Theme, issues *Issues) *compiledTheme {
 	checkKeys(t.Defaults, "theme.defaults", allowed, issues)
 	ct.block = decodeBlock(t.Defaults, "theme.defaults", issues)
 
-	if sn := subNode(t.Defaults, "states"); sn != nil {
-		if sn.Kind != yaml.MappingNode {
+	if sn := yamlx.Sub(t.Defaults, "states"); sn != nil {
+		if !yamlx.IsMap(sn) {
 			issues.add("theme.defaults.states", sn, "`states` must be a mapping")
 			return ct
 		}
-		for k, v := range mappingPairs(sn) {
-			sp := "theme.defaults.states." + k.Value
+		for k, v := range yamlx.Pairs(sn) {
+			sp := "theme.defaults.states." + yamlx.Text(k)
 			checkKeys(v, sp, blockTags, issues)
-			ct.states[k.Value] = decodeBlock(v, sp, issues)
-			ct.stateOrder = append(ct.stateOrder, k.Value)
+			ct.states[yamlx.Text(k)] = decodeBlock(v, sp, issues)
+			ct.stateOrder = append(ct.stateOrder, yamlx.Text(k))
 		}
 	}
 	return ct

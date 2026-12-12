@@ -10,7 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
-	"gopkg.in/yaml.v3"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 // entryHash fingerprints a module entry (name + canonical remarshal of its
@@ -21,9 +21,7 @@ func entryHash(e ModuleEntry) string {
 	h.Write([]byte(e.Name))
 	h.Write([]byte{0})
 	if e.Node != nil {
-		if b, err := yaml.Marshal(e.Node); err == nil {
-			h.Write(b)
-		}
+		h.Write(yamlx.Canonical(e.Node))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

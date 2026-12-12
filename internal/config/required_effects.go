@@ -31,9 +31,9 @@ func (f *File) addRequiredEffects(names map[string]bool) {
 
 	bar, _ := Compile(f)
 	add(bar.Settings.Effects, false)
-	add(bar.Settings.Menus.Effects, true)
-	if reveal := bar.Settings.FullscreenReveal; reveal.Enabled && reveal.Effect.Name != "" {
-		names[reveal.Effect.Name] = true
+	add(bar.Menus.Effects, true)
+	if reveal := bar.Settings.FullscreenReveal; reveal.On && reveal.Val.Effect.Name != "" {
+		names[reveal.Val.Effect.Name] = true
 	}
 	for _, group := range bar.Groups {
 		add(group.Effects, false)

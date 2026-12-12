@@ -7,13 +7,15 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/lookup/colors"
-	"gopkg.in/yaml.v3"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 // MarginSettings sets layer-shell outer margins in logical pixels.
@@ -24,43 +26,39 @@ type MarginSettings struct {
 	Right  int `yaml:"right"`
 }
 
-func (m MarginSettings) Katnip() katnip.Margins {
-	return katnip.Margins{Top: m.Top, Bottom: m.Bottom, Left: m.Left, Right: m.Right}
-}
-
-func (m *MarginSettings) UnmarshalYAML(n *yaml.Node) error {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		if n.Tag == "!!null" {
+func (m *MarginSettings) UnmarshalYAML(n ast.Node) error {
+	switch yamlx.KindOf(n) {
+	case yamlx.Scalar, yamlx.Null:
+		if yamlx.IsNull(n) {
 			*m = MarginSettings{}
 			return nil
 		}
 		var v int
-		if err := n.Decode(&v); err != nil {
-			return &yaml.TypeError{Errors: []string{"margin must be an integer or {top, bottom, left, right} mapping"}}
+		if err := yamlx.Decode(n, &v); err != nil {
+			return errors.New("margin must be an integer or {top, bottom, left, right} mapping")
 		}
 		*m = MarginSettings{Top: v, Bottom: v, Left: v, Right: v}
 		return nil
-	case yaml.MappingNode:
+	case yamlx.Map:
 		type raw MarginSettings
 		var r raw
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			k := n.Content[i].Value
+		for key := range yamlx.Pairs(n) {
+			k := yamlx.KeyText(key)
 			if k != "top" && k != "bottom" && k != "left" && k != "right" {
 				return fmt.Errorf("unknown margin key %q (valid: top, bottom, left, right)", k)
 			}
 		}
-		if err := n.Decode(&r); err != nil {
+		if err := yamlx.Decode(n, &r); err != nil {
 			return err
 		}
 		*m = MarginSettings(r)
 		return nil
 	default:
-		return &yaml.TypeError{Errors: []string{"margin must be an integer or {top, bottom, left, right} mapping"}}
+		return errors.New("margin must be an integer or {top, bottom, left, right} mapping")
 	}
 }
 
-func (m MarginSettings) validate(n *yaml.Node, issues *Issues) {
+func (m MarginSettings) validate(n ast.Node, issues *Issues) {
 	if m.Top < 0 {
 		issues.add("bar.margin.top", n, "cannot be negative, got %d", m.Top)
 	}
@@ -86,24 +84,24 @@ func (s SizeSpec) IsSet() bool { return s.set }
 
 func (s SizeSpec) Equal(o SizeSpec) bool { return s.Value == o.Value && s.Px == o.Px }
 
-func (s *SizeSpec) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind != yaml.ScalarNode {
-		return &yaml.TypeError{Errors: []string{"height must be an integer (cells) or pixel string like \"36px\""}}
+func (s *SizeSpec) UnmarshalYAML(n ast.Node) error {
+	if !yamlx.IsScalar(n) {
+		return errors.New("height must be an integer (cells) or pixel string like \"36px\"")
 	}
-	if n.Tag == "!!null" {
+	if yamlx.IsNull(n) {
 		*s = SizeSpec{}
 		return nil
 	}
 	s.set = true
-	if n.Tag == "!!int" {
+	if yamlx.IsInt(n) {
 		var v int
-		if err := n.Decode(&v); err != nil {
+		if err := yamlx.Decode(n, &v); err != nil {
 			return err
 		}
 		s.Value, s.Px = v, false
 		return nil
 	}
-	raw := strings.TrimSpace(n.Value)
+	raw := strings.TrimSpace(yamlx.Text(n))
 	px := false
 	if strings.HasSuffix(raw, "px") {
 		px = true
@@ -113,7 +111,7 @@ func (s *SizeSpec) UnmarshalYAML(n *yaml.Node) error {
 	}
 	v, err := strconv.Atoi(raw)
 	if err != nil {
-		return fmt.Errorf("invalid height %q", n.Value)
+		return fmt.Errorf("invalid height %q", yamlx.Text(n))
 	}
 	s.Value, s.Px = v, px
 	return nil
@@ -126,7 +124,7 @@ func (s *SizeSpec) fillDefaults() {
 	}
 }
 
-func (s SizeSpec) validate(n *yaml.Node, issues *Issues) {
+func (s SizeSpec) validate(n ast.Node, issues *Issues) {
 	if s.Value < 1 {
 		issues.add("bar.height", n, "must be at least 1, got %d", s.Value)
 	}
@@ -143,24 +141,24 @@ func (e ExclusiveZoneSpec) Equal(o ExclusiveZoneSpec) bool {
 	return e.Auto == o.Auto && (e.Auto || e.Value == o.Value)
 }
 
-func (e *ExclusiveZoneSpec) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind != yaml.ScalarNode {
-		return &yaml.TypeError{Errors: []string{"exclusive_zone must be \"auto\", \"none\", or an integer"}}
+func (e *ExclusiveZoneSpec) UnmarshalYAML(n ast.Node) error {
+	if !yamlx.IsScalar(n) {
+		return errors.New("exclusive_zone must be \"auto\", \"none\", or an integer")
 	}
-	if n.Tag == "!!null" {
+	if yamlx.IsNull(n) {
 		*e = ExclusiveZoneSpec{Auto: true}
 		return nil
 	}
 	e.set = true
-	if n.Tag == "!!int" {
+	if yamlx.IsInt(n) {
 		var v int
-		if err := n.Decode(&v); err != nil {
+		if err := yamlx.Decode(n, &v); err != nil {
 			return err
 		}
 		e.Auto, e.Value = false, v
 		return nil
 	}
-	switch strings.ToLower(strings.TrimSpace(n.Value)) {
+	switch strings.ToLower(strings.TrimSpace(yamlx.Text(n))) {
 	case "auto", "":
 		e.Auto, e.Value = true, 0
 		return nil
@@ -168,9 +166,9 @@ func (e *ExclusiveZoneSpec) UnmarshalYAML(n *yaml.Node) error {
 		e.Auto, e.Value = false, 0
 		return nil
 	default:
-		v, err := strconv.Atoi(strings.TrimSpace(n.Value))
+		v, err := strconv.Atoi(strings.TrimSpace(yamlx.Text(n)))
 		if err != nil {
-			return fmt.Errorf("invalid exclusive_zone %q (valid: auto, none, or integer)", n.Value)
+			return fmt.Errorf("invalid exclusive_zone %q (valid: auto, none, or integer)", yamlx.Text(n))
 		}
 		e.Auto, e.Value = false, v
 		return nil
@@ -189,51 +187,51 @@ type MenuPadding struct {
 	Y int `yaml:"y"`
 }
 
-func (p *MenuPadding) UnmarshalYAML(n *yaml.Node) error {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		if n.Tag == "!!null" {
+func (p *MenuPadding) UnmarshalYAML(n ast.Node) error {
+	switch yamlx.KindOf(n) {
+	case yamlx.Scalar, yamlx.Null:
+		if yamlx.IsNull(n) {
 			*p = MenuPadding{}
 			return nil
 		}
 		var v int
-		if err := n.Decode(&v); err != nil {
-			return &yaml.TypeError{Errors: []string{"menu padding must be an integer, [x, y] list, or {x, y} mapping"}}
+		if err := yamlx.Decode(n, &v); err != nil {
+			return errors.New("menu padding must be an integer, [x, y] list, or {x, y} mapping")
 		}
 		*p = MenuPadding{X: v, Y: v}
 		return nil
-	case yaml.SequenceNode:
-		if len(n.Content) < 1 || len(n.Content) > 2 {
-			return fmt.Errorf("menu padding list must have 1 or 2 entries, got %d", len(n.Content))
+	case yamlx.Seq:
+		if yamlx.Len(n) < 1 || yamlx.Len(n) > 2 {
+			return fmt.Errorf("menu padding list must have 1 or 2 entries, got %d", yamlx.Len(n))
 		}
 		var x int
-		if err := n.Content[0].Decode(&x); err != nil {
+		if err := yamlx.Decode(yamlx.Items(n)[0], &x); err != nil {
 			return err
 		}
 		y := x
-		if len(n.Content) == 2 {
-			if err := n.Content[1].Decode(&y); err != nil {
+		if yamlx.Len(n) == 2 {
+			if err := yamlx.Decode(yamlx.Items(n)[1], &y); err != nil {
 				return err
 			}
 		}
 		*p = MenuPadding{X: x, Y: y}
 		return nil
-	case yaml.MappingNode:
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			k := n.Content[i].Value
+	case yamlx.Map:
+		for key := range yamlx.Pairs(n) {
+			k := yamlx.KeyText(key)
 			if k != "x" && k != "y" {
 				return fmt.Errorf("unknown menu padding key %q (valid: x, y)", k)
 			}
 		}
 		type raw MenuPadding
 		var r raw
-		if err := n.Decode(&r); err != nil {
+		if err := yamlx.Decode(n, &r); err != nil {
 			return err
 		}
 		*p = MenuPadding(r)
 		return nil
 	default:
-		return &yaml.TypeError{Errors: []string{"menu padding must be an integer, [x, y] list, or {x, y} mapping"}}
+		return errors.New("menu padding must be an integer, [x, y] list, or {x, y} mapping")
 	}
 }
 
@@ -283,9 +281,9 @@ func ParseSurfaceColor(s string) (SurfaceColor, error) {
 	return SurfaceColor{RGB: rgb, Alpha: 1, HasRGB: true}, nil
 }
 
-// KatnipEdge maps BarSettings.Edge to a katnip.Edge.
+// KatnipEdge maps layout.edge to a katnip.Edge.
 func (b BarSettings) KatnipEdge() katnip.Edge {
-	switch b.Edge {
+	switch b.Layout.Edge {
 	case "bottom":
 		return katnip.EdgeBottom
 	case "left":

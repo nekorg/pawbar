@@ -95,8 +95,8 @@ outputs:
 func TestOverrideMergesBarAndTheme(t *testing.T) {
 	src := `
 bar:
-  gap: " "
-  ellipsis: "…"
+  layout: {gap: " "}
+  overflow: {ellipsis: "…"}
 theme:
   vars: { accent: "#7aa2f7" }
   defaults:
@@ -107,7 +107,7 @@ theme:
 right: [tclock]
 outputs:
   HDMI-A-1:
-    bar: { gap: " | " }
+    bar: { layout: { gap: " | " } }
     theme:
       vars: { accent: "#ff0000" }
       defaults:
@@ -120,14 +120,14 @@ outputs:
 	}
 
 	over := f.For("HDMI-A-1")
-	if over.Bar.Gap != " | " {
-		t.Errorf("gap = %q, want the override", over.Bar.Gap)
+	if over.Bar.Layout.Gap != " | " {
+		t.Errorf("gap = %q, want the override", over.Bar.Layout.Gap)
 	}
-	if over.Bar.Ellipsis != "…" {
-		t.Errorf("ellipsis = %q, want the base value kept", over.Bar.Ellipsis)
+	if over.Bar.Overflow.Ellipsis.Val.Text != "…" {
+		t.Errorf("ellipsis = %q, want the base value kept", over.Bar.Overflow.Ellipsis.Val.Text)
 	}
-	if f.Bar.Gap != " " {
-		t.Errorf("base bar mutated: gap = %q", f.Bar.Gap)
+	if f.Bar.Layout.Gap != " " {
+		t.Errorf("base bar mutated: gap = %q", f.Bar.Layout.Gap)
 	}
 
 	bar, cIssues := Compile(over)
@@ -169,7 +169,7 @@ func TestOverrideForUnselectedOutputReported(t *testing.T) {
 }
 
 func TestOverrideBarValidatedAfterMerge(t *testing.T) {
-	_, issues := loadString(t, "outputs:\n  eDP-1:\n    bar: { truncate_priority: [left, left, right] }\n")
+	_, issues := loadString(t, "outputs:\n  eDP-1:\n    bar: { overflow: { priority: [left, left, right] } }\n")
 	if len(issues) != 1 || !strings.Contains(issues[0].Msg, "listed twice") {
 		t.Fatalf("want the merged bar to be validated, got %v", issues)
 	}

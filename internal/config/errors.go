@@ -16,7 +16,8 @@ import (
 	"fmt"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 // Issue is one config problem, positioned in the source file.
@@ -59,16 +60,23 @@ func (is Issues) Fatal() bool {
 	return false
 }
 
-func (is *Issues) add(path string, n *yaml.Node, format string, args ...any) {
+func (is *Issues) add(path string, n ast.Node, format string, args ...any) {
 	issue := Issue{Path: path, Msg: fmt.Sprintf(format, args...)}
 	if n != nil {
-		issue.Line = n.Line
-		issue.Col = n.Column
+		issue.Line = yamlx.Line(n)
+		issue.Col = yamlx.Col(n)
 	}
 	*is = append(*is, issue)
 }
 
-func (is *Issues) addHint(path string, n *yaml.Node, hint, format string, args ...any) {
+// addErr records a yaml library error at the position it carries.
+func (is *Issues) addErr(path, prefix string, err error) {
+	issue := Issue{Path: path, Msg: prefix + yamlx.Message(err)}
+	issue.Line, issue.Col = yamlx.ErrPos(err)
+	*is = append(*is, issue)
+}
+
+func (is *Issues) addHint(path string, n ast.Node, hint, format string, args ...any) {
 	is.add(path, n, format, args...)
 	(*is)[len(*is)-1].Hint = hint
 }

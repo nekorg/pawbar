@@ -3,36 +3,79 @@ package config
 import (
 	"maps"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
 func TestShaderSettings(t *testing.T) {
-	bFalse := false
-	bTrue := true
+	on := func(v ShaderSettings) Shaders { return Shaders{Toggle[ShaderSettings]{On: true, Val: v}} }
+	off := func(v ShaderSettings) Shaders { return Shaders{Toggle[ShaderSettings]{Val: v}} }
+	def := ShaderSettings{PrewarmKitty: true}
 	for _, tc := range []struct {
 		value string
-		want  ShaderSettings
+		want  Shaders
 	}{
-		{"false", ShaderSettings{}},
-		{"true", ShaderSettings{Enabled: true}},
-		{"{compile_all: true}", ShaderSettings{Enabled: true, CompileAll: true}},
-		{"{enabled: false, compile_all: true}", ShaderSettings{CompileAll: true}},
-		{"{enabled: true, compile_all: false}", ShaderSettings{Enabled: true}},
-		{"{async: true}", ShaderSettings{Enabled: true, Async: true}},
-		{"{async: true, prewarm_kitty: false, prewarm_unused: true}", ShaderSettings{Enabled: true, Async: true, PrewarmKitty: &bFalse, PrewarmUnused: true}},
-		{"{prewarm_kitty: true}", ShaderSettings{Enabled: true, PrewarmKitty: &bTrue}},
+		{"false", off(def)},
+		{"true", on(def)},
+		{"{compile_all: true}", on(ShaderSettings{CompileAll: true, PrewarmKitty: true})},
+		{"{enabled: false, compile_all: true}", off(ShaderSettings{CompileAll: true, PrewarmKitty: true})},
+		{"{enabled: true, compile_all: false}", on(def)},
+		{"{async: true, prewarm_kitty: false, prewarm_unused: true}", on(ShaderSettings{Async: true, PrewarmUnused: true})},
+		{"{effects_dir: fx}", on(ShaderSettings{PrewarmKitty: true, EffectsDir: "fx"})},
 	} {
 		f, issues := Load([]byte("bar: {shaders: "+tc.value+"}"), "")
 		if len(issues) != 0 || !f.Bar.Shaders.Equal(tc.want) {
 			t.Errorf("shaders: %s = %+v, issues %v, want %+v", tc.value, f.Bar.Shaders, issues, tc.want)
 		}
 	}
-	for _, value := range []string{"{compile_all: [true]}", "{compile_alll: true}", "{async: [true]}"} {
+	for _, value := range []string{"{compile_all: [true]}", "{compile_alll: true}", "{async: [true]}", "~", "none", "fast", "{enabled: 1}"} {
 		if _, issues := Load([]byte("bar: {shaders: "+value+"}"), ""); len(issues) == 0 {
 			t.Errorf("shaders: %s accepted, want config issue", value)
 		}
+	}
+}
+
+func TestToggleTrueKeepsLowerLayer(t *testing.T) {
+	src := `
+bar:
+  shaders: {enabled: false, compile_all: true}
+  overflow: {ellipsis: ">>"}
+outputs:
+  DP-1:
+    bar:
+      shaders: true
+      overflow: {ellipsis: false}
+`
+	f, issues := Load([]byte(src), "")
+	if len(issues) != 0 {
+		t.Fatal(issues.Err())
+	}
+	if f.Bar.Shaders.On || !f.Bar.Shaders.Val.CompileAll {
+		t.Fatalf("base shaders = %+v", f.Bar.Shaders)
+	}
+	o := f.For("DP-1").Bar
+	if !o.Shaders.On || !o.Shaders.Val.CompileAll {
+		t.Fatalf("output shaders = %+v, want on with compile_all kept", o.Shaders)
+	}
+	if o.Overflow.Ellipsis.On || o.Overflow.Ellipsis.Val.Text != ">>" {
+		t.Fatalf("output ellipsis = %+v, want off with text kept", o.Overflow.Ellipsis)
+	}
+	if !f.Bar.Overflow.Ellipsis.On || f.Bar.Overflow.Ellipsis.Val.Text != ">>" {
+		t.Fatalf("base ellipsis = %+v", f.Bar.Overflow.Ellipsis)
+	}
+}
+
+func TestDurationsNeedUnits(t *testing.T) {
+	f, issues := Load([]byte("bar: {motion: {hover_in: 0, press: 15ms}}"), "")
+	if len(issues) != 0 || f.Bar.Motion.HoverIn != 0 || f.Bar.Motion.Press.Go() != 15*time.Millisecond {
+		t.Fatalf("got %+v, issues %v", f.Bar.Motion, issues.Err())
+	}
+	_, issues = Load([]byte("bar: {motion: {hover_in: 200}}"), "")
+	if len(issues) != 1 || !strings.Contains(issues[0].Msg, "200ms") || issues[0].Path != "bar.motion.hover_in" {
+		t.Fatalf("bare number issues = %v", issues.Err())
 	}
 }
 
@@ -40,7 +83,7 @@ func TestRequiredEffectsUsesResolvedConfigAcrossOutputs(t *testing.T) {
 	if _, ok := module.Lookup("fxrequirements"); !ok {
 		module.Register(module.Def{
 			Name:            "fxrequirements",
-			New:             func() module.Module { return nil },
+			New:             func() module.Instance { return nil },
 			AttachedEffects: []string{"meter", "spring"},
 			HandlesMouse:    true,
 		})
@@ -48,9 +91,9 @@ func TestRequiredEffectsUsesResolvedConfigAcrossOutputs(t *testing.T) {
 	f, issues := Load([]byte(`
 bar:
   effects: aurora
+theme:
   menus:
     effects: dim
-theme:
   defaults:
     effects: {glow: false, themed: true, overwritten: true}
     states:
@@ -69,10 +112,11 @@ left:
                 effects: {ripple: true, disabled: false}
 outputs:
   HDMI-A-1:
-    bar:
-      effects: screenbg
+    theme:
       menus:
         effects: screenmenu
+    bar:
+      effects: screenbg
       fullscreen_reveal: {effect: holo}
     right:
       - fxrequirements:
@@ -95,13 +139,12 @@ func TestEffectsYAMLAndCascade(t *testing.T) {
 	if _, ok := module.Lookup("fxtest"); !ok {
 		module.Register(module.Def{
 			Name: "fxtest",
-			New:  func() module.Module { return nil },
+			New:  func() module.Instance { return nil },
 		})
 	}
 	src := `
 bar:
-  shaders: true
-  effects_dir: myfx
+  shaders: {effects_dir: myfx}
 theme:
   vars:
     accent: "#112233"
@@ -190,15 +233,15 @@ func TestEffectsYAMLRejectsBadValues(t *testing.T) {
 	if _, ok := module.Lookup("fxtest"); !ok {
 		module.Register(module.Def{
 			Name: "fxtest",
-			New:  func() module.Module { return nil },
+			New:  func() module.Instance { return nil },
 		})
 	}
 	for name, body := range map[string]string{
-		"bad name":   "effects: BadName",
-		"bad param":  "effects: { fade: { strength: notacolor } }",
-		"long vec":   "effects: { fade: { v: [1, 2, 3, 4, 5] } }",
-		"empty vec":  "effects: { fade: { v: [] } }",
-		"bad spec":   "effects: { fade: 123 }",
+		"bad name":  "effects: BadName",
+		"bad param": "effects: { fade: { strength: notacolor } }",
+		"long vec":  "effects: { fade: { v: [1, 2, 3, 4, 5] } }",
+		"empty vec": "effects: { fade: { v: [] } }",
+		"bad spec":  "effects: { fade: 123 }",
 	} {
 		src := "left:\n  - fxtest:\n      format: a\n      " + body + "\n"
 		f, _ := Load([]byte(src), "test.yaml")
@@ -209,8 +252,8 @@ func TestEffectsYAMLRejectsBadValues(t *testing.T) {
 	}
 }
 
-func TestKittyCmdEnvOverride(t *testing.T) {
-	t.Setenv(KittyCmdEnv, "")
+func TestKittyCommandOverride(t *testing.T) {
+	t.Cleanup(func() { SetKittyCommand("") })
 	f, issues := Load([]byte("bar:\n  kitty:\n    command: /from/yaml\n"), "test.yaml")
 	if issues.Fatal() {
 		t.Fatalf("unexpected issues: %v", issues)
@@ -219,7 +262,7 @@ func TestKittyCmdEnvOverride(t *testing.T) {
 		t.Fatalf("yaml command = %q, want /from/yaml", f.Bar.Kitty.Command)
 	}
 
-	t.Setenv(KittyCmdEnv, "/from/env/kitty")
+	SetKittyCommand("/from/env/kitty")
 	f, issues = Load([]byte("bar:\n  kitty:\n    command: /from/yaml\n"), "test.yaml")
 	if issues.Fatal() {
 		t.Fatalf("unexpected issues: %v", issues)

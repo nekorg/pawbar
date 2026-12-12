@@ -1,9 +1,11 @@
 bar:
-  gap: " "
-  truncate_priority:
-    - middle
-    - right
-    - left
+  layout:
+    gap: " "
+  overflow:
+    priority:
+      - middle
+      - right
+      - left
 left:
   - ws
   - gap: ""

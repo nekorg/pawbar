@@ -19,8 +19,8 @@ type testClockOpts struct {
 
 type nopModule struct{}
 
-func (nopModule) Init(*module.Ctx) error { return nil }
-func (nopModule) Render(*module.Writer)  {}
+func (nopModule) Init(*module.Ctx[module.None]) error { return nil }
+func (nopModule) Render(*module.Writer[module.None])  {}
 
 var registerOnce sync.Once
 
@@ -29,7 +29,7 @@ func registerTestModules(t *testing.T) {
 	registerOnce.Do(func() {
 		module.Register(module.Def{
 			Name:    "tclock",
-			New:     func() module.Module { return nopModule{} },
+			New:     func() module.Instance { return module.Erase(nopModule{}) },
 			Options: func() any { return &testClockOpts{} },
 			Placeholders: []module.Placeholder{
 				{Name: "time", Kind: module.KindTime},
@@ -43,7 +43,7 @@ auto_tick: true
 		})
 		module.Register(module.Def{
 			Name: "tvolume",
-			New:  func() module.Module { return nopModule{} },
+			New:  func() module.Instance { return module.Erase(nopModule{}) },
 			States: []module.StateDef{
 				{Name: "muted"},
 			},
@@ -618,15 +618,15 @@ func TestFullscreenRevealConfig(t *testing.T) {
 				t.Fatalf("issues=%v wantIssue=%v", issues.Err(), tc.wantIssue)
 			}
 			got := f.Bar.FullscreenReveal
-			if got.Enabled != tc.wantOn || got.Delay != tc.wantDelay || got.HideDelay != tc.wantHide {
+			if got.On != tc.wantOn || got.Val.Delay.Go() != tc.wantDelay || got.Val.HideDelay.Go() != tc.wantHide {
 				t.Fatalf("got %+v, want on=%v delay=%v hide=%v", got, tc.wantOn, tc.wantDelay, tc.wantHide)
 			}
 			if !tc.wantIssue {
-				if got.Duration != DefaultFullscreenRevealDuration {
-					t.Fatalf("default duration = %v, want %v", got.Duration, DefaultFullscreenRevealDuration)
+				if got.Val.Duration.Go() != DefaultFullscreenRevealDuration {
+					t.Fatalf("default duration = %v, want %v", got.Val.Duration, DefaultFullscreenRevealDuration)
 				}
-				if got.Effect.Name != DefaultFullscreenRevealEffect {
-					t.Fatalf("default effect = %q, want %q", got.Effect.Name, DefaultFullscreenRevealEffect)
+				if got.Val.Effect.Name != DefaultFullscreenRevealEffect {
+					t.Fatalf("default effect = %q, want %q", got.Val.Effect.Name, DefaultFullscreenRevealEffect)
 				}
 			}
 		})
@@ -637,7 +637,7 @@ func TestFullscreenRevealConfig(t *testing.T) {
 		if len(issues) > 0 {
 			t.Fatalf("unexpected issues: %v", issues.Err())
 		}
-		if f.Bar.FullscreenReveal.Duration != 180*time.Millisecond || f.Bar.FullscreenReveal.Effect.Name != "reveal.drop" {
+		if f.Bar.FullscreenReveal.Val.Duration.Go() != 180*time.Millisecond || f.Bar.FullscreenReveal.Val.Effect.Name != "reveal.drop" {
 			t.Fatalf("got %+v", f.Bar.FullscreenReveal)
 		}
 
@@ -645,7 +645,7 @@ func TestFullscreenRevealConfig(t *testing.T) {
 		if len(issues) > 0 {
 			t.Fatalf("unexpected issues: %v", issues.Err())
 		}
-		ef := f.Bar.FullscreenReveal.Effect
+		ef := f.Bar.FullscreenReveal.Val.Effect
 		if ef.Name != "reveal.beam" || ef.Params["tint"].Color != "#ff8800" || len(ef.Params["glow"].Nums) != 1 || ef.Params["glow"].Nums[0] != 1.5 {
 			t.Fatalf("got effect %+v", ef)
 		}
@@ -655,8 +655,8 @@ func TestFullscreenRevealConfig(t *testing.T) {
 			if len(issues) > 0 {
 				t.Fatalf("effect %s: unexpected issues: %v", off, issues.Err())
 			}
-			if f.Bar.FullscreenReveal.Effect.Name != "" {
-				t.Fatalf("effect %s: got %q, want empty", off, f.Bar.FullscreenReveal.Effect.Name)
+			if f.Bar.FullscreenReveal.Val.Effect.Name != "" {
+				t.Fatalf("effect %s: got %q, want empty", off, f.Bar.FullscreenReveal.Val.Effect.Name)
 			}
 		}
 

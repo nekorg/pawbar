@@ -13,93 +13,40 @@ import (
 	"slices"
 	"time"
 
+	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
-	"gopkg.in/yaml.v3"
 )
 
 const DefaultDrawerHideDelay = 400 * time.Millisecond
 
-// DrawerConfig controls collapsible drawer behavior on a group.
+// DrawerConfig controls collapsible drawer behavior on a group. In yaml
+// it is a Toggle whose shorthand is the reveal mode: `drawer: click`.
 type DrawerConfig struct {
-	Enabled   bool
-	Reveal    string        // "hover" (default) or "click"
-	Leader    string        // "first" (default) or "last"
-	HideDelay time.Duration // default 400ms
+	Reveal    string          `yaml:"reveal"`     // "hover" (default) or "click"
+	Leader    string          `yaml:"leader"`     // "first" (default) or "last"
+	HideDelay module.Duration `yaml:"hide_delay"` // default 400ms
 }
 
-func (d *DrawerConfig) UnmarshalYAML(n *yaml.Node) error {
-	switch n.Kind {
-	case yaml.ScalarNode:
-		if n.Tag == "!!null" {
-			d.Enabled = false
-			return nil
-		}
-		if n.Tag == "!!bool" {
-			d.Enabled = n.Value == "true"
-			if d.Enabled {
-				d.fillDefaults()
-			}
-			return nil
-		}
-		if n.Tag == "!!str" {
-			switch n.Value {
-			case "hover", "click":
-				d.Enabled = true
-				d.Reveal = n.Value
-				d.fillDefaults()
-				return nil
-			case "none", "false", "":
-				d.Enabled = false
-				return nil
-			default:
-				return fmt.Errorf(`invalid drawer reveal %q, valid options are: ["hover", "click"]`, n.Value)
-			}
-		}
-		return fmt.Errorf("drawer must be a bool, reveal mode, or mapping")
-	case yaml.MappingNode:
-		var raw struct {
-			Reveal    string         `yaml:"reveal"`
-			Leader    string         `yaml:"leader"`
-			HideDelay *time.Duration `yaml:"hide_delay"`
-		}
-		if err := n.Decode(&raw); err != nil {
-			return err
-		}
-		d.Enabled = true
-		d.Reveal = raw.Reveal
-		d.Leader = raw.Leader
-		if raw.HideDelay != nil {
-			d.HideDelay = *raw.HideDelay
-		} else {
-			d.HideDelay = DefaultDrawerHideDelay
-		}
-		d.fillDefaults()
+func (d *DrawerConfig) setShorthand(s string) error {
+	switch s {
+	case "hover", "click":
+		d.Reveal = s
 		return nil
-	default:
-		return fmt.Errorf("drawer must be a bool, reveal mode, or mapping")
 	}
+	return fmt.Errorf(`invalid drawer reveal %q, valid options are: ["hover", "click"]`, s)
 }
 
-func (d *DrawerConfig) fillDefaults() {
-	if d.Reveal == "" {
-		d.Reveal = "hover"
-	}
-	if d.Leader == "" {
-		d.Leader = "first"
-	}
-	if d.HideDelay == 0 {
-		d.HideDelay = DefaultDrawerHideDelay
-	}
+func newDrawer() Toggle[DrawerConfig] {
+	return Toggle[DrawerConfig]{Val: DrawerConfig{
+		Reveal:    "hover",
+		Leader:    "first",
+		HideDelay: module.Duration(DefaultDrawerHideDelay),
+	}}
 }
 
-func (d *DrawerConfig) validate(n *yaml.Node, path string, issues *Issues) {
-	if n != nil && n.Kind == yaml.MappingNode {
-		checkKeys(n, path, []string{"reveal", "leader", "hide_delay"}, issues)
-	}
-	if !d.Enabled {
-		return
-	}
+func (d *DrawerConfig) validate(n ast.Node, path string, issues *Issues) {
 	switch d.Reveal {
 	case "hover", "click":
 	default:
@@ -114,7 +61,7 @@ func (d *DrawerConfig) validate(n *yaml.Node, path string, issues *Issues) {
 	}
 	if d.HideDelay < 0 {
 		issues.add(path+".hide_delay", subNodeOr(n, "hide_delay", n),
-			"cannot be negative, got %v", d.HideDelay)
+			"cannot be negative, got %v", d.HideDelay.Go())
 	}
 }
 
@@ -123,8 +70,9 @@ func (d *DrawerConfig) validate(n *yaml.Node, path string, issues *Issues) {
 type Group struct {
 	ID       int    // unique 1-based id within the bar
 	Name     string // optional user id:
-	Side     int    // 0 left, 1 middle, 2 right
-	Parent   int    // 0 if top-level, else enclosing Group.ID
+	idNode   ast.Node
+	Side     int // 0 left, 1 middle, 2 right
+	Parent   int // 0 if top-level, else enclosing Group.ID
 	Depth    int
 	Gap      string
 	HasGap   bool
@@ -193,7 +141,7 @@ func (s groupScope) childHash(extra string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func validateGroupActions(on map[string][]module.Action, hasDrawer bool, path string, n *yaml.Node, issues *Issues) {
+func validateGroupActions(on map[string][]module.Action, hasDrawer bool, path string, n ast.Node, issues *Issues) {
 	for btn, acts := range on {
 		p := path + ".on." + btn
 		for _, a := range acts {
@@ -224,7 +172,7 @@ func compileGroup(
 	issues *Issues,
 ) {
 	n := e.Node
-	if n == nil || n.Kind != yaml.MappingNode {
+	if n == nil || !yamlx.IsMap(n) {
 		issues.add(path, e.node(), "group must be a mapping with `modules:`")
 		return
 	}
@@ -241,15 +189,11 @@ func compileGroup(
 		FirstSlot: len(*out),
 	}
 
-	if idn := subNode(n, "id"); idn != nil && !isNull(idn) {
-		if err := idn.Decode(&g.Name); err != nil {
-			issues.add(path+".id", idn, "%s", yamlErr(err))
-		}
-	}
-	if gn := subNode(n, "gap"); gn != nil {
+	g.Name, g.idNode = parseID(n, path, issues)
+	if gn := yamlx.Sub(n, "gap"); gn != nil {
 		g.HasGap = true
-		if !isNull(gn) {
-			if err := gn.Decode(&g.Gap); err != nil {
+		if !yamlx.IsNull(gn) {
+			if err := yamlx.Decode(gn, &g.Gap); err != nil {
 				issues.add(path+".gap", gn, "%s", yamlErr(err))
 			}
 		}
@@ -257,8 +201,8 @@ func compileGroup(
 
 	childHasPri := scope.hasPriority
 	childPri := scope.priority
-	if pn := subNode(n, "priority"); pn != nil && !isNull(pn) {
-		if err := pn.Decode(&g.Priority); err != nil {
+	if pn := yamlx.Sub(n, "priority"); pn != nil && !yamlx.IsNull(pn) {
+		if err := yamlx.Decode(pn, &g.Priority); err != nil {
 			issues.add(path+".priority", pn, "%s", yamlErr(err))
 		} else {
 			childHasPri = true
@@ -280,27 +224,25 @@ func compileGroup(
 	g.GapStyle = g.Style
 	g.Cursor = resolvedStyle.Shape()
 
-	if dn := subNode(n, "drawer"); dn != nil && !isNull(dn) {
-		var dc DrawerConfig
-		if err := dn.Decode(&dc); err != nil {
-			issues.add(path+".drawer", dn, "%s", yamlErr(err))
-		} else {
-			dc.validate(dn, path+".drawer", issues)
-			if dc.Enabled {
-				g.Drawer = &dc
-			}
+	if dn := yamlx.Sub(n, "drawer"); dn != nil {
+		dc := newDrawer()
+		before := len(*issues)
+		dc.decodeNode(dn, path+".drawer", issues)
+		if len(*issues) == before && dc.On {
+			dc.Val.validate(dn, path+".drawer", issues)
+			g.Drawer = &dc.Val
 		}
 	}
 
-	if onNode := subNode(n, "on"); onNode != nil && !isNull(onNode) {
+	if onNode := yamlx.Sub(n, "on"); onNode != nil && !yamlx.IsNull(onNode) {
 		g.On = parseOn(onNode, path+".on", issues)
 		validateGroupActions(g.On, g.Drawer != nil, path, onNode, issues)
 	}
 
 	*groups = append(*groups, g)
 
-	modNode := subNode(n, "modules")
-	if isNull(modNode) {
+	modNode := yamlx.Sub(n, "modules")
+	if yamlx.IsNull(modNode) {
 		g.LastSlot = len(*out)
 		return
 	}

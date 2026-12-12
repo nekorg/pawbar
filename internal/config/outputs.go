@@ -7,11 +7,13 @@
 package config
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 // OutputSel is `bar.outputs`: which monitors get a bar. Unset means every
@@ -44,22 +46,22 @@ func (s OutputSel) String() string {
 	return "[" + strings.Join(s.Names, ", ") + "]"
 }
 
-func (s *OutputSel) UnmarshalYAML(n *yaml.Node) error {
+func (s *OutputSel) UnmarshalYAML(n ast.Node) error {
 	s.set = true
-	switch n.Kind {
-	case yaml.ScalarNode:
-		switch n.Value {
+	switch yamlx.KindOf(n) {
+	case yamlx.Scalar, yamlx.Null:
+		switch yamlx.Text(n) {
 		case "all":
 			s.All = true
 		case "none", "":
 			// no outputs
 		default:
-			s.Names = []string{n.Value}
+			s.Names = []string{yamlx.Text(n)}
 		}
 		return nil
-	case yaml.SequenceNode:
+	case yamlx.Seq:
 		var names []string
-		if err := n.Decode(&names); err != nil {
+		if err := yamlx.Decode(n, &names); err != nil {
 			return err
 		}
 		if slices.Contains(names, "all") {
@@ -69,7 +71,7 @@ func (s *OutputSel) UnmarshalYAML(n *yaml.Node) error {
 		s.Names = names
 		return nil
 	default:
-		return &yaml.TypeError{Errors: []string{"outputs must be `all`, `none`, an output name or a list of names"}}
+		return errors.New("outputs must be `all`, `none`, an output name or a list of names")
 	}
 }
 
@@ -79,7 +81,7 @@ func (s *OutputSel) fillDefaults() {
 	}
 }
 
-func (s OutputSel) validate(n *yaml.Node, issues *Issues) {
+func (s OutputSel) validate(n ast.Node, issues *Issues) {
 	seen := make(map[string]bool, len(s.Names))
 	for _, name := range s.Names {
 		switch {
@@ -95,7 +97,7 @@ func (s OutputSel) validate(n *yaml.Node, issues *Issues) {
 // Override is one `outputs:` section: the same shape as the root document,
 // applied over it for the bar running on that output.
 type Override struct {
-	Bar   *yaml.Node
+	Bar   ast.Node
 	Theme Theme
 
 	Left   []ModuleEntry
@@ -105,21 +107,21 @@ type Override struct {
 	// with nothing under it empties that side on this output.
 	hasLeft, hasMiddle, hasRight bool
 
-	Key *yaml.Node // the output-name key, for issue positions
+	Key ast.Node // the output-name key, for issue positions
 }
 
 var outputKeys = []string{"bar", "theme", "left", "middle", "right"}
 
 // parseOutputs parses the top-level `outputs:` mapping of output name to
 // overrides.
-func parseOutputs(n *yaml.Node, baseVars map[string]string, issues *Issues) map[string]*Override {
-	if n.Kind != yaml.MappingNode {
+func parseOutputs(n ast.Node, baseVars map[string]string, issues *Issues) map[string]*Override {
+	if !yamlx.IsMap(n) {
 		issues.add("outputs", n, "outputs must be a mapping of output name to overrides")
 		return nil
 	}
 	out := make(map[string]*Override)
-	for k, v := range mappingPairs(n) {
-		name := k.Value
+	for k, v := range yamlx.Pairs(n) {
+		name := yamlx.Text(k)
 		path := "outputs." + name
 		if _, dup := out[name]; dup {
 			issues.add(path, k, "output %q listed twice", name)
@@ -128,16 +130,16 @@ func parseOutputs(n *yaml.Node, baseVars map[string]string, issues *Issues) map[
 		o := &Override{Key: k}
 		out[name] = o
 
-		if isNull(v) { // `outputs: {eDP-1:}` overrides nothing
+		if yamlx.IsNull(v) { // `outputs: {eDP-1:}` overrides nothing
 			continue
 		}
-		if v.Kind != yaml.MappingNode {
+		if !yamlx.IsMap(v) {
 			issues.add(path, v, "must be a mapping of bar/theme/left/middle/right")
 			continue
 		}
 		// parse output theme first so @vars expand in output bar overrides
-		for ok, ov := range mappingPairs(v) {
-			if ok.Value == "theme" && !isNull(ov) {
+		for ok, ov := range yamlx.Pairs(v) {
+			if yamlx.Text(ok) == "theme" && !yamlx.IsNull(ov) {
 				parseTheme(ov, &o.Theme, issues)
 			}
 		}
@@ -147,34 +149,30 @@ func parseOutputs(n *yaml.Node, baseVars map[string]string, issues *Issues) map[
 			maps.Copy(vars, baseVars)
 			maps.Copy(vars, o.Theme.Vars)
 		}
-		for ok, ov := range mappingPairs(v) {
-			opath := path + "." + ok.Value
-			switch ok.Value {
+		for ok, ov := range yamlx.Pairs(v) {
+			opath := path + "." + yamlx.Text(ok)
+			switch yamlx.Text(ok) {
 			case "bar":
-				if isNull(ov) {
+				if yamlx.IsNull(ov) {
 					continue
 				}
 				expandVars(ov, vars)
 				o.Bar = ov
-				checkKeys(ov, opath, tagsOf(BarSettings{}), issues)
-				if sel := subNode(ov, "outputs"); sel != nil {
+				if sel := yamlx.Sub(ov, "outputs"); sel != nil {
 					issues.add(opath+".outputs", sel,
 						"bar.outputs selects which monitors get a bar; it has no effect inside an outputs: section")
 				}
-				// Decode once to surface type errors here rather than
-				// silently at merge time.
-				bar := BarSettings{}
-				if err := ov.Decode(&bar); err != nil {
-					issues.add(opath, ov, "%s", yamlErr(err))
-				}
+				// decode once so type errors and unknown keys show here
+				bar := newBar()
+				decodeInto(ov, opath, &bar, issues)
 			case "theme":
 				// already parsed above
 			case "left", "middle", "right":
 				entries := []ModuleEntry(nil)
-				if !isNull(ov) {
+				if !yamlx.IsNull(ov) {
 					entries = parseEntries(ov, opath, issues)
 				}
-				switch ok.Value {
+				switch yamlx.Text(ok) {
 				case "left":
 					o.Left, o.hasLeft = entries, true
 				case "middle":
@@ -183,8 +181,8 @@ func parseOutputs(n *yaml.Node, baseVars map[string]string, issues *Issues) map[
 					o.Right, o.hasRight = entries, true
 				}
 			default:
-				issues.addHint(path, ok, didYouMean(ok.Value, outputKeys),
-					"unknown key %q", ok.Value)
+				issues.addHint(path, ok, didYouMean(yamlx.Text(ok), outputKeys),
+					"unknown key %q", yamlx.Text(ok))
 			}
 		}
 	}
@@ -207,18 +205,14 @@ func (f *File) For(output string) *File {
 	c.Output = output
 
 	if o.Bar != nil {
-		bar := f.Bar
-		if subNode(o.Bar, "effects") != nil {
-			bar.Effects = nil
-		}
-		if subNode(subNode(o.Bar, "menus"), "effects") != nil {
-			bar.Menus.Effects = nil
-		}
-		// Decoding into a populated struct leaves absent keys alone, so
-		// this is a per-key override of the base settings.
-		_ = o.Bar.Decode(&bar)
+		bar := f.bar
+		var discard Issues
+		decodeInto(o.Bar, "", &bar, &discard)
 		bar.fillDefaults()
 		c.Bar = bar
+	}
+	if o.Theme.menus != nil {
+		c.Theme.Menus = o.Theme.Menus
 	}
 
 	if len(o.Theme.Vars) > 0 {
@@ -257,29 +251,32 @@ func (f *File) OutputNames() []string {
 // base's: a key present in both replaces the base value, except when both
 // sides are mappings, where the merge recurses (so `states:` merges per
 // state rather than replacing the lot). Neither input is mutated.
-func mergeNodes(base, over *yaml.Node) *yaml.Node {
+func mergeNodes(base, over ast.Node) ast.Node {
 	if over == nil {
 		return base
 	}
-	if base == nil || base.Kind != yaml.MappingNode || over.Kind != yaml.MappingNode {
+	if base == nil || !yamlx.IsMap(base) || !yamlx.IsMap(over) {
 		return over
 	}
 
-	merged := *base
-	merged.Content = slices.Clone(base.Content)
+	bm := yamlx.AsMap(base)
+	merged := *bm
+	merged.Values = slices.Clone(bm.Values)
 
-	for ok, ov := range mappingPairs(over) {
+	for ok, ov := range yamlx.Pairs(over) {
 		replaced := false
-		for i := 0; i+1 < len(merged.Content); i += 2 {
-			if merged.Content[i].Value != ok.Value {
+		for i, mv := range merged.Values {
+			if yamlx.KeyText(mv.Key) != yamlx.KeyText(ok) {
 				continue
 			}
-			merged.Content[i+1] = mergeNodes(merged.Content[i+1], ov)
+			nv := *mv
+			nv.Value = mergeNodes(mv.Value, ov)
+			merged.Values[i] = &nv
 			replaced = true
 			break
 		}
 		if !replaced {
-			merged.Content = append(merged.Content, ok, ov)
+			merged.Values = append(merged.Values, ast.MappingValue(ok.GetToken(), ok.(ast.MapKeyNode), ov))
 		}
 	}
 	return &merged

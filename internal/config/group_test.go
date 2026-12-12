@@ -18,13 +18,12 @@ func TestNestedGroupCompilationAndInheritance(t *testing.T) {
 	if _, ok := module.Lookup("grptest"); !ok {
 		module.Register(module.Def{
 			Name: "grptest",
-			New:  func() module.Module { return nil },
+			New:  func() module.Instance { return nil },
 		})
 	}
 	src := `
 bar:
-  spring_stiffness: 300
-  spring_damping: 25
+  motion: {spring: {stiffness: 300, damping: 25}}
   effects:
     pill: { fill: "@base" }
 theme:
@@ -70,8 +69,8 @@ left:
 	if bar.Settings.Effects == nil || bar.Settings.Effects.Items["pill"].Params["fill"].Color != "#1e1e2e" {
 		t.Fatalf("bar.effects = %+v", bar.Settings.Effects)
 	}
-	if *bar.Settings.SpringStiffness != 300 || *bar.Settings.SpringDamping != 25 {
-		t.Fatalf("spring = (%v, %v)", *bar.Settings.SpringStiffness, *bar.Settings.SpringDamping)
+	if bar.Settings.Motion.Spring.Stiffness != 300 || bar.Settings.Motion.Spring.DampingValue() != 25 {
+		t.Fatalf("spring = (%v, %v)", bar.Settings.Motion.Spring.Stiffness, bar.Settings.Motion.Spring.DampingValue())
 	}
 	if len(bar.Left) != 3 {
 		t.Fatalf("flattened left slots = %d, want 3", len(bar.Left))
@@ -87,7 +86,7 @@ left:
 	if inner.Name != "inner_drawer" || inner.Parent != outer.ID || inner.FirstSlot != 1 || inner.LastSlot != 3 {
 		t.Fatalf("inner = %+v", inner)
 	}
-	if inner.Drawer == nil || inner.Drawer.Reveal != "hover" || inner.Drawer.Leader != "last" || inner.Drawer.HideDelay != 250*time.Millisecond {
+	if inner.Drawer == nil || inner.Drawer.Reveal != "hover" || inner.Drawer.Leader != "last" || inner.Drawer.HideDelay.Go() != 250*time.Millisecond {
 		t.Fatalf("drawer = %+v", inner.Drawer)
 	}
 	if inner.LeaderFirst != 2 || inner.LeaderLast != 3 {
@@ -118,7 +117,7 @@ func TestDynamicEffectValYAML(t *testing.T) {
 	if _, ok := module.Lookup("grptest"); !ok {
 		module.Register(module.Def{
 			Name: "grptest",
-			New:  func() module.Module { return nil },
+			New:  func() module.Instance { return nil },
 		})
 	}
 	src := `
@@ -127,8 +126,8 @@ left:
       format: "x"
       effects:
         meter:
-          level: "{{ divf .pct 100 }}"
-          tint: '{{ if lt .pct 20 }}@red{{ else }}@green{{ end }}'
+          level: "{pct / 100}"
+          tint: "{pct < 20 ? '@red' : '@green'}"
 `
 	f, issues := Load([]byte(src), "test.yaml")
 	if len(issues) != 0 {
@@ -149,10 +148,48 @@ left:
       format: "x"
       effects:
         meter:
-          level: "{{ if .pct }}"
+          level: "{pct +}"
 `
 	bf, _ := Load([]byte(bad), "bad.yaml")
 	if _, bci := Compile(bf); len(bci) == 0 {
-		t.Fatal("expected compile issue for unclosed template expression")
+		t.Fatal("expected compile issue for broken expression")
+	}
+}
+
+func TestDrawerToggle(t *testing.T) {
+	if _, ok := module.Lookup("grptest"); !ok {
+		module.Register(module.Def{Name: "grptest", New: func() module.Instance { return nil }})
+	}
+	load := func(drawer string) (*Group, Issues) {
+		t.Helper()
+		f, issues := Load([]byte("left:\n  - group:\n      drawer: "+drawer+"\n      modules: [grptest, grptest]\n"), "")
+		if len(issues) != 0 {
+			return nil, issues
+		}
+		bar, ci := Compile(f)
+		if len(bar.Groups) == 0 {
+			return nil, ci
+		}
+		return bar.Groups[0], ci
+	}
+	g, issues := load("click")
+	if len(issues) != 0 || g.Drawer == nil || g.Drawer.Reveal != "click" || g.Drawer.Leader != "first" {
+		t.Fatalf("shorthand: %+v %v", g, issues.Err())
+	}
+	g, issues = load("{leader: last}")
+	if len(issues) != 0 || g.Drawer == nil || g.Drawer.Reveal != "hover" || g.Drawer.Leader != "last" ||
+		g.Drawer.HideDelay.Go() != DefaultDrawerHideDelay {
+		t.Fatalf("mapping: %+v %v", g, issues.Err())
+	}
+	if g, issues = load("false"); len(issues) != 0 || g.Drawer != nil {
+		t.Fatalf("false: %+v %v", g, issues.Err())
+	}
+	if g, issues = load("{enabled: false, reveal: click}"); len(issues) != 0 || g.Drawer != nil {
+		t.Fatalf("enabled false: %+v %v", g, issues.Err())
+	}
+	for _, bad := range []string{"none", "~", "sideways", "{reveal: sideways}", "{hide_delay: 300}"} {
+		if _, issues := load(bad); len(issues) == 0 {
+			t.Errorf("drawer: %s accepted", bad)
+		}
 	}
 }

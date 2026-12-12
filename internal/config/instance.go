@@ -10,9 +10,10 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
-	"gopkg.in/yaml.v3"
 )
 
 // Instance is one compiled module slot: everything the runtime needs to
@@ -32,6 +33,10 @@ type Instance struct {
 	Priority int
 	// Groups lists ancestor group IDs enclosing this slot, outer to inner.
 	Groups []int
+	// ID is the entry's id:, unique across the bar. Hot reload matches
+	// entries with one by it, wherever they moved.
+	ID     string
+	idNode ast.Node
 	// Hash identifies the entry's raw configuration; hot reload compares
 	// it to decide keep/reconfigure/restart.
 	Hash string
@@ -44,9 +49,11 @@ type Instance struct {
 // Bar is a fully compiled configuration.
 type Bar struct {
 	Settings BarSettings
-	Left     []*Instance
-	Middle   []*Instance
-	Right    []*Instance
+	// Menus is theme.menus for this output
+	Menus  MenuTheme
+	Left   []*Instance
+	Middle []*Instance
+	Right  []*Instance
 	// Groups holds all compiled group containers in outer-to-inner DFS order.
 	Groups []*Group
 	// GapStyle draws Settings.Gap. Auto-gaps are layout, not modules, so
@@ -91,12 +98,61 @@ func Compile(f *File) (*Bar, Issues) {
 	theme := compileTheme(&f.Theme, &issues)
 	barDefaults := f.Bar.Defaults == nil || *f.Bar.Defaults
 
-	bar := &Bar{Settings: f.Bar, GapStyle: theme.block.Style(), Vars: f.Theme.Vars}
+	bar := &Bar{Settings: f.Bar, Menus: f.Theme.Menus, GapStyle: theme.block.Style(), Vars: f.Theme.Vars}
 	nextGroupID := 0
 	bar.Left = compileSide(f.Left, 0, "left", theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
 	bar.Middle = compileSide(f.Middle, 1, "middle", theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
 	bar.Right = compileSide(f.Right, 2, "right", theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
+	checkIDs(bar, &issues)
 	return bar, issues
+}
+
+// parseID reads an entry's or group's id:.
+func parseID(n ast.Node, path string, issues *Issues) (string, ast.Node) {
+	idn := yamlx.Sub(n, "id")
+	if idn == nil {
+		return "", nil
+	}
+	if !yamlx.IsString(idn) && !yamlx.IsInt(idn) || yamlx.Text(idn) == "" {
+		issues.add(path+".id", idn, "id must be a non-empty name")
+		return "", nil
+	}
+	return yamlx.Text(idn), idn
+}
+
+// checkIDs reports ids used twice across the bar. The later one in the
+// file loses its id, so reload still matches the first.
+func checkIDs(bar *Bar, issues *Issues) {
+	type claim struct {
+		id *string
+		at ast.Node
+	}
+	var claims []claim
+	for _, g := range bar.Groups {
+		if g.Name != "" {
+			claims = append(claims, claim{&g.Name, g.idNode})
+		}
+	}
+	for _, inst := range bar.Instances() {
+		if inst.ID != "" {
+			claims = append(claims, claim{&inst.ID, inst.idNode})
+		}
+	}
+	slices.SortFunc(claims, func(a, b claim) int {
+		if d := yamlx.Line(a.at) - yamlx.Line(b.at); d != 0 {
+			return d
+		}
+		return yamlx.Col(a.at) - yamlx.Col(b.at)
+	})
+	seen := map[string]bool{}
+	for _, c := range claims {
+		if seen[*c.id] {
+			issues.add("id", c.at, "id %q is used more than once", *c.id)
+			*c.id = ""
+			continue
+		}
+		seen[*c.id] = true
+	}
 }
 
 func compileSide(entries []ModuleEntry, sideIdx int, side string, theme *compiledTheme, barDefaults bool, nextGroupID *int, groups *[]*Group, issues *Issues) []*Instance {
@@ -138,30 +194,31 @@ func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *co
 	inst.Def = def
 
 	before := len(*issues)
+	inst.ID, inst.idNode = parseID(e.Node, path, issues)
 
 	// The shipped-defaults layer can be dropped bar-wide or per entry.
 	useDefaults := barDefaults
-	if n := subNode(e.Node, "defaults"); n != nil {
-		if err := n.Decode(&useDefaults); err != nil {
+	if n := yamlx.Sub(e.Node, "defaults"); n != nil {
+		if err := yamlx.Decode(n, &useDefaults); err != nil {
 			issues.add(path+".defaults", n, "%s", yamlErr(err))
 		}
 	}
-	var defs *yaml.Node
+	var defs ast.Node
 	if useDefaults {
 		defs = defaultsNode(def)
 	}
 
 	// Priority cascade: shipped defaults < enclosing group < entry.
-	if n := subNode(defs, "priority"); n != nil {
-		if err := n.Decode(&inst.Priority); err != nil {
+	if n := yamlx.Sub(defs, "priority"); n != nil {
+		if err := yamlx.Decode(n, &inst.Priority); err != nil {
 			issues.add(path+".priority", n, "%s", yamlErr(err))
 		}
 	}
 	if scope.hasPriority {
 		inst.Priority = scope.priority
 	}
-	if n := subNode(e.Node, "priority"); n != nil {
-		if err := n.Decode(&inst.Priority); err != nil {
+	if n := yamlx.Sub(e.Node, "priority"); n != nil {
+		if err := yamlx.Decode(n, &inst.Priority); err != nil {
 			issues.add(path+".priority", n, "%s", yamlErr(err))
 		}
 	}
@@ -171,13 +228,13 @@ func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *co
 	inst.On = make(map[string][]module.Action)
 	if defs != nil {
 		dpath := fmt.Sprintf("module %q defaults", def.Name)
-		for btn, acts := range parseOn(subNode(defs, "on"), dpath, issues) {
+		for btn, acts := range parseOn(yamlx.Sub(defs, "on"), dpath, issues) {
 			if len(acts) > 0 {
 				inst.On[btn] = acts
 			}
 		}
 	}
-	for btn, acts := range parseOn(subNode(e.Node, "on"), path, issues) {
+	for btn, acts := range parseOn(yamlx.Sub(e.Node, "on"), path, issues) {
 		if acts == nil { // explicit `button: ~` unbinds the default
 			delete(inst.On, btn)
 			continue
@@ -194,9 +251,9 @@ func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *co
 
 // node returns the best node to point issues at: the options node when the
 // entry has one, else a positioned stub for bare-name entries.
-func (e ModuleEntry) node() *yaml.Node {
+func (e ModuleEntry) node() ast.Node {
 	if e.Node != nil {
 		return e.Node
 	}
-	return &yaml.Node{Line: e.Line, Column: e.Col}
+	return e.At
 }

@@ -9,11 +9,12 @@ package config
 import (
 	"sync"
 
+	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/module"
-	"gopkg.in/yaml.v3"
 )
 
-var defaultsCache sync.Map // module name -> *yaml.Node (nil when none shipped)
+var defaultsCache sync.Map // module name -> ast.Node (nil when none shipped)
 
 // defaultsNode returns the parsed mapping of a module's shipped defaults
 // yaml, or nil when the module ships none. The node is parsed once per
@@ -21,17 +22,15 @@ var defaultsCache sync.Map // module name -> *yaml.Node (nil when none shipped)
 // because shipped files may only reference built-in `@` color names, not
 // user theme vars. module.Register already rejected syntactically invalid
 // defaults, so parse failures here cannot happen for registered modules.
-func defaultsNode(def module.Def) *yaml.Node {
+func defaultsNode(def module.Def) ast.Node {
 	if v, ok := defaultsCache.Load(def.Name); ok {
-		n, _ := v.(*yaml.Node)
+		n, _ := v.(ast.Node)
 		return n
 	}
-	var node *yaml.Node
+	var node ast.Node
 	if len(def.Defaults) > 0 {
-		var doc yaml.Node
-		if err := yaml.Unmarshal(def.Defaults, &doc); err == nil &&
-			len(doc.Content) > 0 && doc.Content[0].Kind == yaml.MappingNode {
-			node = doc.Content[0]
+		if doc, err := yamlx.Parse(def.Defaults); err == nil && yamlx.IsMap(doc) {
+			node = doc
 		}
 	}
 	defaultsCache.Store(def.Name, node)
