@@ -41,7 +41,7 @@ func (d *drawerCtrl) onHoverGroups(groups []int, lay *tui.Layout, bar *config.Ba
 			delete(d.hideAt, g.ID)
 			continue
 		}
-		if g.Drawer.HideDelay <= 0 {
+		if g.Drawer.HideDelay.Go() <= 0 {
 			delete(d.hideAt, g.ID)
 			if lay.SetDrawerOpen(g.ID, false) {
 				changed = true
@@ -52,7 +52,7 @@ func (d *drawerCtrl) onHoverGroups(groups []int, lay *tui.Layout, bar *config.Ba
 			d.hideAt = map[int]time.Time{}
 		}
 		if _, pending := d.hideAt[g.ID]; !pending {
-			d.hideAt[g.ID] = now.Add(g.Drawer.HideDelay)
+			d.hideAt[g.ID] = now.Add(g.Drawer.HideDelay.Go())
 		}
 	}
 	return changed

@@ -83,10 +83,10 @@ func TestSpringPoolUnderdampedOvershoot(t *testing.T) {
 }
 
 func TestDrawerControllerHoverDelayAndClick(t *testing.T) {
-	settings := config.BarSettings{
-		TruncatePriority: []string{"right", "left", "middle"},
-		ShrinkMin:        3,
-	}
+	settings := config.BarSettings{Overflow: config.OverflowSettings{
+		Priority:  []string{"right", "left", "middle"},
+		ShrinkMin: 3,
+	}}
 	lay := tui.New(nil, nil, 30, settings, vaxis.Style{})
 	lay.SetSlotCounts(4, 0, 0)
 	lay.SetSpacerSlots([]bool{false, false, false, false}, nil, nil)
@@ -94,12 +94,12 @@ func TestDrawerControllerHoverDelayAndClick(t *testing.T) {
 
 	gHover := &config.Group{
 		ID: 1, Side: 0, FirstSlot: 0, LastSlot: 2,
-		Drawer:      &config.DrawerConfig{Enabled: true, Reveal: "hover", Leader: "first", HideDelay: 200 * time.Millisecond},
+		Drawer:      &config.DrawerConfig{Reveal: "hover", Leader: "first", HideDelay: module.Duration(200 * time.Millisecond)},
 		LeaderFirst: 0, LeaderLast: 1,
 	}
 	gClick := &config.Group{
 		ID: 2, Side: 0, FirstSlot: 2, LastSlot: 4,
-		Drawer:      &config.DrawerConfig{Enabled: true, Reveal: "click", Leader: "first", HideDelay: 0},
+		Drawer:      &config.DrawerConfig{Reveal: "click", Leader: "first", HideDelay: module.Duration(0)},
 		LeaderFirst: 2, LeaderLast: 3,
 	}
 	bar := &config.Bar{Groups: []*config.Group{gHover, gClick}}

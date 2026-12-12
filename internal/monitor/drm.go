@@ -39,7 +39,7 @@ var connectorDir = regexp.MustCompile(`^card\d+-(.+)$`)
 // Connector is one DRM output and the brightness controls attached to it.
 type Connector struct {
 	// Name is the compositor-facing connector name ("eDP-1", "DP-1"),
-	// the same string monitor.Self() and outputs.Monitor.Name carry.
+	// the same string outputs.Monitor.Name carries.
 	Name string
 
 	// Dir is the connector's directory name ("card1-eDP-1"); Path is its

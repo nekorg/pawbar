@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nekorg/pawbar/pkg/menus/menu"
+
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/tui"
 	"github.com/nekorg/pawbar/pkg/menus"
@@ -29,12 +31,13 @@ type tooltipTarget struct {
 // tooltipCtrl tracks passive hover tooltip delay and warm-glide transitions on
 // the bar's main goroutine.
 type tooltipCtrl struct {
+	m          *menus.Menus
 	open       bool
 	activeKey  tooltipTarget
 	activeTip  *module.TooltipContent
 	pendingKey tooltipTarget
 	pendingTip *module.TooltipContent
-	pendingAt  menus.Anchor
+	pendingAt  menu.Anchor
 	pendingDue time.Time
 	hasPending bool
 	lastCol    int
@@ -50,11 +53,11 @@ func (c *tooltipCtrl) reset() {
 	c.pendingTip = nil
 	c.hasPending = false
 	c.hasCol = false
-	menus.CloseTooltip()
+	c.m.CloseTooltip()
 }
 
 func (c *tooltipCtrl) hide() {
-	wasOpen := c.open || menus.TooltipOpen()
+	wasOpen := c.open || c.m.TooltipOpen()
 	c.open = false
 	c.activeKey = tooltipTarget{}
 	c.activeTip = nil
@@ -63,7 +66,7 @@ func (c *tooltipCtrl) hide() {
 	c.hasPending = false
 	c.hasCol = false
 	if wasOpen {
-		menus.CloseTooltip()
+		c.m.CloseTooltip()
 	}
 }
 
@@ -81,7 +84,7 @@ func (c *tooltipCtrl) onHover(col, row, yPx, cw int, lay *tui.Layout, bar *confi
 		c.hide()
 		return
 	}
-	at := menus.Anchor{XPixel: (x0 + x1) / 2, YPixel: yPx}
+	at := menu.Anchor{XPixel: (x0 + x1) / 2, YPixel: yPx}
 	if c.open {
 		// warm-glide reuse: 0ms re-delay across targets and live updates in place
 		if key == c.activeKey && tip.Equal(c.activeTip) && at == c.pendingAt {
@@ -129,14 +132,14 @@ func (c *tooltipCtrl) onTick(now time.Time, bar *config.Bar) {
 	c.showNow(key, tip, at, bar)
 }
 
-func (c *tooltipCtrl) showNow(key tooltipTarget, tip *module.TooltipContent, at menus.Anchor, bar *config.Bar) {
+func (c *tooltipCtrl) showNow(key tooltipTarget, tip *module.TooltipContent, at menu.Anchor, bar *config.Bar) {
 	c.open = true
 	c.activeKey = key
 	c.activeTip = tip
 	c.pendingAt = at
 	c.hasPending = false
 	c.pendingTip = nil
-	menus.ShowTooltip(at, toWireTooltip(tip), compileTooltipTheme(bar.Settings.Menus, tip))
+	c.m.ShowTooltip(at, toWireTooltip(tip), compileTooltipTheme(bar.Menus, tip))
 }
 
 func resolveTooltipAt(col, row, cw int, lay *tui.Layout, bar *config.Bar) (tooltipTarget, *module.TooltipContent, int, int, bool) {
@@ -213,7 +216,7 @@ func serializeMenuEffects(fx *module.Effects) []wire.MenuEffect {
 	return out
 }
 
-func compileTooltipTheme(base config.MenuSettings, tip *module.TooltipContent) wire.MenuTheme {
+func compileTooltipTheme(base config.MenuTheme, tip *module.TooltipContent) wire.MenuTheme {
 	t := compileMenuTheme(base)
 	if tip == nil {
 		return t

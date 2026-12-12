@@ -7,10 +7,13 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/hold"
 	"github.com/nekorg/pawbar/internal/session"
 	"github.com/nekorg/pawbar/pkg/menus"
 )
@@ -30,7 +33,7 @@ func hostOverrides(extra []string) []string {
 	o = append(o,
 		"window_margin_width=0",
 		"background_opacity=1",
-		// lets the menu catchers alone drop to 0, see menus.CatcherSpawner
+		// lets the menu catchers alone drop to 0, see menus.Catchers
 		"dynamic_background_opacity=yes",
 	)
 	return append(o, extra...)
@@ -46,16 +49,47 @@ func fontOverride(font string) []string {
 	return []string{"font_family=" + font}
 }
 
-// hostConfig describes the shared kitty instance. shaders goes last so the
-// user's overrides cannot unload the effects pawbar checked for.
-func hostConfig(k config.KittySettings, font string, shaders []string) katnip.HostConfig {
-	return katnip.HostConfig{
-		Socket:         session.RuntimePath("kitty"),
-		ConfigFile:     k.ConfigFile(),
-		KittyOverrides: append(hostOverrides(append(fontOverride(font), k.Overrides...)), shaders...),
-		// Keyed to this session so a second compositor session, or a
-		// stray kitty --single-instance, never lands in our instance.
-		InstanceGroup: "pawbar-" + session.Key(),
-		KittyCmd:      k.Command,
+// hostOptions describe the kitty instance. shaders goes last so the user's
+// overrides cannot unload the effects pawbar checked for.
+func hostOptions(k config.KittySettings, font string, shaders []string) []katnip.Option {
+	return []katnip.Option{
+		katnip.WithSocket(session.RuntimePath("kitty")),
+		katnip.WithConfigFile(k.ConfigFile()),
+		katnip.WithOverrides(instanceOverrides(k, font, shaders)...),
+		// keyed to this session so a second compositor session, or a stray
+		// kitty --single-instance, never lands in our instance
+		katnip.WithInstanceGroup("pawbar-" + session.Key()),
+		katnip.WithKitty(k.Command),
+		katnip.WithHolder(hold.Holder()),
 	}
+}
+
+func instanceOverrides(k config.KittySettings, font string, shaders []string) []string {
+	ov := hostOverrides(append(fontOverride(font), k.Overrides...))
+	// pawbar reloads kitty.conf itself, see supervisor.reloadKitty
+	ov = append(ov, "auto_reload_config=-1")
+	return append(ov, shaders...)
+}
+
+// kittyConfigPath is the kitty.conf the instance reads, empty when it reads
+// none. Files it includes are not followed.
+func kittyConfigPath(k config.KittySettings) string {
+	switch f := k.ConfigFile(); f {
+	case "NONE":
+		return ""
+	case "":
+	default:
+		return f
+	}
+	if d := os.Getenv("KITTY_CONFIG_DIRECTORY"); d != "" {
+		return filepath.Join(d, "kitty.conf")
+	}
+	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
+		return filepath.Join(d, "kitty", "kitty.conf")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".config", "kitty", "kitty.conf")
 }

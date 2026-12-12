@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/nekorg/pawbar/internal/handshake"
 )
 
 // RuntimePath returns the session's runtime file with the given extension,
@@ -33,8 +35,8 @@ func RuntimePath(ext string) string {
 // Key names this compositor session, empty when there is nothing to name it
 // by. Anything else keyed to a running pawbar is built from it.
 func Key() string {
-	if k := os.Getenv("PAWBAR_SESSION_KEY"); k != "" {
-		return k
+	if h, _ := handshake.Get(); h.SessionKey != "" {
+		return h.SessionKey
 	}
 	if d := os.Getenv("WAYLAND_DISPLAY"); d != "" {
 		return filepath.Base(d)

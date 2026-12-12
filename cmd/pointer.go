@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/tui"
 	"go.rockorager.dev/vaxis"
@@ -53,10 +54,16 @@ type pointerState struct {
 	pressMs    float64
 }
 
-func (p *pointerState) configure(hoverInMs, hoverOutMs, pressMs int) {
-	p.hoverInMs = float64(max(hoverInMs, 0))
-	p.hoverOutMs = float64(max(hoverOutMs, 0))
-	p.pressMs = float64(max(pressMs, 0))
+func (p *pointerState) configure(hoverIn, hoverOut, press time.Duration) {
+	ms := func(d time.Duration) float64 { return max(float64(d)/float64(time.Millisecond), 0) }
+	p.hoverInMs = ms(hoverIn)
+	p.hoverOutMs = ms(hoverOut)
+	p.pressMs = ms(press)
+}
+
+func configureMotion(p *pointerState, s *springPool, m config.MotionSettings) {
+	p.configure(m.HoverIn.Go(), m.HoverOut.Go(), m.Press.Go())
+	s.configure(m.Spring.Stiffness, m.Spring.DampingValue())
 }
 
 func isPressButton(btn vaxis.MouseButton) bool {

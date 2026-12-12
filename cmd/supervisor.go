@@ -8,9 +8,10 @@ package cmd
 
 import (
 	"context"
-	"io"
+	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
@@ -20,10 +21,7 @@ import (
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/core"
-	"github.com/nekorg/pawbar/internal/effects"
-	"github.com/nekorg/pawbar/internal/logging"
-	"github.com/nekorg/pawbar/internal/monitor"
-	"github.com/nekorg/pawbar/internal/preview"
+	"github.com/nekorg/pawbar/internal/fontlib"
 	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/rs/zerolog"
 )
@@ -44,7 +42,7 @@ const (
 	// that output another chance.
 	maxFails = 10
 	// shutdownGrace is how long children get to exit on their own after
-	// SIGINT before they are killed.
+	// a stop before they are abandoned.
 	shutdownGrace = 3 * time.Second
 	// fallbackAfter is how many consecutive failed monitor queries it
 	// takes before the supervisor gives up on pinning and starts one
@@ -62,11 +60,11 @@ func label(output string) string {
 	return output
 }
 
-// barPanel is one running kitty panel and the output it was pinned to.
+// barPanel is one running bar and the output it was pinned to.
 type barPanel struct {
-	panel     *katnip.Panel
+	bar       *bar
 	startedAt time.Time
-	// done closes once the panel process has been reaped.
+	// done closes once the bar's loop is over and its panel closed.
 	done chan struct{}
 	// stopped marks a panel the supervisor itself asked to exit, so its
 	// exit is not counted as a failure.
@@ -81,9 +79,9 @@ type panelExit struct {
 	err    error
 }
 
-// supervisor owns one kitty panel per selected output: it spawns them
-// pinned to their monitor, restarts them when they die, and follows
-// monitor hotplug and config changes.
+// supervisor owns one bar per selected output: it starts them pinned to
+// their monitor, restarts them when they die, and follows monitor hotplug
+// and config changes.
 type supervisor struct {
 	log zerolog.Logger
 	// flagSel is the --output selection; when set it wins over the config
@@ -100,9 +98,8 @@ type supervisor struct {
 
 	exits chan panelExit
 
-	// panels serves menu panels to the bars; nil when the socket could not
-	// be opened, which leaves each bar spawning its own.
-	panels *panelBroker
+	// desk is what the bars share. nil in tests, which have no kitty.
+	desk *desk
 
 	// exitWithoutMonitors ends the run when the compositor reports no
 	// monitors, instead of idling until one appears.
@@ -111,11 +108,14 @@ type supervisor struct {
 	// it at the top of its next turn.
 	quit bool
 
-	// kitty decides whether panels share one kitty process, menus how many
-	// of them are kept warm.
 	kitty config.KittySettings
-	// cfgFile is the latest parsed config, for per-output bar geometry at spawn time.
-	cfgFile *config.File
+	// cfgFile is the latest parsed config, and cfgIssues what reading it
+	// found, for the bars to compile their own section from.
+	cfgFile   *config.File
+	cfgIssues config.Issues
+	// cfgBad says the last reload could not be read, so bars keep theirs
+	cfgBad bool
+	shared barShared
 	// font is bar.font, pinned on every kitty pawbar starts.
 	font string
 	// shaders is the kitty option loading pawbar's shader effects, nil
@@ -124,7 +124,7 @@ type supervisor struct {
 	// persist is whether the shader pipeline may use kitty's persist
 	// texture, decided with shaders
 	persist        bool
-	shaderSettings config.ShaderSettings
+	shaderSettings config.Shaders
 	pipelineDir    string
 	shadersReadyCh <-chan shaderBuildResult
 	omittedEffects []string
@@ -132,24 +132,18 @@ type supervisor struct {
 	// effectsDir is where user .slang files are loaded from.
 	effectsDir       string
 	menus            menus.PoolSettings
-	fullscreenReveal config.FullscreenRevealSettings
+	fullscreenReveal config.FullscreenReveal
 	fsWatcher        *fullscreenWatcher
-	// host is the shared instance every panel lives in, nil when panels
-	// get a process each or when the instance has yet to come up.
+	// host is the instance every panel lives in. kitty itself starts with
+	// the first panel.
 	host *katnip.Host
-	// hostFails/hostRetryAt back off a host that will not start, the same
-	// way a panel that will not start is backed off.
-	hostFails   int
-	hostRetryAt time.Time
-	// hostExits carries the shared instance's death.
-	hostExits chan struct{}
 
 	// Seams for tests, which have neither a compositor nor a kitty.
 	listOutputs func() ([]string, error)
 	startPanel  func(name string) (*barPanel, error)
 }
 
-func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.OutputSel, f *config.File) *supervisor {
+func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.OutputSel, f *config.File, issues config.Issues) *supervisor {
 	bar := f.Bar
 	s := &supervisor{
 		log:              log,
@@ -157,6 +151,7 @@ func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.Out
 		sel:              sel,
 		kitty:            bar.Kitty,
 		cfgFile:          f,
+		cfgIssues:        issues,
 		shaderSettings:   bar.Shaders,
 		effectsDir:       bar.ResolveEffectsDir(configPath()),
 		font:             kittyFontFamily(bar.Font),
@@ -166,10 +161,9 @@ func newSupervisor(log zerolog.Logger, sel config.OutputSel, flagSel *config.Out
 		fails:            make(map[string]int),
 		retryAt:          make(map[string]time.Time),
 		exits:            make(chan panelExit, 4),
-		hostExits:        make(chan struct{}, 1),
 	}
 	s.listOutputs = connectedOutputs
-	s.startPanel = s.startKitty
+	s.startPanel = s.startBar
 	return s
 }
 
@@ -191,22 +185,44 @@ func (s *supervisor) run() int {
 	sigs := make(chan os.Signal, 2)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
 
+	// text needs harfbuzz, freetype and fontconfig; without them there is
+	// no bar to show, so stop before kitty or any panel comes up
+	if err := fontlib.Load(s.kitty.Command); err != nil {
+		s.log.Error().Msgf("%v", err)
+		return 1
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	reloadCh, err := core.WatchConfig(ctx.Done(), configPath(), s.log)
 	if err != nil {
-		s.log.Warn().Msgf("config: hot reload of the output selection disabled: %v", err)
+		s.log.Warn().Msgf("config: hot reload disabled: %v", err)
 	}
 
-	// There is no instance yet: the first bar brings it up. Until then the
-	// pool has nowhere to put a spare, which is what a nil spawner means.
-	s.panels = startBroker(s.log, s.kitty.Shared(), s.kitty.Command, s.menus)
-	if s.cfgFile != nil {
-		s.panels.setBarEdge(s.cfgFile.Bar.Edge)
-	}
-	s.syncFullscreenReveal(s.fullscreenReveal)
+	// the instance's -o are fixed when kitty starts, so the shaders are
+	// decided first
 	s.shaders = s.initShaders(ctx.Done())
+	host, err := katnip.Start(hostOptions(s.kitty, s.font, s.shaders)...)
+	if err != nil {
+		s.log.Error().Msgf("kitty: %v", err)
+		return 1
+	}
+	s.host = host
+	s.desk = newDesk(s.log, host, s.menus)
+	s.desk.setPersist(s.persist)
+	if s.pipelineDir != "" && s.shaders != nil {
+		s.desk.setShadersDir(s.pipelineDir)
+	}
+	s.desk.setBarEdge(s.cfgFile.Bar.Layout.Edge)
+	s.syncFullscreenReveal(s.fullscreenReveal)
+
+	var kittyCh <-chan struct{}
+	if path := kittyConfigPath(s.kitty); path != "" {
+		if kittyCh, err = core.WatchConfig(ctx.Done(), path, s.log); err != nil {
+			s.log.Debug().Msgf("kitty: not following %s: %v", path, err)
+		}
+	}
 	var effectsCh <-chan struct{}
 	if s.shaders != nil {
 		effectsCh = watchEffects(ctx.Done(), s.effectsDir, s.log)
@@ -230,31 +246,34 @@ func (s *supervisor) run() int {
 			s.handleExit(e)
 			s.reconcile()
 
-		case <-s.hostExits:
-			s.dropHost()
-			s.reconcile()
-
 		case <-reloadCh:
-			if s.reloadSelection() {
+			changed := s.reloadSelection()
+			for _, bp := range s.running {
+				if bp.bar != nil && !s.cfgBad {
+					bp.bar.reloads.put(barReload{f: s.cfgFile, issues: s.cfgIssues})
+				}
+			}
+			if changed {
 				s.reconcile()
 			}
+
+		case <-kittyCh:
+			s.reloadKitty()
 
 		case res := <-s.shadersReadyCh:
 			s.shadersReadyCh = nil
 			if ov := s.applyBuildResult(res); ov != nil {
 				s.shaders = ov
 				effectsCh = watchEffects(ctx.Done(), s.effectsDir, s.log)
-				if s.host != nil {
-					if err := s.host.LoadConfig(ov...); err != nil {
-						s.log.Warn().Msgf("shaders: live load failed: %v", err)
-						notify("pawbar: shader effects are off", err.Error())
-						s.shaders = nil
-						s.pipelineDir = ""
-					} else {
-						s.panels.rehost(s.host, s.persist, s.menuEnv()...)
-						s.panels.setShadersDir(s.pipelineDir)
-						s.log.Info().Msg("shaders: activated live")
-					}
+				if err := s.host.Reload(ov...); err != nil {
+					s.log.Warn().Msgf("shaders: live load failed: %v", err)
+					notify("pawbar: shader effects are off", err.Error())
+					s.shaders = nil
+					s.pipelineDir = ""
+				} else {
+					s.desk.setPersist(s.persist)
+					s.desk.setShadersDir(s.pipelineDir)
+					s.log.Info().Msg("shaders: activated live")
 				}
 			}
 
@@ -263,86 +282,31 @@ func (s *supervisor) run() int {
 			notify("pawbar: shaders changed", "restart pawbar to reload effects")
 
 		case sig := <-sigs:
-			s.log.Info().Msgf("received %s, stopping %d panel(s)", canonicalSignalName(sig), len(s.running))
+			s.log.Info().Msgf("received %s, stopping %d bar(s)", canonicalSignalName(sig), len(s.running))
 			s.shutdown()
 			return 0
 		}
 	}
 }
 
-// startHost brings up the shared instance with cfg as its first panel. kitty
-// lives as long as it has a window, so the instance is exactly as long-lived
-// as the bars and menus in it: the first bar pays for it, and every panel
-// after that is a cheap window.
-func (s *supervisor) startHost(cfg katnip.Config) (*katnip.Panel, error) {
-	host, first, err := katnip.Spawn(hostConfig(s.kitty, s.font, s.shaders), "pawbar", cfg)
-	if err != nil {
-		s.hostFails++
-		backoff := min(respawnBase<<(s.hostFails-1), respawnMax)
-		s.hostRetryAt = time.Now().Add(backoff)
-		s.log.Error().Msgf("kitty: cannot start the shared instance (%v); retrying in %v", err, backoff)
-		return nil, err
-	}
-	s.hostFails = 0
-	s.host = host
-	s.log.Info().Msgf("kitty: shared instance up on %s", host.Socket())
-
-	go func() {
-		<-host.Done()
-		select {
-		case s.hostExits <- struct{}{}:
-		default:
-		}
-	}()
-
-	// The pool had nowhere to put a spare until now.
-	s.panels.rehost(s.host, s.persist, s.menuEnv()...)
-	return first, nil
-}
-
-func (s *supervisor) menuEnv() []string {
-	var env []string
-	if s.shaders != nil {
-		env = append(env, effects.Env+"="+s.pipelineDir)
-	}
-	if v := os.Getenv(config.KittyCmdEnv); v != "" {
-		env = append(env, config.KittyCmdEnv+"="+v)
-	}
-	return env
-}
-
-// dropHost forgets an instance that died. Every panel went with it, so they
-// are all marked as gone on purpose: their exits are not failures of their
-// own and must not count against them. The next bar starts a new instance.
-func (s *supervisor) dropHost() {
-	if s.host == nil {
-		return
-	}
-	s.log.Warn().Msg("kitty: the shared instance exited, taking every panel with it")
-	s.closeHost()
-}
-
-// closeHost tears the instance down and suspends the pool with it.
-func (s *supervisor) closeHost() {
-	for name, bp := range s.running {
-		bp.stopped = true
-		delete(s.running, name)
-	}
-	s.host.Close()
-	s.host = nil
-	s.panels.rehost(nil, false)
-}
-
-// reloadSelection re-reads bar.outputs after a config change. Panels that
-// stay selected are left alone; each one hot-reloads its own section.
+// reloadSelection re-reads the config after a change and reports whether the
+// output selection moved. Bars that stay selected reload their own section.
 func (s *supervisor) reloadSelection() bool {
 	f, issues := config.Read(configPath())
+	for _, issue := range issues {
+		s.log.Warn().Msgf("config: %s", issue.Error())
+	}
 	if issues.Fatal() {
-		s.log.Warn().Msg("config: unreadable, keeping the current output selection")
+		s.log.Warn().Msg("config: reload rejected, keeping the previous configuration")
+		s.cfgBad = true
 		return false
 	}
+	s.cfgBad = false
 	s.cfgFile = f
-	s.panels.setBarEdge(f.Bar.Edge)
+	s.cfgIssues = issues
+	if s.desk != nil {
+		s.desk.setBarEdge(f.Bar.Layout.Edge)
+	}
 	if !f.Bar.Shaders.Equal(s.shaderSettings) {
 		s.shaderSettings = f.Bar.Shaders
 		s.log.Info().Msg("config: bar.shaders changed, restart pawbar for it to apply")
@@ -372,9 +336,6 @@ func (s *supervisor) reloadSelection() bool {
 // reconcile brings the running panels in line with the connected outputs
 // and the current selection.
 func (s *supervisor) reconcile() {
-	if s.kitty.Shared() && s.host == nil && time.Now().Before(s.hostRetryAt) {
-		return // the instance is backing off; the next bar brings it up
-	}
 	connected, err := s.listOutputs()
 	if err != nil {
 		s.queryFails++
@@ -386,7 +347,7 @@ func (s *supervisor) reconcile() {
 		if s.queryFails >= fallbackAfter && len(s.running) == 0 {
 			s.log.Warn().Msgf("monitors: unavailable (%v); starting one unpinned bar", err)
 			s.spawn(unpinned)
-			s.panels.setOutputs([]string{unpinned})
+			s.setOutputs([]string{unpinned})
 		}
 		return
 	}
@@ -451,14 +412,12 @@ func (s *supervisor) reconcile() {
 			bars = append(bars, name)
 		}
 	}
-	s.panels.setOutputs(bars)
+	s.setOutputs(bars)
+}
 
-	// Nothing is left to hold the instance open, and nothing left for it to
-	// do. Close it rather than wait for it to work that out, and let the
-	// next bar start a fresh one.
-	if s.host != nil && len(s.running) == 0 {
-		s.log.Info().Msg("kitty: no bars left, closing the shared instance")
-		s.closeHost()
+func (s *supervisor) setOutputs(bars []string) {
+	if s.desk != nil {
+		s.desk.setOutputs(bars)
 	}
 }
 
@@ -474,54 +433,52 @@ func (s *supervisor) spawn(name string) {
 	s.running[name] = bp
 }
 
-// startKitty launches the panel, pinned to its output both in kitty
-// (--output-name) and in the panel process's environment, and wires up its
-// log stream and reaper. It goes into the shared instance, starting it when
-// this is the first bar, and gets a kitty process of its own otherwise.
-func (s *supervisor) startKitty(name string) (*barPanel, error) {
-	cfg := barPanelConfig(name, s.barFor(name))
-	cfg.Env = monitor.WithOutput(nil, name)
-	if s.shaders != nil {
-		cfg.Env = append(cfg.Env, effects.Env+"="+s.pipelineDir)
-	}
-	if v := os.Getenv(preview.FixtureEnv); v != "" {
-		cfg.Env = append(cfg.Env, preview.FixtureEnv+"="+v)
-	}
-	if v := os.Getenv(preview.ControlEnv); v != "" {
-		cfg.Env = append(cfg.Env, preview.ControlEnv+"="+v)
-	}
-	if v := os.Getenv(config.KittyCmdEnv); v != "" {
-		cfg.Env = append(cfg.Env, config.KittyCmdEnv+"="+v)
-	}
-
-	var (
-		p   *katnip.Panel
-		err error
-	)
-	switch {
-	case !s.kitty.Shared():
-		cfg.KittyCmd = s.kitty.Command
-		cfg.KittyOverrides = append(append(fontOverride(s.font), menus.PanelOverrides...), s.shaders...)
-		p = katnip.NewPanel("pawbar", cfg)
-		err = p.Start()
-	case s.host != nil:
-		p = s.host.NewPanel("pawbar", cfg)
-		err = p.Start()
-	default:
-		p, err = s.startHost(cfg)
-	}
+// startBar opens the bar's panel pinned to its output and runs the bar on
+// its own goroutine. A bar that panics is one bar that failed: it is backed
+// off and restarted like any other, and the rest keep running.
+func (s *supervisor) startBar(name string) (*barPanel, error) {
+	p, err := s.host.Open(barOptions(name, s.barFor(name))...)
 	if err != nil {
 		return nil, err
 	}
-	bp := &barPanel{panel: p, startedAt: time.Now(), done: make(chan struct{})}
-
-	logging.Go("supervisor.pump."+name, func() { pump(p.Reader()) })
+	log := s.log.With().Str("output", label(name)).Logger()
+	b := newBar(name, log, s.shared, p, s.desk, s.cfgFile, s.cfgIssues)
+	bp := &barPanel{bar: b, startedAt: time.Now(), done: make(chan struct{})}
 	go func() {
-		err := p.Wait()
+		var err error
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					log.Error().Str("stack", string(debug.Stack())).Msgf("bar panicked: %v", r)
+					err = fmt.Errorf("panic: %v", r)
+				}
+			}()
+			if code := b.run(); code != 0 {
+				err = fmt.Errorf("exit status %d", code)
+			}
+		}()
+		b.close()
 		close(bp.done)
 		s.exits <- panelExit{output: name, bp: bp, err: err}
 	}()
 	return bp, nil
+}
+
+// reloadKitty rereads kitty.conf. pawbar turns kitty's own auto reload off,
+// because a reload resets what the bars and catchers set at runtime, and
+// only pawbar knows to put that back.
+func (s *supervisor) reloadKitty() {
+	if err := s.host.Reload(s.shaders...); err != nil {
+		s.log.Warn().Msgf("kitty: reloading the config: %v", err)
+		return
+	}
+	s.log.Info().Msg("kitty: config reloaded")
+	for _, bp := range s.running {
+		if bp.bar != nil {
+			bp.bar.kittyReloads.put(struct{}{})
+		}
+	}
+	s.desk.reloaded()
 }
 
 // stop asks a panel to exit and forgets it; its exit event is recognised
@@ -529,11 +486,8 @@ func (s *supervisor) startKitty(name string) (*barPanel, error) {
 func (s *supervisor) stop(name string, bp *barPanel) {
 	bp.stopped = true
 	delete(s.running, name)
-	if bp.panel == nil {
-		return
-	}
-	if err := bp.panel.Stop(); err != nil {
-		s.log.Debug().Msgf("%s: stopping panel: %v", label(name), err)
+	if bp.bar != nil {
+		bp.bar.stop()
 	}
 }
 
@@ -571,18 +525,21 @@ func (s *supervisor) failed(name string) {
 	s.log.Debug().Msgf("%s: retrying in %v", label(name), backoff)
 }
 
-func (s *supervisor) syncFullscreenReveal(cfg config.FullscreenRevealSettings) {
+func (s *supervisor) syncFullscreenReveal(cfg config.FullscreenReveal) {
 	s.fullscreenReveal = cfg
-	if !cfg.Enabled {
+	if s.desk == nil {
+		return
+	}
+	if !cfg.On {
 		s.fsWatcher.stop()
 		s.fsWatcher = nil
-		s.panels.setFullscreenReveal(cfg, false)
+		s.desk.setFullscreenReveal(cfg, false)
 		return
 	}
 	if s.fsWatcher == nil {
-		w, wmAware := startFullscreenWatcher(s.log, s.panels.setFullscreenOutputs)
+		w, wmAware := startFullscreenWatcher(s.log, s.desk.setFullscreenOutputs)
 		s.fsWatcher = w
-		s.panels.setFullscreenReveal(cfg, wmAware)
+		s.desk.setFullscreenReveal(cfg, wmAware)
 		if wmAware {
 			s.log.Debug().Msg("fullscreen: reveal enabled (wm ipc)")
 		} else {
@@ -590,24 +547,14 @@ func (s *supervisor) syncFullscreenReveal(cfg config.FullscreenRevealSettings) {
 		}
 		return
 	}
-	s.panels.setFullscreenReveal(cfg, true)
+	s.desk.setFullscreenReveal(cfg, true)
 }
 
-// shutdown asks every panel to exit, then kills whatever is left. kitty is
-// started with Pdeathsig, so worst case a panel dies with the supervisor.
+// shutdown stops every bar, then the desk, then kitty. Bars go first so
+// their menus close before the pool that lent the panels goes away.
 func (s *supervisor) shutdown() {
 	s.fsWatcher.stop()
 	s.fsWatcher = nil
-	// Menu panels are windows in the instance too, so the pool goes first;
-	// the instance goes last, since closing it takes every panel with it and
-	// would turn an orderly exit into a kill.
-	s.panels.stop()
-	if s.host != nil {
-		defer func() {
-			s.host.Close()
-			s.host = nil
-		}()
-	}
 
 	panels := make([]*barPanel, 0, len(s.running))
 	for name, bp := range s.running {
@@ -615,34 +562,23 @@ func (s *supervisor) shutdown() {
 		panels = append(panels, bp)
 	}
 	deadline := time.After(shutdownGrace)
+wait:
 	for _, bp := range panels {
 		select {
 		case <-bp.done:
 		case <-deadline:
-			s.log.Warn().Msg("panels did not exit in time, killing them")
-			for _, bp := range panels {
-				if bp.panel != nil {
-					_ = bp.panel.Kill()
-				}
-			}
-			return
+			s.log.Warn().Msg("bars did not stop in time, closing kitty under them")
+			break wait
 		}
 	}
-}
-
-// pump forwards a panel's log stream to stdout. Each panel tags its own
-// lines with its output, so several bars stay tellable apart here and in
-// the shared log file.
-//
-// The stream never ends (it is a shared-memory ring the panel process
-// writes into), so this goroutine outlives the panel it was started for.
-// That costs one katnip stream buffer per spawn, which is why respawns are
-// backed off and capped.
-func pump(r io.Reader) {
-	if r == nil {
-		return
+	if s.desk != nil {
+		s.desk.stop()
 	}
-	_, _ = io.Copy(os.Stdout, r)
+	if s.host != nil {
+		if err := s.host.Shutdown(); err != nil {
+			s.log.Debug().Msgf("kitty: shutting down: %v", err)
+		}
+	}
 }
 
 // connectedOutputs returns the names of the connected monitors, ordered

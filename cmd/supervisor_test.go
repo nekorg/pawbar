@@ -25,10 +25,9 @@ type fakeSupervisor struct {
 func newFake(t *testing.T, sel config.OutputSel, connected ...string) *fakeSupervisor {
 	t.Helper()
 	f := &fakeSupervisor{
-		// The fake has no kitty at all, so no shared instance either.
-		supervisor: newSupervisor(zerolog.New(io.Discard), sel, nil,
-			&config.File{Bar: config.BarSettings{Kitty: config.KittySettings{Host: config.KittyHostNone}}}),
-		connected: connected,
+		// the fake has no kitty, so no host and no desk either
+		supervisor: newSupervisor(zerolog.New(io.Discard), sel, nil, &config.File{}, nil),
+		connected:  connected,
 	}
 	f.listOutputs = func() ([]string, error) {
 		if f.listErr != nil {
@@ -221,21 +220,20 @@ func TestOutputFlagSelection(t *testing.T) {
 		want string
 	}{
 		{nil, "<nil>"},
-		{[]string{"eDP-1"}, "[eDP-1]"},
-		{[]string{"eDP-1,HDMI-A-1"}, "[eDP-1, HDMI-A-1]"},
-		{[]string{"eDP-1", "HDMI-A-1"}, "[eDP-1, HDMI-A-1]"},
-		{[]string{"all"}, "all"},
-		{[]string{"none"}, "none"},
+		{[]string{"--output", "eDP-1"}, "[eDP-1]"},
+		{[]string{"--output", "eDP-1,HDMI-A-1"}, "[eDP-1, HDMI-A-1]"},
+		{[]string{"--output", "eDP-1", "--output", "HDMI-A-1"}, "[eDP-1, HDMI-A-1]"},
+		{[]string{"--output", "all"}, "all"},
+		{[]string{"--output", "none"}, "none"},
+		{[]string{"run", "--output=eDP-1"}, "[eDP-1]"},
 	}
 	for _, c := range cases {
-		var o outputList
-		for _, a := range c.args {
-			if err := o.Set(a); err != nil {
-				t.Fatal(err)
-			}
+		var cl cli
+		if _, err := newParser(&cl, io.Discard, io.Discard).Parse(c.args); err != nil {
+			t.Fatalf("%v: %v", c.args, err)
 		}
 		got := "<nil>"
-		if sel := o.sel(); sel != nil {
+		if sel := outputList(cl.Run.Output).sel(); sel != nil {
 			got = sel.String()
 		}
 		if got != c.want {

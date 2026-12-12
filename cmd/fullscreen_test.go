@@ -7,16 +7,14 @@
 package cmd
 
 import (
-	"net"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/fxamacker/cbor/v2"
 	"github.com/nekorg/pawbar/internal/config"
-	"github.com/nekorg/pawbar/internal/lease"
 	"github.com/nekorg/pawbar/internal/services/hypr"
 	"github.com/nekorg/pawbar/pkg/menus"
+	"github.com/nekorg/pawbar/pkg/module"
 	"github.com/rs/zerolog"
 )
 
@@ -60,18 +58,32 @@ func TestHyprFullscreenOutputs(t *testing.T) {
 	}
 }
 
+type deskMsgType int
+
+const (
+	deskMsgDismiss deskMsgType = iota + 1
+	deskMsgReveal
+	deskMsgFullscreen
+)
+
+// deskMsg is one call the desk made on a bar.
+type deskMsg struct {
+	Type   deskMsgType
+	On     bool
+	Origin float64
+	Snap   bool
+}
+
 type brokerHarness struct {
-	b     *panelBroker
+	b     *desk
 	mu    sync.Mutex
 	modes map[string]menus.CatcherMode
 	bars  map[string]*testBarPeer
 }
 
 type testBarPeer struct {
-	bar  *barConn
-	msgs chan lease.Msg
-	s    net.Conn
-	c    net.Conn
+	bar  *deskBar
+	msgs chan deskMsg
 }
 
 func newBrokerHarness(t *testing.T, outputs ...string) *brokerHarness {
@@ -80,9 +92,9 @@ func newBrokerHarness(t *testing.T, outputs ...string) *brokerHarness {
 		modes: make(map[string]menus.CatcherMode),
 		bars:  make(map[string]*testBarPeer),
 	}
-	h.b = &panelBroker{
+	h.b = &desk{
 		log:           zerolog.Nop(),
-		bars:          make(map[*barConn]struct{}),
+		bars:          make(map[*deskBar]struct{}),
 		outputs:       outputs,
 		reveal:        make(map[string]*outputReveal),
 		safetyTimeout: 60 * time.Millisecond,
@@ -93,26 +105,19 @@ func newBrokerHarness(t *testing.T, outputs ...string) *brokerHarness {
 		},
 	}
 	for _, out := range outputs {
-		s, c := net.Pipe()
-		bar := &barConn{enc: cbor.NewEncoder(s), output: out}
-		h.b.bars[bar] = struct{}{}
-		peer := &testBarPeer{
-			bar:  bar,
-			msgs: make(chan lease.Msg, 16),
-			s:    s,
-			c:    c,
+		msgs := make(chan deskMsg, 16)
+		bar := &deskBar{
+			d:       h.b,
+			output:  out,
+			dismiss: func() { msgs <- deskMsg{Type: deskMsgDismiss} },
+			reveal: func(on bool, origin float64, snap bool) {
+				msgs <- deskMsg{Type: deskMsgReveal, On: on, Origin: origin, Snap: snap}
+			},
+			fullscreen: func(on bool) { msgs <- deskMsg{Type: deskMsgFullscreen, On: on} },
+			shaders:    func(string) {},
 		}
-		h.bars[out] = peer
-		go func(p *testBarPeer) {
-			dec := cbor.NewDecoder(p.c)
-			for {
-				var m lease.Msg
-				if err := dec.Decode(&m); err != nil {
-					return
-				}
-				p.msgs <- m
-			}
-		}(peer)
+		h.b.bars[bar] = struct{}{}
+		h.bars[out] = &testBarPeer{bar: bar, msgs: msgs}
 	}
 	t.Cleanup(func() {
 		h.b.mu.Lock()
@@ -122,10 +127,6 @@ func newBrokerHarness(t *testing.T, outputs ...string) *brokerHarness {
 			st.stopHide()
 		}
 		h.b.mu.Unlock()
-		for _, p := range h.bars {
-			p.s.Close()
-			p.c.Close()
-		}
 	})
 	return h
 }
@@ -136,14 +137,14 @@ func (h *brokerHarness) mode(output string) menus.CatcherMode {
 	return h.modes[output]
 }
 
-func (h *brokerHarness) waitMsg(t *testing.T, output string, timeout time.Duration) lease.Msg {
+func (h *brokerHarness) waitMsg(t *testing.T, output string, timeout time.Duration) deskMsg {
 	t.Helper()
 	select {
 	case m := <-h.bars[output].msgs:
 		return m
 	case <-time.After(timeout):
-		t.Fatalf("timed out waiting for lease msg on %s", output)
-		return lease.Msg{}
+		t.Fatalf("timed out waiting for desk call on %s", output)
+		return deskMsg{}
 	}
 }
 
@@ -151,24 +152,20 @@ func (h *brokerHarness) expectNoMsg(t *testing.T, output string, d time.Duration
 	t.Helper()
 	select {
 	case m := <-h.bars[output].msgs:
-		t.Fatalf("unexpected lease msg on %s: %+v", output, m)
+		t.Fatalf("unexpected desk call on %s: %+v", output, m)
 	case <-time.After(d):
 	}
 }
 
 func TestBrokerFullscreenRevealWMMode(t *testing.T) {
 	h := newBrokerHarness(t, "HDMI-A-1", "eDP-1")
-	cfg := config.FullscreenRevealSettings{
-		Enabled:   true,
-		Delay:     30 * time.Millisecond,
-		HideDelay: 35 * time.Millisecond,
-	}
+	cfg := config.FullscreenReveal{Toggle: config.Toggle[config.RevealSettings]{On: true, Val: config.RevealSettings{Delay: module.Duration(30 * time.Millisecond), HideDelay: module.Duration(35 * time.Millisecond)}}}
 	h.b.setFullscreenReveal(cfg, true)
 	h.b.setFullscreenOutputs(map[string]bool{"HDMI-A-1": true, "eDP-1": false})
 
 	// HDMI-A-1 receives MsgFullscreen On=true; eDP-1 stays quiet
 	m := h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgFullscreen || !m.On {
+	if m.Type != deskMsgFullscreen || !m.On {
 		t.Fatalf("got %+v, want MsgFullscreen On=true", m)
 	}
 	h.expectNoMsg(t, "eDP-1", 30*time.Millisecond)
@@ -189,7 +186,7 @@ func TestBrokerFullscreenRevealWMMode(t *testing.T) {
 	// dwell past delay reveals bar with origin and parks catcher on overlay
 	h.b.stripHover("HDMI-A-1", true, 0.3)
 	m = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgReveal || !m.On || m.Origin != 0.3 {
+	if m.Type != deskMsgReveal || !m.On || m.Origin != 0.3 {
 		t.Fatalf("got %+v, want MsgReveal On=true Origin=0.3", m)
 	}
 	if got := h.mode("HDMI-A-1"); got != menus.CatcherParkedOverlay {
@@ -198,7 +195,7 @@ func TestBrokerFullscreenRevealWMMode(t *testing.T) {
 
 	// pointer never enters bar -> safety timeout hides it
 	m = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgReveal || m.On || m.Snap {
+	if m.Type != deskMsgReveal || m.On || m.Snap {
 		t.Fatalf("got %+v, want safety MsgReveal On=false Snap=false", m)
 	}
 	if got := h.mode("HDMI-A-1"); got != menus.CatcherStrip {
@@ -208,7 +205,7 @@ func TestBrokerFullscreenRevealWMMode(t *testing.T) {
 	// reveal again and enter bar: cancels safety timeout
 	h.b.stripHover("HDMI-A-1", true, 0.7)
 	m = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgReveal || !m.On || m.Origin != 0.7 {
+	if m.Type != deskMsgReveal || !m.On || m.Origin != 0.7 {
 		t.Fatalf("got %+v, want MsgReveal On=true Origin=0.7", m)
 	}
 	h.b.pointerChanged("HDMI-A-1", true)
@@ -230,14 +227,14 @@ func TestBrokerFullscreenRevealWMMode(t *testing.T) {
 	// click outside dismisses menu and arms hide_delay since pointer is off bar
 	h.b.caught()
 	m = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgDismiss {
+	if m.Type != deskMsgDismiss {
 		t.Fatalf("got %+v, want MsgDismiss", m)
 	}
 	if got := h.mode("HDMI-A-1"); got != menus.CatcherParkedOverlay {
 		t.Fatalf("HDMI-A-1 mode = %v, want CatcherParkedOverlay while hide_delay runs", got)
 	}
 	m = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgReveal || m.On {
+	if m.Type != deskMsgReveal || m.On {
 		t.Fatalf("got %+v, want MsgReveal On=false after menu dismiss", m)
 	}
 	if got := h.mode("HDMI-A-1"); got != menus.CatcherStrip {
@@ -250,11 +247,11 @@ func TestBrokerFullscreenRevealWMMode(t *testing.T) {
 	h.b.pointerChanged("HDMI-A-1", true)
 	h.b.setFullscreenOutputs(map[string]bool{"HDMI-A-1": false, "eDP-1": false})
 	m = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgFullscreen || m.On {
+	if m.Type != deskMsgFullscreen || m.On {
 		t.Fatalf("got %+v, want MsgFullscreen On=false on fullscreen exit", m)
 	}
 	m = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgReveal || m.On || !m.Snap {
+	if m.Type != deskMsgReveal || m.On || !m.Snap {
 		t.Fatalf("got %+v, want MsgReveal On=false Snap=true on fullscreen exit", m)
 	}
 	if got := h.mode("HDMI-A-1"); got != menus.CatcherParked {
@@ -264,20 +261,20 @@ func TestBrokerFullscreenRevealWMMode(t *testing.T) {
 	// disabling via hot reload clears fullscreen state and demotes revealed bar cleanly
 	h.b.setFullscreenOutputs(map[string]bool{"HDMI-A-1": true, "eDP-1": false})
 	m = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgFullscreen || !m.On {
+	if m.Type != deskMsgFullscreen || !m.On {
 		t.Fatalf("got %+v, want MsgFullscreen On=true", m)
 	}
 	h.b.pointerChanged("HDMI-A-1", false)
 	h.b.stripHover("HDMI-A-1", true, 0.5)
 	_ = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
 	h.b.pointerChanged("HDMI-A-1", true)
-	h.b.setFullscreenReveal(config.FullscreenRevealSettings{Enabled: false}, false)
+	h.b.setFullscreenReveal(config.FullscreenReveal{}, false)
 	m = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgFullscreen || m.On {
+	if m.Type != deskMsgFullscreen || m.On {
 		t.Fatalf("got %+v, want MsgFullscreen On=false on disable", m)
 	}
 	m = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgReveal || m.On || !m.Snap {
+	if m.Type != deskMsgReveal || m.On || !m.Snap {
 		t.Fatalf("got %+v, want MsgReveal On=false Snap=true on disable", m)
 	}
 	if got := h.mode("HDMI-A-1"); got != menus.CatcherParked {
@@ -287,11 +284,7 @@ func TestBrokerFullscreenRevealWMMode(t *testing.T) {
 
 func TestBrokerFullscreenRevealFallbackMode(t *testing.T) {
 	h := newBrokerHarness(t, "DP-1")
-	cfg := config.FullscreenRevealSettings{
-		Enabled:   true,
-		Delay:     25 * time.Millisecond,
-		HideDelay: 25 * time.Millisecond,
-	}
+	cfg := config.FullscreenReveal{Toggle: config.Toggle[config.RevealSettings]{On: true, Val: config.RevealSettings{Delay: module.Duration(25 * time.Millisecond), HideDelay: module.Duration(25 * time.Millisecond)}}}
 	h.b.setFullscreenReveal(cfg, false)
 
 	// fallback arms strip when pointer is not on bar
@@ -314,7 +307,7 @@ func TestBrokerFullscreenRevealFallbackMode(t *testing.T) {
 	// hovering strip reveals bar, menu gets overlay cover, closing menu hides bar
 	h.b.stripHover("DP-1", true, 0.4)
 	m := h.waitMsg(t, "DP-1", 200*time.Millisecond)
-	if m.Type != lease.MsgReveal || !m.On || m.Origin != 0.4 {
+	if m.Type != deskMsgReveal || !m.On || m.Origin != 0.4 {
 		t.Fatalf("got %+v, want MsgReveal On=true Origin=0.4", m)
 	}
 	h.b.pointerChanged("DP-1", true)
@@ -325,7 +318,7 @@ func TestBrokerFullscreenRevealFallbackMode(t *testing.T) {
 	h.b.pointerChanged("DP-1", false)
 	h.b.setMenu(h.bars["DP-1"].bar, false)
 	m = h.waitMsg(t, "DP-1", 200*time.Millisecond)
-	if m.Type != lease.MsgReveal || m.On {
+	if m.Type != deskMsgReveal || m.On {
 		t.Fatalf("got %+v, want MsgReveal On=false after menu close", m)
 	}
 	if got := h.mode("DP-1"); got != menus.CatcherStrip {
@@ -335,13 +328,7 @@ func TestBrokerFullscreenRevealFallbackMode(t *testing.T) {
 
 func TestBrokerMidHidePointerReentry(t *testing.T) {
 	h := newBrokerHarness(t, "HDMI-A-1")
-	cfg := config.FullscreenRevealSettings{
-		Enabled:   true,
-		Delay:     15 * time.Millisecond,
-		HideDelay: 15 * time.Millisecond,
-		Duration:  200 * time.Millisecond,
-		Effect:    config.RevealEffectConfig{Name: "reveal.beam"},
-	}
+	cfg := config.FullscreenReveal{Toggle: config.Toggle[config.RevealSettings]{On: true, Val: config.RevealSettings{Delay: module.Duration(15 * time.Millisecond), HideDelay: module.Duration(15 * time.Millisecond), Duration: module.Duration(200 * time.Millisecond), Effect: config.RevealEffectConfig{Name: "reveal.beam"}}}}
 	h.b.setFullscreenReveal(cfg, true)
 	h.b.setFullscreenOutputs(map[string]bool{"HDMI-A-1": true})
 	_ = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond) // MsgFullscreen On=true
@@ -353,14 +340,14 @@ func TestBrokerMidHidePointerReentry(t *testing.T) {
 
 	// hide fires with Snap=false
 	m := h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgReveal || m.On || m.Snap {
+	if m.Type != deskMsgReveal || m.On || m.Snap {
 		t.Fatalf("got %+v, want MsgReveal On=false Snap=false", m)
 	}
 
 	// pointer returns during the 200ms hide animation -> re-promotes cleanly
 	h.b.pointerChanged("HDMI-A-1", true)
 	m = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond)
-	if m.Type != lease.MsgReveal || !m.On {
+	if m.Type != deskMsgReveal || !m.On {
 		t.Fatalf("got %+v, want MsgReveal On=true on mid-hide re-entry", m)
 	}
 	if got := h.mode("HDMI-A-1"); got != menus.CatcherParkedOverlay {

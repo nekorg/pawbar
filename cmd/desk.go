@@ -7,18 +7,12 @@
 package cmd
 
 import (
-	"errors"
-	"io"
-	"net"
 	"slices"
 	"sync"
 	"time"
 
-	"github.com/fxamacker/cbor/v2"
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/config"
-	"github.com/nekorg/pawbar/internal/lease"
-	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/rs/zerolog"
 )
@@ -54,14 +48,13 @@ func (st *outputReveal) stopHide() {
 	}
 }
 
-// panelBroker serves the menu panels for every bar. Bars do not pool panels
-// themselves: a panel is pinned to one output for its whole life, so the pool
-// has to be spread across the monitors by intent, which only something that
-// sees every bar can do.
-type panelBroker struct {
+// desk is what every bar shares: the menu panel pool, the catchers, and the
+// fullscreen reveal state. A panel is pinned to one output for its whole
+// life, so the pool has to be spread across the monitors by intent, which
+// only something that sees every bar can do.
+type desk struct {
 	log      zerolog.Logger
-	listener net.Listener
-	broker   *menus.Broker
+	pool     *menus.Pool
 	catchers *menus.Catchers
 
 	// test seams; default to catchers.SetMode and revealSafetyTimeout
@@ -70,121 +63,145 @@ type panelBroker struct {
 
 	mu         sync.Mutex
 	closed     bool
-	bars       map[*barConn]struct{}
+	bars       map[*deskBar]struct{}
 	outputs    []string
-	revealCfg  config.FullscreenRevealSettings
+	revealCfg  config.FullscreenReveal
 	wmAware    bool
 	reveal     map[string]*outputReveal
 	shadersDir string
 }
 
-// barConn is one bar's connection. the session goroutine is not its only
-// writer: a dismissal can come from any bar or from a catcher.
-type barConn struct {
-	mu     sync.Mutex
-	enc    *cbor.Encoder
+// deskBar is one bar's seat at the desk: its end of [menus.Link], and what
+// the desk tells it. The callbacks must not block.
+type deskBar struct {
+	d      *desk
 	output string
 	// menu says the bar has a menu up that outside clicks close. guarded by
-	// panelBroker.mu
+	// desk.mu
 	menu   bool
 	fsSent bool
+
+	dismiss    func()
+	reveal     func(on bool, origin float64, snap bool)
+	fullscreen func(on bool)
+	shaders    func(dir string)
 }
 
-func (c *barConn) send(m lease.Msg) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.enc.Encode(m)
-}
-
-// startBroker begins serving panels. A supervisor that cannot listen keeps
-// running: bars fall back to spawning their own panels, which is slower but
-// not broken.
-//
-// shared says panels live in one kitty instance, which the first bar has yet
-// to start. The pool waits for it rather than spawning a process per spare,
-// which is the thing the instance exists to avoid.
-func startBroker(log zerolog.Logger, shared bool, kittyCmd string, pool menus.PoolSettings) *panelBroker {
-	l, err := lease.Listen()
+func (c *deskBar) Acquire() (*menus.Conn, error) {
+	conn, err := c.d.pool.Acquire(c.output)
 	if err != nil {
-		log.Warn().Msgf("menus: cannot serve menu panels (%v); each bar will spawn its own", err)
-		return nil
+		c.d.log.Warn().Msgf("menus: no panel for %s: %v", label(c.output), err)
 	}
-	b := &panelBroker{
+	return conn, err
+}
+
+func (c *deskBar) Pointer(on bool) {
+	c.d.log.Debug().Msgf("menus: pointer %s %s", map[bool]string{true: "entered", false: "left"}[on], label(c.output))
+	c.d.pointerChanged(c.output, on)
+	if on {
+		c.d.pool.WarmFor(c.output)
+	}
+}
+
+func (c *deskBar) Menu(on bool) { c.d.setMenu(c, on) }
+func (c *deskBar) Dismiss()     { c.d.dismiss(c) }
+
+// newDesk puts the pool and the catchers in host. persist says the shader
+// pipeline uses kitty's persist texture, which catchers that covered their
+// output keep at that size until recycled.
+func newDesk(log zerolog.Logger, host *katnip.Host, pool menus.PoolSettings) *desk {
+	b := &desk{
 		log:           log,
-		listener:      l,
-		broker:        menus.NewBroker(pool),
-		bars:          make(map[*barConn]struct{}),
+		pool:          menus.NewPool(host, pool),
+		bars:          make(map[*deskBar]struct{}),
 		reveal:        make(map[string]*outputReveal),
 		safetyTimeout: revealSafetyTimeout,
 	}
-	b.catchers = menus.NewCatchers(b.caught)
+	b.catchers = menus.NewCatchers(host, b.caught)
 	b.catchers.SetStripHandler(b.stripHover)
 	b.setCatcherMode = b.catchers.SetMode
-	logging.Go("supervisor.broker", b.serve)
-	if shared {
-		b.broker.Rehost(nil)
-		b.catchers.Rehost(nil)
-	} else if kittyCmd != "" {
-		b.broker.Rehost(menus.StandaloneSpawner(kittyCmd))
-		b.catchers.Rehost(menus.StandaloneCatcherSpawner(kittyCmd))
-	}
 	return b
 }
 
-// rehost points the pool and the catchers at a new shared instance, or at
-// none: nil suspends them until there is an instance to put a panel in again.
-// persist says the instance's pipeline uses kitty's persist texture, which
-// catchers that covered their output keep at that size until recycled.
-func (b *panelBroker) rehost(host *katnip.Host, persist bool, extraEnv ...string) {
-	if b == nil {
-		return
-	}
-	if host == nil {
-		b.catchers.SetRecycle(0)
-		b.broker.Rehost(nil)
-		b.catchers.Rehost(nil)
-		return
-	}
+// setPersist recycles catchers that covered their output when the pipeline
+// keeps a persist texture.
+func (b *desk) setPersist(persist bool) {
 	var recycle time.Duration
 	if persist {
 		recycle = menus.RecycleAfter
 	}
 	b.catchers.SetRecycle(recycle)
-	b.broker.Rehost(menus.Spawner(host, extraEnv...))
-	b.catchers.Rehost(menus.CatcherSpawner(host))
 }
 
-func (b *panelBroker) setBarEdge(edge string) {
-	if b == nil {
-		return
-	}
+func (b *desk) setBarEdge(edge string) {
 	b.catchers.SetEdge(edge)
 }
 
-// setShadersDir remembers the active async shader pipeline dir and broadcasts
-// it to every connected bar so it activates effects in place.
-func (b *panelBroker) setShadersDir(dir string) {
-	if b == nil || dir == "" {
+// reloaded re-applies what a kitty config reload resets on the desk's own
+// panels.
+func (b *desk) reloaded() {
+	b.catchers.Reapply()
+}
+
+// setShadersDir points the menus at a newly loaded shader pipeline and tells
+// every bar, so each activates the effects in place.
+func (b *desk) setShadersDir(dir string) {
+	if dir == "" {
 		return
 	}
+	b.pool.SetShaders(dir)
 	b.mu.Lock()
 	b.shadersDir = dir
-	to := make([]*barConn, 0, len(b.bars))
+	to := make([]*deskBar, 0, len(b.bars))
 	for bar := range b.bars {
 		to = append(to, bar)
 	}
 	b.mu.Unlock()
-	msg := lease.Msg{Type: lease.MsgShaders, Path: dir}
 	for _, bar := range to {
-		if err := bar.send(msg); err != nil {
-			b.log.Debug().Msgf("shaders: notifying %s: %v", label(bar.output), err)
+		bar.shaders(dir)
+	}
+}
+
+// join seats a bar on output. The returned seat is the bar's menus.Link.
+func (b *desk) join(output string, bar *deskBar) *deskBar {
+	bar.d = b
+	bar.output = output
+	b.mu.Lock()
+	b.bars[bar] = struct{}{}
+	sDir := b.shadersDir
+	b.recomputeCatchersLocked()
+	fsOn, fsOff := b.syncFullscreenLocked()
+	b.mu.Unlock()
+	b.sendFullscreen(fsOn, true)
+	b.sendFullscreen(fsOff, false)
+	if sDir != "" {
+		bar.shaders(sDir)
+	}
+	return bar
+}
+
+// leave unseats a bar that went away. Its menus closed with it, and gave
+// their panels back as they went.
+func (b *desk) leave(bar *deskBar) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	bar.menu = false
+	out := bar.output
+	delete(b.bars, bar)
+	if out != "" && !b.hasBarOnLocked(out) {
+		if st := b.reveal[out]; st != nil {
+			st.pointerOnBar = false
+			st.revealed = false
+			st.stopDwell()
+			st.stopHide()
 		}
 	}
+	b.recomputeCatchersLocked()
 }
 
 // setMenu records whether c has a menu up, and keeps the catchers on screen
 // exactly while any bar does.
-func (b *panelBroker) setMenu(c *barConn, on bool) {
+func (b *desk) setMenu(c *deskBar, on bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	was := c.menu
@@ -192,15 +209,15 @@ func (b *panelBroker) setMenu(c *barConn, on bool) {
 	b.recomputeCatchersLocked()
 	if was && !on && c.output != "" {
 		if st := b.reveal[c.output]; st != nil && st.revealed && !st.pointerOnBar && !b.hasMenuOnLocked(c.output) {
-			b.armHideLocked(c.output, st, b.revealCfg.HideDelay)
+			b.armHideLocked(c.output, st, b.revealCfg.Val.HideDelay.Go())
 		}
 	}
 }
 
 // dismiss closes the menus on every bar but from, which closed its own.
-func (b *panelBroker) dismiss(from *barConn) {
+func (b *desk) dismiss(from *deskBar) {
 	b.mu.Lock()
-	var to []*barConn
+	var to []*deskBar
 	for bar := range b.bars {
 		if bar != from && bar.menu {
 			to = append(to, bar)
@@ -208,17 +225,15 @@ func (b *panelBroker) dismiss(from *barConn) {
 	}
 	b.mu.Unlock()
 	for _, bar := range to {
-		if err := bar.send(lease.Msg{Type: lease.MsgDismiss}); err != nil {
-			b.log.Debug().Msgf("menus: dismissing on %s: %v", label(bar.output), err)
-		}
+		bar.dismiss()
 	}
 }
 
 // caught is a click on a catcher. the catchers go now rather than when the
 // bars report back, so a slow bar cannot leave the screen eating clicks.
-func (b *panelBroker) caught() {
+func (b *desk) caught() {
 	b.mu.Lock()
-	var to []*barConn
+	var to []*deskBar
 	for bar := range b.bars {
 		if bar.menu {
 			bar.menu = false
@@ -228,18 +243,16 @@ func (b *panelBroker) caught() {
 	b.recomputeCatchersLocked()
 	for out, st := range b.reveal {
 		if st.revealed && !st.pointerOnBar && !b.hasMenuOnLocked(out) {
-			b.armHideLocked(out, st, b.revealCfg.HideDelay)
+			b.armHideLocked(out, st, b.revealCfg.Val.HideDelay.Go())
 		}
 	}
 	b.mu.Unlock()
 	for _, bar := range to {
-		if err := bar.send(lease.Msg{Type: lease.MsgDismiss}); err != nil {
-			b.log.Debug().Msgf("menus: dismissing on %s: %v", label(bar.output), err)
-		}
+		bar.dismiss()
 	}
 }
 
-func (b *panelBroker) revealStateLocked(output string) *outputReveal {
+func (b *desk) revealStateLocked(output string) *outputReveal {
 	if b.reveal == nil {
 		b.reveal = make(map[string]*outputReveal)
 	}
@@ -251,7 +264,7 @@ func (b *panelBroker) revealStateLocked(output string) *outputReveal {
 	return st
 }
 
-func (b *panelBroker) anyMenuLocked() bool {
+func (b *desk) anyMenuLocked() bool {
 	for bar := range b.bars {
 		if bar.menu {
 			return true
@@ -260,7 +273,7 @@ func (b *panelBroker) anyMenuLocked() bool {
 	return false
 }
 
-func (b *panelBroker) hasMenuOnLocked(output string) bool {
+func (b *desk) hasMenuOnLocked(output string) bool {
 	for bar := range b.bars {
 		if bar.output == output && bar.menu {
 			return true
@@ -269,7 +282,7 @@ func (b *panelBroker) hasMenuOnLocked(output string) bool {
 	return false
 }
 
-func (b *panelBroker) hasBarOnLocked(output string) bool {
+func (b *desk) hasBarOnLocked(output string) bool {
 	for bar := range b.bars {
 		if bar.output == output {
 			return true
@@ -278,8 +291,8 @@ func (b *panelBroker) hasBarOnLocked(output string) bool {
 	return false
 }
 
-func (b *panelBroker) barsForOutputLocked(output string) []*barConn {
-	var out []*barConn
+func (b *desk) barsForOutputLocked(output string) []*deskBar {
+	var out []*deskBar
 	for bar := range b.bars {
 		if bar.output == output {
 			out = append(out, bar)
@@ -288,31 +301,25 @@ func (b *panelBroker) barsForOutputLocked(output string) []*barConn {
 	return out
 }
 
-func (b *panelBroker) sendReveal(targets []*barConn, on bool, origin float64, snap bool) {
-	msg := lease.Msg{Type: lease.MsgReveal, On: on, Origin: origin, Snap: snap}
+func (b *desk) sendReveal(targets []*deskBar, on bool, origin float64, snap bool) {
 	for _, bar := range targets {
-		if err := bar.send(msg); err != nil {
-			b.log.Debug().Msgf("fullscreen: reveal=%v: %v", on, err)
-		}
+		bar.reveal(on, origin, snap)
 	}
 }
 
-func (b *panelBroker) sendFullscreen(targets []*barConn, on bool) {
-	msg := lease.Msg{Type: lease.MsgFullscreen, On: on}
+func (b *desk) sendFullscreen(targets []*deskBar, on bool) {
 	for _, bar := range targets {
-		if err := bar.send(msg); err != nil {
-			b.log.Debug().Msgf("fullscreen: state=%v: %v", on, err)
-		}
+		bar.fullscreen(on)
 	}
 }
 
-func (b *panelBroker) syncFullscreenLocked() (fsOn, fsOff []*barConn) {
+func (b *desk) syncFullscreenLocked() (fsOn, fsOff []*deskBar) {
 	for bar := range b.bars {
 		if bar.output == "" {
 			continue
 		}
 		st := b.reveal[bar.output]
-		want := b.revealCfg.Enabled && b.wmAware && st != nil && st.fullscreen
+		want := b.revealCfg.On && b.wmAware && st != nil && st.fullscreen
 		if want == bar.fsSent {
 			continue
 		}
@@ -326,7 +333,7 @@ func (b *panelBroker) syncFullscreenLocked() (fsOn, fsOff []*barConn) {
 	return fsOn, fsOff
 }
 
-func (b *panelBroker) desiredModeLocked(output string, anyMenu bool) menus.CatcherMode {
+func (b *desk) desiredModeLocked(output string, anyMenu bool) menus.CatcherMode {
 	st := b.reveal[output]
 	if anyMenu {
 		if st != nil && (st.fullscreen || st.revealed) {
@@ -337,7 +344,7 @@ func (b *panelBroker) desiredModeLocked(output string, anyMenu bool) menus.Catch
 	if st != nil && st.revealed {
 		return menus.CatcherParkedOverlay
 	}
-	if b.revealCfg.Enabled {
+	if b.revealCfg.On {
 		if b.wmAware {
 			if st != nil && st.fullscreen {
 				return menus.CatcherStrip
@@ -352,7 +359,7 @@ func (b *panelBroker) desiredModeLocked(output string, anyMenu bool) menus.Catch
 	return menus.CatcherParked
 }
 
-func (b *panelBroker) recomputeCatchersLocked() {
+func (b *desk) recomputeCatchersLocked() {
 	if b.setCatcherMode == nil {
 		return
 	}
@@ -388,15 +395,12 @@ func (b *panelBroker) recomputeCatchersLocked() {
 	}
 }
 
-func (b *panelBroker) setFullscreenReveal(cfg config.FullscreenRevealSettings, wmAware bool) {
-	if b == nil {
-		return
-	}
+func (b *desk) setFullscreenReveal(cfg config.FullscreenReveal, wmAware bool) {
 	b.mu.Lock()
 	b.revealCfg = cfg
 	b.wmAware = wmAware
-	var demote []*barConn
-	if !cfg.Enabled {
+	var demote []*deskBar
+	if !cfg.On {
 		for out, st := range b.reveal {
 			st.stopDwell()
 			st.stopHide()
@@ -415,12 +419,9 @@ func (b *panelBroker) setFullscreenReveal(cfg config.FullscreenRevealSettings, w
 	b.sendReveal(demote, false, 0.5, true)
 }
 
-func (b *panelBroker) setFullscreenOutputs(fs map[string]bool) {
-	if b == nil {
-		return
-	}
+func (b *desk) setFullscreenOutputs(fs map[string]bool) {
 	b.mu.Lock()
-	var demote []*barConn
+	var demote []*deskBar
 	// clear outputs not present in the snapshot
 	for out, st := range b.reveal {
 		if !fs[out] && st.fullscreen {
@@ -459,8 +460,8 @@ func (b *panelBroker) setFullscreenOutputs(fs map[string]bool) {
 	b.sendReveal(demote, false, 0.5, true)
 }
 
-func (b *panelBroker) stripHover(output string, on bool, origin float64) {
-	if b == nil || output == "" {
+func (b *desk) stripHover(output string, on bool, origin float64) {
+	if output == "" {
 		return
 	}
 	b.mu.Lock()
@@ -476,7 +477,7 @@ func (b *panelBroker) stripHover(output string, on bool, origin float64) {
 	}
 	st.origin = min(max(origin, 0), 1)
 	st.hasOrigin = true
-	if !b.revealCfg.Enabled || st.revealed || b.anyMenuLocked() {
+	if !b.revealCfg.On || st.revealed || b.anyMenuLocked() {
 		b.mu.Unlock()
 		return
 	}
@@ -488,7 +489,7 @@ func (b *panelBroker) stripHover(output string, on bool, origin float64) {
 		b.mu.Unlock()
 		return
 	}
-	if b.revealCfg.Delay <= 0 {
+	if b.revealCfg.Val.Delay.Go() <= 0 {
 		targets, orig := b.revealNowLocked(output, st)
 		b.mu.Unlock()
 		b.sendReveal(targets, true, orig, false)
@@ -496,14 +497,14 @@ func (b *panelBroker) stripHover(output string, on bool, origin float64) {
 	}
 	st.stopDwell()
 	gen := st.dwellGen
-	delay := b.revealCfg.Delay
+	delay := b.revealCfg.Val.Delay.Go()
 	st.dwellTimer = time.AfterFunc(delay, func() {
 		b.dwellFired(output, gen)
 	})
 	b.mu.Unlock()
 }
 
-func (b *panelBroker) dwellFired(output string, gen uint64) {
+func (b *desk) dwellFired(output string, gen uint64) {
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
@@ -515,7 +516,7 @@ func (b *panelBroker) dwellFired(output string, gen uint64) {
 		return
 	}
 	st.dwellTimer = nil
-	if !b.revealCfg.Enabled || st.revealed || b.anyMenuLocked() {
+	if !b.revealCfg.On || st.revealed || b.anyMenuLocked() {
 		b.mu.Unlock()
 		return
 	}
@@ -532,7 +533,7 @@ func (b *panelBroker) dwellFired(output string, gen uint64) {
 	b.sendReveal(targets, true, orig, false)
 }
 
-func (b *panelBroker) revealNowLocked(output string, st *outputReveal) ([]*barConn, float64) {
+func (b *desk) revealNowLocked(output string, st *outputReveal) ([]*deskBar, float64) {
 	st.stopDwell()
 	st.stopHide()
 	st.hidingUntil = time.Time{}
@@ -552,7 +553,7 @@ func (b *panelBroker) revealNowLocked(output string, st *outputReveal) ([]*barCo
 	return b.barsForOutputLocked(output), orig
 }
 
-func (b *panelBroker) armHideLocked(output string, st *outputReveal, d time.Duration) {
+func (b *desk) armHideLocked(output string, st *outputReveal, d time.Duration) {
 	st.stopHide()
 	gen := st.hideGen
 	st.hideTimer = time.AfterFunc(d, func() {
@@ -560,7 +561,7 @@ func (b *panelBroker) armHideLocked(output string, st *outputReveal, d time.Dura
 	})
 }
 
-func (b *panelBroker) hideFired(output string, gen uint64) {
+func (b *desk) hideFired(output string, gen uint64) {
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
@@ -577,8 +578,8 @@ func (b *panelBroker) hideFired(output string, gen uint64) {
 		return
 	}
 	st.revealed = false
-	if b.revealCfg.Duration > 0 && b.revealCfg.Effect.Name != "" {
-		st.hidingUntil = time.Now().Add(b.revealCfg.Duration + 100*time.Millisecond)
+	if b.revealCfg.Val.Duration.Go() > 0 && b.revealCfg.Val.Effect.Name != "" {
+		st.hidingUntil = time.Now().Add(b.revealCfg.Val.Duration.Go() + 100*time.Millisecond)
 	}
 	b.recomputeCatchersLocked()
 	targets := b.barsForOutputLocked(output)
@@ -590,7 +591,7 @@ func (b *panelBroker) hideFired(output string, gen uint64) {
 	b.sendReveal(targets, false, orig, false)
 }
 
-func (b *panelBroker) pointerChanged(output string, on bool) {
+func (b *desk) pointerChanged(output string, on bool) {
 	if output == "" {
 		return
 	}
@@ -598,8 +599,8 @@ func (b *panelBroker) pointerChanged(output string, on bool) {
 	st := b.revealStateLocked(output)
 	st.pointerOnBar = on
 	var (
-		promote []*barConn
-		demote  []*barConn
+		promote []*deskBar
+		demote  []*deskBar
 		orig    = 0.5
 	)
 	if st.hasOrigin {
@@ -608,21 +609,21 @@ func (b *panelBroker) pointerChanged(output string, on bool) {
 	if on {
 		st.stopDwell()
 		st.stopHide()
-		if !st.revealed && b.revealCfg.Enabled && time.Now().Before(st.hidingUntil) {
+		if !st.revealed && b.revealCfg.On && time.Now().Before(st.hidingUntil) {
 			st.hidingUntil = time.Time{}
 			st.revealed = true
 			promote = b.barsForOutputLocked(output)
 		}
 	} else if st.revealed && !b.hasMenuOnLocked(output) {
-		if b.revealCfg.HideDelay <= 0 {
+		if b.revealCfg.Val.HideDelay.Go() <= 0 {
 			st.stopHide()
 			st.revealed = false
-			if b.revealCfg.Duration > 0 && b.revealCfg.Effect.Name != "" {
-				st.hidingUntil = time.Now().Add(b.revealCfg.Duration + 100*time.Millisecond)
+			if b.revealCfg.Val.Duration.Go() > 0 && b.revealCfg.Val.Effect.Name != "" {
+				st.hidingUntil = time.Now().Add(b.revealCfg.Val.Duration.Go() + 100*time.Millisecond)
 			}
 			demote = b.barsForOutputLocked(output)
 		} else {
-			b.armHideLocked(output, st, b.revealCfg.HideDelay)
+			b.armHideLocked(output, st, b.revealCfg.Val.HideDelay.Go())
 		}
 	}
 	if !b.wmAware || len(demote) > 0 || len(promote) > 0 {
@@ -633,112 +634,10 @@ func (b *panelBroker) pointerChanged(output string, on bool) {
 	b.sendReveal(demote, false, orig, false)
 }
 
-func (b *panelBroker) serve() {
-	for {
-		conn, err := b.listener.Accept()
-		if err != nil {
-			return // the listener was closed
-		}
-		go b.session(conn)
-	}
-}
-
-// session serves one bar until its connection drops, which is also how a
-// dead bar's panels are reclaimed.
-func (b *panelBroker) session(conn net.Conn) {
-	var held []uint64
-	bar := &barConn{enc: cbor.NewEncoder(conn)}
-	b.mu.Lock()
-	b.bars[bar] = struct{}{}
-	b.mu.Unlock()
-	defer func() {
-		conn.Close()
-		b.mu.Lock()
-		bar.menu = false
-		out := bar.output
-		delete(b.bars, bar)
-		if out != "" && !b.hasBarOnLocked(out) {
-			if st := b.reveal[out]; st != nil {
-				st.pointerOnBar = false
-				st.revealed = false
-				st.stopDwell()
-				st.stopHide()
-			}
-		}
-		b.recomputeCatchersLocked()
-		b.mu.Unlock()
-		if len(held) > 0 {
-			b.log.Debug().Msgf("menus: %s went away holding %d panel(s), reclaiming", label(out), len(held))
-			b.broker.ReleaseAll(held)
-		}
-	}()
-
-	dec := cbor.NewDecoder(conn)
-	for {
-		var m lease.Msg
-		if err := dec.Decode(&m); err != nil {
-			if !errors.Is(err, io.EOF) {
-				b.log.Debug().Msgf("menus: %s connection: %v", label(bar.output), err)
-			}
-			return
-		}
-
-		switch m.Type {
-		case lease.MsgHello:
-			b.mu.Lock()
-			bar.output = m.Output
-			sDir := b.shadersDir
-			b.recomputeCatchersLocked()
-			fsOn, fsOff := b.syncFullscreenLocked()
-			b.mu.Unlock()
-			b.sendFullscreen(fsOn, true)
-			b.sendFullscreen(fsOff, false)
-			if sDir != "" {
-				if err := bar.send(lease.Msg{Type: lease.MsgShaders, Path: sDir}); err != nil {
-					b.log.Debug().Msgf("shaders: notifying %s: %v", label(bar.output), err)
-				}
-			}
-
-		case lease.MsgPointer:
-			b.log.Debug().Msgf("menus: pointer %s %s", map[bool]string{true: "entered", false: "left"}[m.On], label(bar.output))
-			b.pointerChanged(bar.output, m.On)
-			if m.On {
-				b.broker.WarmFor(bar.output)
-			}
-
-		case lease.MsgMenu:
-			b.setMenu(bar, m.On)
-
-		case lease.MsgDismiss:
-			b.dismiss(bar)
-
-		case lease.MsgAcquire:
-			id, path, err := b.broker.Acquire(bar.output)
-			if err != nil {
-				b.log.Warn().Msgf("menus: no panel for %s: %v", label(bar.output), err)
-				bar.send(lease.Msg{Type: lease.MsgDenied, Err: err.Error()})
-				continue
-			}
-			if err := bar.send(lease.Msg{Type: lease.MsgGranted, ID: id, Path: path}); err != nil {
-				b.broker.Release(id, false)
-				return
-			}
-			held = append(held, id)
-
-		case lease.MsgRelease:
-			b.broker.Release(m.ID, m.Warm)
-			held = remove(held, m.ID)
-		}
-	}
-}
-
 // setOutputs tells the pool which monitors have a bar, which is what it
 // spreads the spares over. Spares anywhere else are reclaimed: the monitor is
 // gone, or nobody can click the bar that would open them.
-func (b *panelBroker) setOutputs(names []string) {
-	if b == nil {
-		return
-	}
+func (b *desk) setOutputs(names []string) {
 	b.mu.Lock()
 	prev := b.outputs
 	b.outputs = slices.Clone(names)
@@ -756,14 +655,11 @@ func (b *panelBroker) setOutputs(names []string) {
 	}
 	b.recomputeCatchersLocked()
 	b.mu.Unlock()
-	b.broker.SetOutputs(names)
+	b.pool.SetOutputs(names)
 	b.catchers.SetOutputs(names)
 }
 
-func (b *panelBroker) stop() {
-	if b == nil {
-		return
-	}
+func (b *desk) stop() {
 	b.mu.Lock()
 	b.closed = true
 	for _, st := range b.reveal {
@@ -771,16 +667,6 @@ func (b *panelBroker) stop() {
 		st.stopHide()
 	}
 	b.mu.Unlock()
-	b.listener.Close()
 	b.catchers.Close()
-	b.broker.Close()
-}
-
-func remove(ids []uint64, id uint64) []uint64 {
-	for i, held := range ids {
-		if held == id {
-			return append(ids[:i], ids[i+1:]...)
-		}
-	}
-	return ids
+	b.pool.Close()
 }

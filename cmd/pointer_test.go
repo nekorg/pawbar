@@ -17,7 +17,7 @@ import (
 
 func TestPointerStateAsymmetricEaseAndSettle(t *testing.T) {
 	var p pointerState
-	p.configure(40, 80, 20)
+	p.configure(40*time.Millisecond, 80*time.Millisecond, 20*time.Millisecond)
 
 	t0 := time.Now()
 	hit := tui.Hit{Side: 0, Index: 1, Region: "a"}
