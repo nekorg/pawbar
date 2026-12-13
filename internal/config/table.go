@@ -8,6 +8,8 @@ package config
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
@@ -349,12 +351,18 @@ func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 	// Surface option-decode type errors at compile time rather than on
 	// first state flip.
 	if def.Options != nil {
+		// every state decodes on top of the entry, so a bad entry would
+		// fail once per state
 		if _, err := t.ResolveOptions(nil); err != nil {
 			issues.add(path, entry, "%v", err)
-		}
-		for s := range t.hasStateOption {
-			if _, err := t.ResolveOptions([]string{s}); err != nil {
-				issues.add(fmt.Sprintf("%s.states.%s", path, s), entry, "%v", err)
+		} else {
+			for _, s := range slices.Sorted(maps.Keys(t.hasStateOption)) {
+				if !t.hasStateOption[s] {
+					continue
+				}
+				if _, err := t.ResolveOptions([]string{s}); err != nil {
+					issues.add(fmt.Sprintf("%s.states.%s", path, s), entry, "%v", err)
+				}
 			}
 		}
 	}

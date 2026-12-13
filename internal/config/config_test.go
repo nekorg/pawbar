@@ -130,6 +130,32 @@ right:
 	}
 }
 
+func TestBadOptionReportedOnce(t *testing.T) {
+	_, issues := compileString(t, `
+right:
+  - tclock:
+      tick: soon
+      states:
+        a: { fg: "#000000" }
+        b: { fg: "#ffffff" }
+        slow: { tick: 1m }
+`)
+	if len(issues) != 1 || !strings.Contains(issues[0].Path, "tclock") || strings.Contains(issues[0].Path, "states") {
+		t.Errorf("want one issue on the entry, got %v", issues.Err())
+	}
+
+	_, issues = compileString(t, `
+right:
+  - tclock:
+      states:
+        a: { fg: "#000000" }
+        slow: { tick: soon }
+`)
+	if len(issues) != 1 || !strings.HasSuffix(issues[0].Path, "states.slow") {
+		t.Errorf("want one issue on the bad state, got %v", issues.Err())
+	}
+}
+
 func TestStateOptionOverride(t *testing.T) {
 	bar := mustClean(t, `
 right:
