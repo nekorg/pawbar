@@ -280,7 +280,7 @@ func (r *runner) render() {
 		return
 	}
 	seenCfgFx := map[string]bool{}
-	w := module.NewWriterCore(func(extra []string, data module.P) module.Resolved {
+	resolve := func(extra []string, data module.P) module.Resolved {
 		t := r.in().Table
 		states := r.active
 		if len(extra) > 0 {
@@ -331,7 +331,19 @@ func (r *runner) render() {
 			VAlign:       va,
 			Font:         fnt,
 		}
-	})
+	}
+	w := module.NewWriterCore(resolve)
+	if gap := r.in().Gap; len(gap) > 0 {
+		base := resolve(nil, nil)
+		segs := make([]module.Segment, len(gap))
+		for i, p := range gap {
+			segs[i] = module.Segment{
+				Style: p.Style, Shape: base.Shape, Content: module.Text{S: p.Text},
+				TextSize: base.TextSize, VAlign: base.VAlign, Font: base.Font,
+			}
+		}
+		w.SetGap(segs)
+	}
 	r.mod.Render(w)
 	r.prevCfgFx = seenCfgFx
 	if err := w.Err(); err != nil {

@@ -230,7 +230,7 @@ func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 
 	// Shipped defaults use the entry schema minus the `defaults` switch.
 	dpath := fmt.Sprintf("module %q defaults", def.Name)
-	defsKeys := append(append(append([]string{}, blockTags...), "states", "on", "priority"), optTags...)
+	defsKeys := append(append(append([]string{}, blockTags...), "states", "on", "priority", "gap"), optTags...)
 	checkKeys(defs, dpath, defsKeys, issues)
 	defsBlock := decodeBlock(defs, dpath, issues)
 

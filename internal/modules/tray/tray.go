@@ -21,10 +21,6 @@ import (
 //go:embed tray.yaml
 var defaults []byte
 
-type Options struct {
-	Gap string `yaml:"gap"`
-}
-
 // Left click activates an item, middle click secondary-activates, right
 // click opens its menu, scrolling scrolls it.
 func init() {
@@ -37,8 +33,7 @@ func init() {
 
 type trayModule struct {
 	svc   *sni.Service
-	ctx   *module.Ctx[Options]
-	opts  *Options
+	ctx   *module.Ctx[module.None]
 	items []sni.Item
 	// icons caches decoded images by content key across renders, so Render
 	// neither re-decodes nor hands the runtime a fresh pointer for an
@@ -47,14 +42,13 @@ type trayModule struct {
 	icons map[string]image.Image
 }
 
-func (m *trayModule) Init(ctx *module.Ctx[Options]) error {
+func (m *trayModule) Init(ctx *module.Ctx[module.None]) error {
 	svc, err := sni.Use(ctx)
 	if err != nil {
 		return err
 	}
 	m.svc = svc
 	m.ctx = ctx
-	m.opts = ctx.Options()
 	m.icons = make(map[string]image.Image)
 
 	m.items = svc.Items()
@@ -64,11 +58,7 @@ func (m *trayModule) Init(ctx *module.Ctx[Options]) error {
 	return nil
 }
 
-func (m *trayModule) OnState(ctx *module.Ctx[Options]) {
-	m.opts = ctx.Options()
-}
-
-func (m *trayModule) OnMouse(ctx *module.Ctx[Options], ev module.Mouse) {
+func (m *trayModule) OnMouse(ctx *module.Ctx[module.None], ev module.Mouse) {
 	if ev.Kind != "press" {
 		return
 	}
@@ -109,9 +99,6 @@ func (m *trayModule) Render(w *module.Writer[module.None]) {
 	fg := iconColor(m.ctx)
 	live := make(map[string]struct{}, len(m.items))
 	for i, it := range m.items {
-		if i != 0 && m.opts.Gap != "" {
-			w.Raw(m.opts.Gap)
-		}
 		region := module.Region(strconv.Itoa(i))
 		img, key := m.icon(it, fg)
 		if key != "" {

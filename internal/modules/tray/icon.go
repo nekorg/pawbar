@@ -47,7 +47,7 @@ var iconLookup = sync.OnceValue(func() *xdgicons.IconLookup {
 // iconColor is the color symbolic icons are recolored to: the module's
 // resolved foreground, falling back to white when it is not a plain RGB
 // color (e.g. terminal-default).
-func iconColor(ctx *module.Ctx[Options]) color.Color {
+func iconColor(ctx *module.Ctx[module.None]) color.Color {
 	if ctx != nil {
 		if p := ctx.ActiveBlock().Style().Foreground.Params(); len(p) == 3 {
 			return color.RGBA{R: p[0], G: p[1], B: p[2], A: 255}

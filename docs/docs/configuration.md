@@ -366,6 +366,26 @@ no room, and a separator left facing only empty modules goes with it, so
 no stranded `│` hangs off the end of a side. A separator at the very edge
 of a side stays: it divides that side from the rest of the bar.
 
+### Item gaps
+
+Modules that draw a row of things (`ws`, `tray`) take a `gap` of their
+own, which goes between those things and never at the ends. It reads like
+a group's `gap`, which goes between the group's children:
+
+```yaml
+- ws:
+    gap: "\ue0b3"                     # thin dividers between workspaces
+- tray:
+    gap: { format: " · ", fg: "@thin" }
+```
+
+The forms are the same as [`bar.layout.gap`](#layout): text, or a mapping
+of `format` and style keys, drawn over the entry's own colors. `@prev` and
+`@next` are refused: inside a module the neighbors are the module itself.
+An item that draws nothing gets no gap, and a module that draws one thing
+never shows it. It is set on the entry or in shipped defaults, not in
+states.
+
 ## Groups and drawers
 
 A `group` wraps a run of entries so they share styling, padding, a

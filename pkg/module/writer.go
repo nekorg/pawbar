@@ -153,9 +153,11 @@ type WriterCore struct {
 	resolve StyleResolver
 	ops     []op
 	err     error
+	gap     []Segment
 }
 
-// op is one recorded emission, held at every detail level its formatter
+// op is one recorded emission, and one item: the entry's `gap` goes
+// between items. It is held at every detail level its formatter
 // offers. Raw and Icon have a single level and repeat unchanged; a Text op
 // with a format ladder has one entry per rung. A level past the end reuses
 // the last, so modules with different ladder depths compose.
@@ -377,6 +379,10 @@ func (w *WriterCore) padSegments(segs []Segment, o segOpts, r Resolved, data P, 
 	return segs
 }
 
+// SetGap sets what goes between items: every Text, Raw and Icon call is
+// one, and an item that draws nothing gets no gap. Runtime use.
+func (w *WriterCore) SetGap(segs []Segment) { w.gap = segs }
+
 // Levels returns the module's output at each detail level, widest first.
 // There is always at least one. Runtime use.
 func (w *WriterCore) Levels() [][]Segment {
@@ -388,7 +394,11 @@ func (w *WriterCore) Levels() [][]Segment {
 	for l := range n {
 		for _, o := range w.ops {
 			// An op with a shallower ladder holds at its last level.
-			out[l] = append(out[l], o.levels[min(l, len(o.levels)-1)]...)
+			segs := o.levels[min(l, len(o.levels)-1)]
+			if len(segs) > 0 && len(out[l]) > 0 {
+				out[l] = append(out[l], w.gap...)
+			}
+			out[l] = append(out[l], segs...)
 		}
 	}
 	return out

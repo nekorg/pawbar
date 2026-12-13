@@ -30,6 +30,9 @@ type Instance struct {
 	// Priority orders this slot against the others when the bar runs out
 	// of room: the lowest steps down its format ladder first. Default 0.
 	Priority int
+	// Gap goes between the module's items (workspaces, tray icons), over
+	// the entry's own colors.
+	Gap []GapPiece
 	// Groups lists ancestor group IDs enclosing this slot, outer to inner.
 	Groups []int
 	// ID is the entry's id:, unique across the bar. Hot reload matches
@@ -223,6 +226,7 @@ func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *co
 	}
 
 	inst.Table = buildTable(def, e.Node, defs, theme, scope.style, path, issues)
+	inst.Gap = itemGap(defs, e.Node, inst.Table, theme, path, issues)
 
 	inst.On = make(map[string][]module.Action)
 	if defs != nil {
@@ -250,6 +254,36 @@ func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *co
 		inst.Err = &(*issues)[before]
 	}
 	return inst
+}
+
+// itemGap compiles an entry's `gap`, the entry's over the shipped one
+func itemGap(defs, entry ast.Node, t *Table, theme *compiledTheme, path string, issues *Issues) []GapPiece {
+	var spec GapSpec
+	var at ast.Node
+	for _, n := range []ast.Node{yamlx.Sub(defs, "gap"), yamlx.Sub(entry, "gap")} {
+		if n == nil {
+			continue
+		}
+		var g GapSpec
+		if err := yamlx.Decode(n, &g); err != nil {
+			issues.add(path+".gap", n, "%s", yamlErr(err))
+			return nil
+		}
+		spec, at = g, n
+	}
+	if spec.Empty() || t == nil {
+		return nil
+	}
+	// the neighbor of a module's own gap is the module, so there is
+	// nothing for @prev or @next to mean
+	for _, p := range spec.Pieces(module.Block{}, theme.vars) {
+		if p.Style.Foreground == module.PrevColor || p.Style.Foreground == module.NextColor ||
+			p.Style.Background == module.PrevColor || p.Style.Background == module.NextColor {
+			issues.add(path+".gap", at, "@prev and @next don't work in a module's own gap: its neighbors are the module itself")
+			return nil
+		}
+	}
+	return spec.Pieces(t.ResolveBlock(nil), theme.vars)
 }
 
 // node returns the best node to point issues at: the options node when the

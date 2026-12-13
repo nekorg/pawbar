@@ -257,6 +257,12 @@ Per-segment states are how one module renders a row of things that style
 independently: declare them in `Def.States` like any other, and do not
 `Set` them module-wide.
 
+Each call is also one *item*: the entry's [`gap`](/docs/configuration#item-gaps)
+goes between calls that drew something. So draw one thing per call. A
+workspace that took an icon call and a text call would get a divider down
+its middle, and don't write your own separators between items either: the
+user has a key for that.
+
 ## Verbs
 
 ```go
