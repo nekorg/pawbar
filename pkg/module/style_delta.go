@@ -126,6 +126,9 @@ func resolveStyleColor(tok string, vars map[string]string) (vaxis.Color, bool) {
 		if strings.EqualFold(cur, "default") {
 			return vaxis.Color(0), true
 		}
+		if nc, ok := neighborColor(cur); ok {
+			return nc, true
+		}
 		if strings.HasPrefix(cur, "@") && len(vars) > 0 {
 			if v, ok := vars[cur[1:]]; ok {
 				cur = strings.TrimSpace(v)

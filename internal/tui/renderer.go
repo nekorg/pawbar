@@ -49,7 +49,9 @@ type cell struct {
 	hasMod   bool
 	isSpacer bool
 	mcCont   bool
-	img      *imgCell
+	// gap marks auto-gap and group-gap cells, which @prev/@next look past
+	gap bool
+	img *imgCell
 	// txt is set on every column of a rasterised complex-script run.
 	txt *textCell
 	// fx are the segment's effects, on every column it covers
@@ -145,9 +147,12 @@ type Layout struct {
 	gapCells      []cell
 	shrinkMin     int
 
-	groups     []*config.Group
-	groupByID  map[int]*config.Group
-	groupGap   map[int][]cell
+	groups    []*config.Group
+	groupByID map[int]*config.Group
+	groupGap  map[int][]cell
+	// barBg is bar.bg when it is a color, what an fg of @prev falls back
+	// to with nothing before it
+	barBg      vaxis.Color
 	slotGroups [3][][]int
 	drawerOpen map[int]bool
 
@@ -232,6 +237,10 @@ func (lay *Layout) Configure(w int, settings config.BarSettings, gap []config.Ga
 	lay.ellipsisWidth = totalWidth(lay.ellipsisCells)
 	lay.gapCells = lay.gapToCells(gap, Hit{})
 	lay.shrinkMin = settings.Overflow.ShrinkMin
+	lay.barBg = 0
+	if rgb, ok, _ := settings.ResolvedSurface(false); ok {
+		lay.barBg = vaxis.RGBColor(uint8(rgb>>16), uint8(rgb>>8), uint8(rgb))
+	}
 	lay.rebuildGroupGaps()
 	// kitty can report mouse events at the very edge, one past width.
 	lay.allocState()
@@ -275,6 +284,9 @@ func (lay *Layout) gapToCells(gap []config.GapPiece, hit Hit) []cell {
 	var out []cell
 	for _, p := range gap {
 		out = append(out, lay.textToCells(p.Text, p.Style, hit, false, true)...)
+	}
+	for i := range out {
+		out[i].gap = true
 	}
 	return out
 }

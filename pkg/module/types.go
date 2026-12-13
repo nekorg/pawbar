@@ -28,13 +28,36 @@ import (
 )
 
 // Color is a terminal color usable in yaml config (named, @var, #hex,
-// rgb(r,g,b)).
+// rgb(r,g,b), @prev, @next).
 type Color vaxis.Color
+
+// PrevColor and NextColor are @prev and @next: the bg of whatever sits
+// before or after, which only the layout knows. They use bits vaxis leaves
+// free, so one that slips through unresolved draws as the default.
+const (
+	PrevColor vaxis.Color = 1 << 26
+	NextColor vaxis.Color = 1 << 27
+)
+
+// neighborColor maps @prev and @next to their sentinels.
+func neighborColor(s string) (vaxis.Color, bool) {
+	switch s {
+	case "@prev":
+		return PrevColor, true
+	case "@next":
+		return NextColor, true
+	}
+	return 0, false
+}
 
 func (c *Color) UnmarshalYAML(n ast.Node) error {
 	var s string
 	if err := yamlx.Decode(n, &s); err != nil {
 		return err
+	}
+	if nc, ok := neighborColor(s); ok {
+		*c = Color(nc)
+		return nil
 	}
 	col, err := colors.ParseColor(s)
 	if err != nil {
@@ -47,6 +70,12 @@ func (c *Color) UnmarshalYAML(n ast.Node) error {
 func (c Color) Go() vaxis.Color { return vaxis.Color(c) }
 
 func (c Color) MarshalYAML() (any, error) {
+	switch c.Go() {
+	case PrevColor:
+		return "@prev", nil
+	case NextColor:
+		return "@next", nil
+	}
 	p := c.Go().Params()
 	switch len(p) {
 	case 0:

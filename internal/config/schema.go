@@ -203,6 +203,12 @@ func parseTheme(n ast.Node, t *Theme, issues *Issues) {
 			if err := yamlx.Decode(v, &t.Vars); err != nil {
 				issues.add("theme.vars", v, "%s", yamlErr(err))
 			}
+			for _, name := range []string{"prev", "next"} {
+				if _, ok := t.Vars[name]; ok {
+					issues.add("theme.vars", v, "%q is taken: @%s is the color of the neighbor", name, name)
+					delete(t.Vars, name)
+				}
+			}
 		case "defaults":
 			t.Defaults = v
 		case "modules":

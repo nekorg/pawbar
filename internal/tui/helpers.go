@@ -58,6 +58,9 @@ func (lay *Layout) buildBlocks() []block {
 				rows[row] = append(rows[row], blankRowLike(r.cells)...)
 			}
 		}
+		for _, row := range rows {
+			lay.resolveNeighbors(row)
+		}
 		blocks = append(blocks, block{rows: rows, side: anchorOf(name)})
 	}
 	return blocks
@@ -70,6 +73,7 @@ func blankCellFrom(src cell) cell {
 		hit:      src.hit,
 		hasMod:   src.hasMod,
 		isSpacer: src.isSpacer,
+		gap:      src.gap,
 		fx:       src.fx,
 		glow:     src.glow,
 		groups:   src.groups,
