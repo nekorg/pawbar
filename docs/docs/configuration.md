@@ -88,10 +88,20 @@ Where the bar sits and how big it is.
 | `rows` | `1` | logical cell rows, 1 to 8 |
 | `margin` | `0` | offset from the monitor edges in logical pixels: one int for every side, or `{top, bottom, left, right}` |
 | `exclusive_zone` | `auto` | space the compositor reserves for the bar: `auto`, `none`, or an int |
-| `gap` | `""` | inserted between adjacent non-empty modules on a side |
+| `gap` | `""` | inserted between adjacent non-empty modules on a side: text, or `{format, fg, bg, ...}` |
 
 `gap` saves spelling one out between every pair; empty keeps modules
-flush. Automatic gaps are layout, not modules: they never land at a side's
+flush. The mapping form styles it: `format` plus the color and attribute
+keys of a [block](#blocks), nothing else, and no placeholders, since a gap
+has no data. With [neighbor colors](#neighbor-colors) that is a powerline
+in one line:
+
+```yaml
+bar:
+  layout:
+    gap: { format: "\ue0b0", fg: "@prev", bg: "@next" }
+```
+ Automatic gaps are layout, not modules: they never land at a side's
 edge, never next to an explicit [`gap` entry](#separators-and-gaps), and
 they take `theme.defaults` styling. For anything fancier, write the join
 out.
@@ -215,6 +225,10 @@ theme:
     fg: "@accent"
     states:
       hover: { bold: true }    # every module's hover
+  modules:
+    ws:                        # every ws, on every bar
+      states:
+        active: { bg: "@accent" }
   menus:
     bg: "#1a1b26"
     states:
@@ -224,9 +238,15 @@ theme:
 - `vars`: named values, referenced anywhere as `@name`. The built-in names
   `@default`, `@urgent`, `@error`, `@warning`, `@active`, `@cool`,
   `@special`, `@black`, `@good` and `@color0` to `@color255` work wherever
-  your vars do not shadow them.
+  your vars do not shadow them. `prev` and `next` are taken: they are the
+  [neighbor colors](#neighbor-colors).
 - `defaults`: a [block](#blocks) applied to every module, plus per-state
   blocks under `states:`.
+- `modules`: the same, per module name. Block keys and `states:` only;
+  options (`tick`, `monitor`, ...) belong to entries, and `group` is not a
+  module, so `modules.group` is an error. A [`when:` state](#data-states)
+  goes here rather than in `defaults`, since only a named module has data
+  to test.
 - `menus`: the look of every menu and tooltip panel.
 
 ## `theme.menus`
@@ -366,7 +386,7 @@ right:
 |---|---|
 | `modules` | the entries inside, required |
 | `id` | a unique name; also a target for `pawbar dev preview --hover` and friends |
-| `gap` | gap between the group's children, instead of `bar.layout.gap` |
+| `gap` | gap between the group's children, instead of `bar.layout.gap`; same forms |
 | `padding` | room inside the group's edges; see [Blocks](#blocks) |
 | style keys | `fg`, `bg`, the attributes, `cursor`, `text_size`, `valign`, `font`: inherited by the children |
 | `effects`, `tooltip`, `on`, `priority` | apply to the group as a whole |
@@ -445,6 +465,29 @@ Block keys go at the top level of an entry:
     format: "{time:%H:%M}"
 ```
 
+### Neighbor colors
+
+`@prev` and `@next` are the background of whatever sits before or after,
+which is how separators blend into both sides without hardcoding a color
+per join. They work in `fg` and `bg`, in gap entries and `bar.layout.gap`,
+and in inline tags:
+
+```yaml
+right:
+  - gap: { format: "\ue0b2", fg: "@next", bg: "@prev" }
+  - cpu: { bg: "#3b4261" }
+  - gap: { format: "\ue0b2", fg: "@next", bg: "@prev" }
+  - clock: { bg: "@accent", fg: "@black" }
+```
+
+The neighbor is the nearest unit with something drawn: gaps are skipped, a
+group counts as one unit (its padding, or its edge child), and the search
+walks out of a group to find what sits beyond it. Off the end of the bar
+the neighbor is `bar.bg`. When even that is unset, a `bg` falls back to
+the default and an `fg` to the entry's own background, so the glyph melts
+into its own cell rather than vanishing. A chain of `@prev`s resolves; a
+loop resolves to the default.
+
 ## Format strings
 
 | syntax | meaning |
@@ -452,11 +495,12 @@ Block keys go at the top level of an entry:
 | `{name}` | a placeholder the module provides |
 | `{name:spec}` | formatted: strftime for times (`{time:%A %d}`), printf without the `%` otherwise (`{vol:3}`, `{load:.2f}`) |
 | `{name~}`, `{name~2}` | [elastic](#elastic-text), with an optional weight |
+| `{name~,middle}`, `{name~2,start}` | elastic, cut somewhere other than the end |
 | `{expression}` | any [expression](#expressions) over the placeholders |
 | `[style]text[/]` | [inline style](#inline-styles) |
 | <code>&#123;&#123;</code> <code>&#125;&#125;</code> `[[` `]]` | literal braces and brackets |
 
-Spec and weight combine: `{title~2:.60s}`. Unknown placeholders are config
+Spec, weight and cut combine: `{title~2,middle:.60s}`. Unknown placeholders are config
 errors, so a typo fails at load, not at 3am when the battery finally
 discharges.
 
@@ -477,9 +521,25 @@ functions:
 | function | equivalent |
 |---|---|
 | `fmt(v, spec)` | `{v:spec}` |
-| `shrink(s)`, `shrink(s, w)` | `{s~}`, `{s~w}` |
+| `shrink(s)`, `shrink(s, w)`, `shrink(s, w, 'middle')` | `{s~}`, `{s~w}`, `{s~w,middle}` |
 | `style(s, spec)` | `[spec]s[/]` |
 | `clamp(v, lo, hi)` | bound a number |
+| `sub(s, regex, repl)` | replace every match; `$1` in `repl` is the first group |
+
+`sub` speaks [RE2](https://github.com/google/re2/wiki/Syntax). Put the
+pattern in backticks, which expr reads raw; in single quotes `\s` is an
+"invalid char escape" at load. YAML gets the first go at backslashes, so
+in a double-quoted format they are doubled and in a single-quoted one
+they are not. `$1` in the replacement is the first group. A broken
+literal pattern fails at load.
+
+```yaml
+# both strip a browser suffix
+format: "{sub(title, `\\s+-\\s+Mozilla Firefox$`, '')}"
+format: '{sub(title, `\s+-\s+Mozilla Firefox$`, "")}'
+# 1:web is 1
+format: "{sub(name, `^(\\d+):.*`, '$1')}"
+```
 
 Every expr builtin (`upper`, `trim`, `len`, `round`, `join`, ...) works.
 A placeholder named like a builtin (backlight's `max`) means the
@@ -502,6 +562,30 @@ tag; tags nest and inherit from the block.
 format: "{icon}[bold @urgent]{bat}%[/]"
 ```
 
+### Lookup tables
+
+`maps` holds named tables a format reads as `maps.<table>[key]`. A missing
+key is `nil`, so `??` supplies the fallback:
+
+```yaml
+- window:
+    format: "{maps.icons[class] ?? '󰖯'} {title~}"
+    maps:
+      icons:
+        kitty: "󰄛"
+        firefox: "󰈹"
+```
+
+Values are text, numbers or bools. `maps` merges like any block key, table
+by table and key by key, so `theme.modules.window.maps` can hold the icons
+for every bar and an entry adds two more. `maps: ~` drops everything
+inherited, `icons: ~` drops one table, `kitty: ~` one key. A table the
+format names but nobody defines is a load error, with a guess at what you
+meant.
+
+Keys are text. A number looked up as-is finds nothing, so convert it:
+`{maps.names[string(id)] ?? id}`.
+
 ## Elastic text
 
 When the bar runs out of room something has to give, and by default it is
@@ -517,6 +601,12 @@ fairly: the longer one gives until both are the same length, then they
 shorten together. Weights bias the split: `{title~2} • {artists~1}` keeps
 twice the columns for the title. Nothing shrinks below
 `bar.overflow.shrink_min`.
+
+The cut goes at the end unless you say otherwise: `{title~,middle}` keeps
+both ends of a long path or title, `{title~,start}` keeps the tail. The
+comma is required, so a weight and a cut read `{title~2,middle}`. Scripts
+that cannot be cut safely in the middle (complex shaping, a multi-row
+bar) are cut at the end instead.
 
 In an expression, wrap the value: `{shrink(upper(title), 2)}`. Wrap the
 outermost value; a function applied after `shrink` (`{upper(shrink(title))}`)
@@ -622,17 +712,46 @@ changes the refresh rate while it is active.
 `hover` (pointer over the module) and `pressed` (button held) always
 exist.
 
+### Data states
+
+A state with `when:` turns itself on from the module's data. The
+expression sees the placeholders and `states`, one flag per condition
+state:
+
+```yaml
+- cpu:
+    states:
+      busy: { when: "cpu > 80", fg: "@warning" }
+- volume:
+    states:
+      loud: { when: "vol > 100 && !states.muted", bold: true }
+```
+
+A placeholder the module doesn't have right now makes the expression
+false; a result that isn't `true` or `false` is logged once and the state
+stays off. A typo in `states.<name>` fails at load.
+
+Data states style; they don't steer. They can't set module options (those
+settle before there is data), bindings can't `set` or `cycle` them, and
+they can't read `maps`. They live on entries, shipped defaults and
+`theme.modules`, not in `theme.defaults`. Redefine one higher up and its
+`when:` replaces the lower one.
+
 ### Merge priority
 
 Low to high, later layers override earlier ones per key:
 
 1. the module's [shipped defaults](#shipped-defaults)
 2. `theme.defaults`
-3. the entry's top-level block keys
-4. active states: condition states in the module's declaration order,
-   then user states, `hover`, `pressed`. Each state's block is itself
-   merged from the shipped `states.<s>`, `theme.defaults.states.<s>` and
-   the entry's `states.<s>`.
+3. `theme.modules.<name>`
+4. the style keys of enclosing [groups](#groups-and-drawers), outermost
+   first
+5. the entry's top-level block keys
+6. active states: condition states in the module's declaration order,
+   then [data states](#data-states), then user states, `hover`,
+   `pressed`. Each state's block is itself merged from the shipped
+   `states.<s>`, `theme.defaults.states.<s>`,
+   `theme.modules.<name>.states.<s>` and the entry's `states.<s>`.
 
 ## `on:` bindings
 
