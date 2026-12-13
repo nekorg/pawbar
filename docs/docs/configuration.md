@@ -91,20 +91,21 @@ Where the bar sits and how big it is.
 | `gap` | `""` | inserted between adjacent non-empty modules on a side: text, or `{format, fg, bg, ...}` |
 
 `gap` saves spelling one out between every pair; empty keeps modules
-flush. The mapping form styles it: `format` plus the color and attribute
-keys of a [block](#blocks), nothing else, and no placeholders, since a gap
-has no data. With [neighbor colors](#neighbor-colors) that is a powerline
-in one line:
+flush. Automatic gaps are layout, not modules: they never land at a side's
+edge, never next to an explicit [`gap` entry](#separators-and-gaps), and
+they take `theme.defaults` styling. For anything fancier, write the join
+out.
+
+The mapping form styles it: `format` plus the color and attribute keys of
+a [block](#blocks), nothing else, and no placeholders, since a gap has no
+data. With [neighbor colors](#neighbor-colors) that is a powerline in one
+line:
 
 ```yaml
 bar:
   layout:
     gap: { format: "\ue0b0", fg: "@prev", bg: "@next" }
 ```
- Automatic gaps are layout, not modules: they never land at a side's
-edge, never next to an explicit [`gap` entry](#separators-and-gaps), and
-they take `theme.defaults` styling. For anything fancier, write the join
-out.
 
 ## `overflow`
 
