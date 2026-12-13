@@ -51,8 +51,8 @@ func init() {
 		Defaults:        defaults,
 		AttachedEffects: []string{"meter"},
 	},
-		module.Verb("brightness-up", "raise brightness by `step`", func(m *backlightModule, _ module.VerbArgs) error { return m.step(+1) }),
-		module.Verb("brightness-down", "lower brightness by `step`", func(m *backlightModule, _ module.VerbArgs) error { return m.step(-1) }),
+		module.Verb("brightness-up", "raise brightness by `step`", func(m *backlightModule, a module.VerbArgs) error { return m.step(+a.StepCount()) }, module.Smooth),
+		module.Verb("brightness-down", "lower brightness by `step`", func(m *backlightModule, a module.VerbArgs) error { return m.step(-a.StepCount()) }, module.Smooth),
 		module.Verb("set-brightness", "set brightness to the percentage given as an argument", (*backlightModule).setBrightness),
 	)
 }

@@ -7,9 +7,14 @@
 package cmd
 
 import (
+	"bufio"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/config"
@@ -65,7 +70,11 @@ func hostOptions(k config.KittySettings, kittyVer [3]int, font string, shaders [
 }
 
 func instanceOverrides(k config.KittySettings, kittyVer [3]int, font string, shaders []string) []string {
-	ov := hostOverrides(append(append(inputDelayOverride(kittyVer), fontOverride(font)...), k.Overrides...))
+	ours := append(inputDelayOverride(kittyVer), fontOverride(font)...)
+	if _, set := kittyClickInterval(k); !set {
+		ours = append(ours, "click_interval="+strconv.FormatFloat(defaultClickInterval.Seconds(), 'f', -1, 64))
+	}
+	ov := hostOverrides(append(ours, k.Overrides...))
 	// pawbar reloads kitty.conf itself, see supervisor.reloadKitty
 	ov = append(ov, "auto_reload_config=-1")
 	return append(ov, shaders...)
@@ -107,4 +116,51 @@ func kittyConfigPath(k config.KittySettings) string {
 		return ""
 	}
 	return filepath.Join(home, ".config", "kitty", "kitty.conf")
+}
+
+// defaultClickInterval is the desktops' usual double click interval, where
+// kitty would take 500ms on wayland
+const defaultClickInterval = 400 * time.Millisecond
+
+// clickIntervalNs is what kitty counts clicks with, set once it starts
+var clickIntervalNs atomic.Int64
+
+func clickInterval() time.Duration {
+	if d := time.Duration(clickIntervalNs.Load()); d > 0 {
+		return d
+	}
+	return defaultClickInterval
+}
+
+// kittyClickInterval is the click_interval the instance gets from the
+// user: the overrides, else kitty.conf. negative is kitty's own pick, so
+// unset.
+func kittyClickInterval(k config.KittySettings) (time.Duration, bool) {
+	var val string
+	if path := kittyConfigPath(k); path != "" {
+		if f, err := os.Open(path); err == nil {
+			sc := bufio.NewScanner(f)
+			for sc.Scan() {
+				key, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), " ")
+				if ok && key == "click_interval" {
+					val = strings.TrimSpace(v)
+				}
+			}
+			f.Close()
+		}
+	}
+	for _, o := range k.Overrides {
+		key, v, ok := strings.Cut(o, "=")
+		if !ok {
+			key, v, ok = strings.Cut(o, " ")
+		}
+		if ok && strings.TrimSpace(key) == "click_interval" {
+			val = strings.TrimSpace(v)
+		}
+	}
+	secs, err := strconv.ParseFloat(val, 64)
+	if err != nil || secs < 0 {
+		return defaultClickInterval, false
+	}
+	return time.Duration(secs * float64(time.Second)), true
 }

@@ -17,7 +17,7 @@ import (
 )
 
 // onKeys are the buttons an `on:` mapping may bind, plus hover.
-var onKeys = append(append([]string{}, module.Buttons...), "hover")
+var onKeys = append(append(append([]string{}, module.Buttons...), module.MultiClicks...), "hover")
 
 // parseOn parses an entry's `on:` mapping into per-button action lists.
 //

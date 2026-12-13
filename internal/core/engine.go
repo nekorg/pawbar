@@ -373,10 +373,13 @@ func (e *Engine) Mouse(side Side, idx int, region string, ev vaxis.Mouse, hitOK 
 		if btn == "" {
 			return
 		}
-		if !isScroll(btn) {
-			e.setPressed(cur, true)
+		if isScroll(btn) {
+			// a wheel click without detailed reports: one whole step
+			e.scroll(cur, btn, region, ev.Col, ev.XPixel, ev.YPixel, 0, 1)
+			return
 		}
-		e.runActions(cur, btn, region, ev.XPixel, ev.YPixel)
+		// bindings fire from Click, once the click is known to be one
+		e.setPressed(cur, true)
 		e.postMouse(cur, ev, btn, "press", region)
 	case vaxis.EventRelease:
 		e.setPressed(cur, false)

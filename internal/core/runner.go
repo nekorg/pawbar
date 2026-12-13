@@ -77,6 +77,11 @@ type runner struct {
 
 	segsMu   sync.Mutex
 	lastSegs [][]module.Segment
+
+	// scroll built up while the runner was busy, see Engine.scroll
+	scrollMu     sync.Mutex
+	scrollQueued map[string]scrollAmount
+	scrollPosted bool
 }
 
 type cfgEffect struct {

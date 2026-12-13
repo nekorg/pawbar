@@ -184,7 +184,11 @@ func (p *PulseService) run() {
 			return
 
 		case c := <-p.cmds:
+			c, next := p.mergeAdjusts(c)
 			p.exec(c)
+			if next != nil {
+				p.exec(*next)
+			}
 
 		case e, ok := <-events:
 			if !ok {
@@ -418,6 +422,26 @@ func (p *PulseService) send(c command) error {
 		return fmt.Errorf("pulse service not running")
 	default:
 		return errBusy
+	}
+}
+
+// mergeAdjusts folds the volume changes queued behind c into it: a touchpad
+// sends them faster than the server takes them. next is the first other
+// command it took off the queue, to run after.
+func (p *PulseService) mergeAdjusts(c command) (command, *command) {
+	if c.kind != cmdAdjustVolume {
+		return c, nil
+	}
+	for {
+		select {
+		case n := <-p.cmds:
+			if n.kind != cmdAdjustVolume {
+				return c, &n
+			}
+			c.value += n.value
+		default:
+			return c, nil
+		}
 	}
 }
 

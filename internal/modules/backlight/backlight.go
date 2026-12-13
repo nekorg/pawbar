@@ -8,6 +8,7 @@ package backlight
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 
 	"github.com/nekorg/pawbar/internal/logging"
@@ -60,6 +61,8 @@ type backlightModule struct {
 
 	meter   *fx.MeterEffect
 	lastPct int
+	// part is the fraction of a percent smooth scrolling has built up
+	part float64
 }
 
 func (m *backlightModule) Init(ctx *module.Ctx[Options]) error {
@@ -200,9 +203,18 @@ func describe(p plan) string {
 	}
 }
 
-func (m *backlightModule) step(dir int) error {
-	step := m.opts.Step.Go()
-	if err := m.b.Set(utils.Clamp(m.b.Pct()+dir*step, 0, 100)); err != nil {
+func (m *backlightModule) step(steps float64) error {
+	delta := steps * float64(m.opts.Step.Go())
+	if (delta > 0) != (m.part > 0) {
+		m.part = 0
+	}
+	m.part += delta
+	whole := int(m.part + math.Copysign(1e-9, m.part))
+	m.part -= float64(whole)
+	if whole == 0 {
+		return nil
+	}
+	if err := m.b.Set(utils.Clamp(m.b.Pct()+whole, 0, 100)); err != nil {
 		return err
 	}
 	m.syncMeter()

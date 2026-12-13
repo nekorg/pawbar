@@ -257,3 +257,34 @@ func (e ModuleEntry) node() ast.Node {
 	}
 	return e.At
 }
+
+// MultiClickBindings names the entries and groups with double or triple
+// click bindings.
+func (b *Bar) MultiClickBindings() []string {
+	var out []string
+	has := func(on map[string][]module.Action) bool {
+		for _, k := range module.MultiClicks {
+			if len(on[k]) > 0 {
+				return true
+			}
+		}
+		return false
+	}
+	for _, side := range [][]*Instance{b.Left, b.Middle, b.Right} {
+		for _, in := range side {
+			if in != nil && has(in.On) {
+				out = append(out, in.Name)
+			}
+		}
+	}
+	for _, g := range b.Groups {
+		if g != nil && has(g.On) {
+			name := g.Name
+			if name == "" {
+				name = fmt.Sprintf("group %d", g.ID)
+			}
+			out = append(out, name)
+		}
+	}
+	return out
+}

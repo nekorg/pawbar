@@ -256,3 +256,18 @@ func TestStopIsIdempotent(t *testing.T) {
 		t.Fatalf("second Stop: %v", err)
 	}
 }
+
+func TestMergeAdjusts(t *testing.T) {
+	p := &PulseService{cmds: make(chan command, 8)}
+	_ = p.AdjustVolume(1.5)
+	_ = p.AdjustVolume(-0.25)
+	_ = p.SetMute(true)
+	_ = p.AdjustVolume(7)
+	c, next := p.mergeAdjusts(command{kind: cmdAdjustVolume, value: 1})
+	if c.value != 2.25 || next == nil || next.kind != cmdSetMute {
+		t.Fatalf("merged %v, next %+v", c.value, next)
+	}
+	if len(p.cmds) != 1 {
+		t.Fatalf("%d left queued, want the adjust after the mute", len(p.cmds))
+	}
+}

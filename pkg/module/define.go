@@ -115,9 +115,20 @@ type BoundVerb[M any] struct {
 }
 
 // Verb declares a named action and binds it to fn. Pass it to Define.
-func Verb[M any](name, doc string, fn func(m M, a VerbArgs) error) BoundVerb[M] {
-	return BoundVerb[M]{def: VerbDef{Name: name, Doc: doc}, fn: fn}
+func Verb[M any](name, doc string, fn func(m M, a VerbArgs) error, opts ...VerbOption) BoundVerb[M] {
+	def := VerbDef{Name: name, Doc: doc}
+	for _, o := range opts {
+		o(&def)
+	}
+	return BoundVerb[M]{def: def, fn: fn}
 }
+
+// VerbOption sets a trait of a verb, see Verb.
+type VerbOption func(*VerbDef)
+
+// Smooth marks a verb that takes fractions of a step: a touchpad scrolling
+// calls it with the distance moved instead of whole steps.
+func Smooth(d *VerbDef) { d.Smooth = true }
 
 // Define registers a module. newFn returns a fresh instance; the options,
 // placeholder and hook metadata come from its type. Call it from init.

@@ -53,6 +53,14 @@ var Buttons = []string{
 	"scroll-up", "scroll-down", "scroll-left", "scroll-right",
 }
 
+// MultiClicks are the `on:` keys for double and triple clicks, never a
+// Mouse.Button.
+var MultiClicks = []string{
+	"double-left", "triple-left",
+	"double-right", "triple-right",
+	"double-middle", "triple-middle",
+}
+
 // Action is one bound reaction to a mouse button or hover. Exactly one
 // field group is used per action; config parsing validates that.
 type Action struct {
@@ -88,6 +96,8 @@ type Placeholder struct {
 type VerbDef struct {
 	Name string
 	Doc  string
+	// Smooth verbs take fractions of a step, see VerbArgs.Steps.
+	Smooth bool
 }
 
 // VerbArgs carries the invocation context of a verb.
@@ -96,6 +106,18 @@ type VerbArgs struct {
 	Region string   // region under the pointer when mouse-invoked
 	XPixel int      // pointer position when mouse-invoked, 0 otherwise
 	YPixel int
+	// Steps is how many of its steps a smooth verb takes: a touchpad or a
+	// high resolution wheel scrolls a fraction at a time. 0 means 1, and
+	// it is always 0 for verbs that are not smooth.
+	Steps float64
+}
+
+// StepCount is Steps with 0 read as 1.
+func (a VerbArgs) StepCount() float64 {
+	if a.Steps == 0 {
+		return 1
+	}
+	return a.Steps
 }
 
 // Anchor is where a menu opened by this verb should go.

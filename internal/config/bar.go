@@ -50,6 +50,8 @@ type BarSettings struct {
 	Layout   LayoutSettings   `yaml:"layout"`
 	Overflow OverflowSettings `yaml:"overflow"`
 	Motion   MotionSettings   `yaml:"motion"`
+	// Scroll tunes how touchpads and high resolution wheels scroll.
+	Scroll ScrollSettings `yaml:"scroll"`
 	// Kitty tunes the kitty instance the bars and menus draw in.
 	Kitty   KittySettings `yaml:"kitty"`
 	Shaders Shaders       `yaml:"shaders"`
@@ -102,6 +104,24 @@ type MotionSettings struct {
 	Press    module.Duration `yaml:"press"`
 	Spring   SpringSettings  `yaml:"spring"`
 }
+
+// ScrollSettings tune scrolling on kitty's detailed mouse reports. without
+// them kitty makes every scroll a wheel click and none of this applies.
+type ScrollSettings struct {
+	// Smooth hands verbs that can take them the fractions of a step a
+	// touchpad or high resolution wheel scrolls; everything else always
+	// gets whole steps.
+	Smooth bool `yaml:"smooth"`
+	// Step is how far, in logical pixels, a touchpad moves for one step.
+	Step float64 `yaml:"step"`
+	// Momentum keeps the scrolling kitty makes up after the fingers lift.
+	Momentum bool `yaml:"momentum"`
+	// Acceleration scrolls a touchpad further the faster the fingers move,
+	// 0 is off.
+	Acceleration float64 `yaml:"acceleration"`
+}
+
+const DefaultScrollStep = 60.0
 
 // SpringSettings tune active_rect / hover_rect spring motion.
 type SpringSettings struct {
@@ -337,6 +357,7 @@ func newBar() BarSettings {
 			Press:    module.Duration(DefaultPress),
 			Spring:   SpringSettings{Stiffness: DefaultSpringStiffness},
 		},
+		Scroll:  ScrollSettings{Smooth: true, Step: DefaultScrollStep},
 		Kitty:   KittySettings{Config: "inherit", Command: "kitty"},
 		Shaders: Shaders{Toggle[ShaderSettings]{Val: ShaderSettings{PrewarmKitty: true}}},
 		Menus:   MenuPool{Target: 2},
@@ -425,6 +446,12 @@ func (b *BarSettings) validate(n ast.Node, issues *Issues) {
 	if m.Spring.Damping != nil && *m.Spring.Damping <= 0 {
 		issues.add("bar.motion.spring.damping", at("motion", "spring", "damping"),
 			"must be positive, got %v", *m.Spring.Damping)
+	}
+	if b.Scroll.Acceleration < 0 {
+		issues.add("bar.scroll.acceleration", at("scroll", "acceleration"), "cannot be negative, got %v", b.Scroll.Acceleration)
+	}
+	if b.Scroll.Step <= 0 {
+		issues.add("bar.scroll.step", at("scroll", "step"), "must be positive, got %v", b.Scroll.Step)
 	}
 	if b.Text.BaselineNudge < -64 || b.Text.BaselineNudge > 64 {
 		issues.add("bar.text.baseline_nudge", at("text", "baseline_nudge"),

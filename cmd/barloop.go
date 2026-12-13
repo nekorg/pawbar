@@ -209,6 +209,13 @@ type barLoop struct {
 	tipAt    deadline
 	frames   frameClock
 
+	clicks  clicks
+	clickAt deadline
+	scrolls scrolls
+	// detailed is kitty's answer about detailed mouse reports: 0 until
+	// it comes, then 1 or -1
+	detailed int8
+
 	ctl barControl
 }
 
@@ -239,6 +246,9 @@ func (b *bar) run() int {
 		WithTTY:         b.p.TTYName(),
 		NoSignals:       true,
 		EnableSGRPixels: true,
+		// click counts and fractional scrolling; asked for even with
+		// KittyOnly, a kitty before 1.0 does not have it
+		EnableDetailedMouse: true,
 		// pawbar opens this panel itself, so there is nothing to detect.
 		KittyOnly: true,
 		// the bar's panel is FocusNotAllowed and handles one key, Ctrl+c,
@@ -294,6 +304,7 @@ func (b *bar) run() int {
 	l.syncLayout()
 
 	configureMotion(&l.ptr, &l.springs, cfg.Settings.Motion)
+	l.configureInput(cfg.Settings)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -722,6 +733,14 @@ func (l *barLoop) screen(ev vaxis.Event) bool {
 		l.pointerLeft()
 	case vaxis.Mouse:
 		l.mouse(ev)
+	case vaxis.Scroll:
+		l.scroll(ev)
+	case vaxis.DetailedMouse:
+		l.detailed = -1
+		if ev.Supported {
+			l.detailed = 1
+		}
+		l.warnMultiClicks()
 	case vaxis.QuitEvent:
 		l.log.Info().Msg("received exit signal")
 		return true
@@ -733,6 +752,10 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 	if ev.EventType == vaxis.EventLeave {
 		l.pointerLeft()
 		return
+	}
+	if ev.EventType == vaxis.EventEnter {
+		// arriving somewhere is moving there
+		ev.EventType = vaxis.EventMotion
 	}
 	lay, cfg := l.lay, l.cfg
 	if ev.EventType == vaxis.EventMotion {
@@ -793,11 +816,29 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 			}
 		}
 	}
+	if btn := mouseButtonName(ev); btn != "" && !isScrollName(btn) && (ev.EventType == vaxis.EventPress || ev.EventType == vaxis.EventRelease) {
+		t, binds := l.clickTarget(hit, ok, groups, btn)
+		var fires []clickFire
+		if ev.EventType == vaxis.EventPress {
+			count := 0
+			if ev.Detailed {
+				count = ev.Count
+			}
+			fires = l.clicks.press(btn, count, t, binds, ev.XPixel, ev.YPixel, now)
+		} else {
+			fires = l.clicks.release(btn, t, t != (clickTarget{}), now)
+		}
+		if l.runClicks(fires) {
+			dChanged = true
+		}
+		l.clickAt.arm(l.clicks.deadline())
+	}
 	if ev.EventType == vaxis.EventPress {
 		if ev.Button == vaxis.MouseLeftButton && l.drawers.onClick(hit, ok, colGroup, lay, cfg) {
 			dChanged = true
 		}
-		if btn := mouseButtonName(ev); btn != "" && (!ok || !l.engine.SlotHandlesButton(core.Side(hit.Side), hit.Index, btn)) {
+		// wheel clicks without detailed reports; the rest fire from clicks
+		if btn := mouseButtonName(ev); isScrollName(btn) && (!ok || !l.engine.SlotHandlesButton(core.Side(hit.Side), hit.Index, btn)) {
 			for i := len(groups) - 1; i >= 0; i-- {
 				if g := cfg.GroupByID(groups[i]); g != nil && len(g.On[btn]) > 0 {
 					core.RunGroupActions(g.On[btn], l.log, toggle(g))
@@ -842,6 +883,10 @@ func (l *barLoop) reload(rl barReload) {
 	applyBarSurface(l.b.p, s, l.fx.set.HasBg())
 	applyBarSpacing(l.b.p, l.b.mon.Scale(), s, l.vx.Size(), &l.lastVertPad)
 	configureMotion(&l.ptr, &l.springs, s.Motion)
+	l.configureInput(s)
+	l.clicks.reset()
+	l.clickAt.stop()
+	l.warnMultiClicks()
 	l.springs.reset()
 	l.drawers.reset()
 	l.drawerAt.stop()
@@ -1026,6 +1071,11 @@ func (l *barLoop) loop(userSignals <-chan os.Signal, resumeCh <-chan ResumeEvent
 				l.render()
 			}
 			l.drawerAt.arm(l.drawers.nextDeadline())
+
+		case <-l.clickAt.c:
+			l.clickAt.t, l.clickAt.c = nil, nil
+			l.runClicks(l.clicks.due(time.Now()))
+			l.clickAt.arm(l.clicks.deadline())
 
 		case <-l.tipAt.c:
 			l.tipAt.t, l.tipAt.c = nil, nil

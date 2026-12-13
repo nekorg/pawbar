@@ -58,6 +58,11 @@ bar:
     hover_out: 90ms
     press: 30ms
     spring: { stiffness: 260 }
+  scroll:
+    smooth: true
+    step: 60
+    momentum: false
+    acceleration: 0
   strict: false
   defaults: true
   outputs: all
@@ -127,6 +132,27 @@ Timing for shader easing and the rect springs effects like `spring` ride.
 | `press` | `30ms` | ease into press (`c.press`) |
 | `spring.stiffness` | `260` | spring stiffness for `active_rect` and `hover_rect` |
 | `spring.damping` | critical | spring damping; unset is `2 * sqrt(stiffness)`, no overshoot |
+
+## `scroll`
+
+How touchpads and high resolution wheels scroll. Needs kitty 1.0 or newer,
+which reports how far they moved. Older kitty turns all scrolling into wheel
+clicks itself and none of this applies.
+
+| key | default | meaning |
+|---|---|---|
+| `smooth` | `true` | verbs that can take part of a step get it as the fingers move, so volume and brightness glide; `false` makes every binding move a whole step at a time |
+| `step` | `60` | logical pixels of touchpad travel that make one step; a wheel click is always one |
+| `momentum` | `false` | keep the scrolling kitty makes up after the fingers lift |
+| `acceleration` | `0` | touchpad only: scroll further the faster the fingers move, `0` is off |
+
+Acceleration multiplies the distance by `1 + acceleration * (speed / 1000)^1.5`,
+speed in logical pixels per second. Slow, careful scrolling stays as it is;
+a quick flick at 2000px/s with `acceleration: 1` goes about 3.8 times as far.
+
+Only `volume-up`, `volume-down`, `brightness-up` and `brightness-down`
+take part of a step. Every other binding, `run:` and the like included,
+fires once for each whole step.
 
 ## Behaviour
 
@@ -620,8 +646,9 @@ on:
 ```
 
 Buttons are `left`, `right`, `middle`, `scroll-up`, `scroll-down`,
-`scroll-left`, `scroll-right`, plus `hover`. A binding is one action or a
-list:
+`scroll-left`, `scroll-right`, plus `hover`, and the double and triple
+clicks `double-left`, `triple-left`, `double-right`, `triple-right`,
+`double-middle`, `triple-middle`. A binding is one action or a list:
 
 | action | does |
 |---|---|
@@ -634,6 +661,19 @@ list:
 Shipped bindings are plain `on:` entries in the defaults file. Binding the
 same button replaces the shipped one; binding it to `~` removes it.
 Unknown verbs are config errors.
+
+A click fires when the button comes back up, and only over what it went
+down on: dragging off before letting go cancels it. Hover and pressed
+styling still follow the button down.
+
+Double and triple clicks need kitty 1.0 or newer; with an older one pawbar
+logs a warning and they never fire. Where they are bound, a single click
+waits out the double click interval, counted from its press, so it does
+not fire on the way to a double. A double fires on its second press, or,
+when a triple is also bound, once the interval passes without a third. The
+interval is kitty's `click_interval` from `kitty.overrides` or kitty.conf;
+when neither sets it pawbar uses 400ms and tells kitty to do the same.
+Buttons without double or triple bindings never wait.
 
 # Complex scripts
 

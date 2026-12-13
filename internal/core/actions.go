@@ -81,14 +81,7 @@ func (e *Engine) runActionsOff(r *runner) {
 func (e *Engine) runAction(r *runner, a module.Action, region string, x, y int) {
 	switch {
 	case a.Verb != "":
-		fn, ok := r.ctx.Verb(a.Verb)
-		if !ok {
-			e.log.Warn().Str("module", r.in().Name).Msgf("verb %q declared but not bound in Init", a.Verb)
-			return
-		}
-		if err := fn(module.VerbArgs{Args: a.Args, Region: region, XPixel: x, YPixel: y}); err != nil {
-			e.log.Error().Str("module", r.in().Name).Msgf("%s: %v", a.Verb, err)
-		}
+		e.runVerb(r, a, module.VerbArgs{Args: a.Args, Region: region, XPixel: x, YPixel: y})
 
 	case len(a.Run) > 0:
 		argv := a.Run
@@ -119,6 +112,17 @@ func (e *Engine) runAction(r *runner, a module.Action, region string, x, y int) 
 
 	case len(a.Cycle) > 0:
 		e.cycleStates(r, a.Cycle)
+	}
+}
+
+func (e *Engine) runVerb(r *runner, a module.Action, args module.VerbArgs) {
+	fn, ok := r.ctx.Verb(a.Verb)
+	if !ok {
+		e.log.Warn().Str("module", r.in().Name).Msgf("verb %q declared but not bound in Init", a.Verb)
+		return
+	}
+	if err := fn(args); err != nil {
+		e.log.Error().Str("module", r.in().Name).Msgf("%s: %v", a.Verb, err)
 	}
 }
 

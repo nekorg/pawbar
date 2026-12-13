@@ -53,9 +53,13 @@ func (m *volumeModule) toggleMute(module.VerbArgs) error {
 	return m.svc.SetMute(!s.Muted)
 }
 
-func (m *volumeModule) volumeUp(module.VerbArgs) error { return m.svc.AdjustVolume(m.step()) }
+func (m *volumeModule) volumeUp(a module.VerbArgs) error {
+	return m.svc.AdjustVolume(m.step() * a.StepCount())
+}
 
-func (m *volumeModule) volumeDown(module.VerbArgs) error { return m.svc.AdjustVolume(-m.step()) }
+func (m *volumeModule) volumeDown(a module.VerbArgs) error {
+	return m.svc.AdjustVolume(-m.step() * a.StepCount())
+}
 
 func (m *volumeModule) sinkMenu(a module.VerbArgs) error {
 	// options are only readable here, on the module goroutine.

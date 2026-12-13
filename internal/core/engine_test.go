@@ -69,7 +69,10 @@ on:
 		}, module.Verb("do-it", "", func(m *testMod, a module.VerbArgs) error {
 			m.note("verb:" + a.Region)
 			return m.verbErr
-		}))
+		}), module.Verb("glide", "", func(m *testMod, a module.VerbArgs) error {
+			m.note(fmt.Sprintf("glide:%g", a.Steps))
+			return nil
+		}, module.Smooth))
 	})
 }
 
@@ -134,6 +137,14 @@ func TestEngineHoverAndActions(t *testing.T) {
 
 	press := vaxis.Mouse{Button: vaxis.MouseLeftButton, EventType: vaxis.EventPress}
 	e.Mouse(Right, 0, "r1", press, true)
+	testModInst.mu.Lock()
+	for _, ev := range testModInst.events {
+		if ev == "verb:r1" {
+			t.Fatal("bindings ran on the press, before the click was known")
+		}
+	}
+	testModInst.mu.Unlock()
+	e.Click(Right, 0, "r1", "left", 0, 0)
 
 	// Wait for verb to be recorded.
 	ok := false
@@ -151,7 +162,7 @@ func TestEngineHoverAndActions(t *testing.T) {
 		}
 	}
 	if !ok {
-		t.Fatalf("default-on left press did not run verb; events: %v", testModInst.events)
+		t.Fatalf("default-on left click did not run verb; events: %v", testModInst.events)
 	}
 
 	// Hover exit clears hover state.
@@ -214,4 +225,35 @@ func TestEngineUnknownModuleChips(t *testing.T) {
 		e.Mouse(Right, 0, "error", vaxis.Mouse{Button: vaxis.MouseLeftButton, EventType: vaxis.EventPress}, true)
 		e.PointerLeft()
 	}
+}
+
+// smooth verbs get the fractions, everything else the whole steps, however
+// the runner batched them
+func TestEngineScrollSmoothAndWhole(t *testing.T) {
+	e, _ := startTestEngine(t, "right:\n  - coretest:\n      on:\n        scroll-up: [glide, do-it]\n")
+	waitUpdate(t, e, 2*time.Second)
+	e.Scroll(Right, 0, "r1", "scroll-up", 0, 0, 0, 0.25, 0)
+	e.Scroll(Right, 0, "r1", "scroll-up", 0, 0, 0, 0.5, 1)
+	e.Scroll(Right, 0, "r1", "scroll-up", 0, 0, 0, 0.25, 0)
+	var glided float64
+	verbs := 0
+	for range 40 {
+		time.Sleep(25 * time.Millisecond)
+		glided, verbs = 0, 0
+		testModInst.mu.Lock()
+		for _, ev := range testModInst.events {
+			var f float64
+			if _, err := fmt.Sscanf(ev, "glide:%g", &f); err == nil {
+				glided += f
+			}
+			if ev == "verb:r1" {
+				verbs++
+			}
+		}
+		testModInst.mu.Unlock()
+		if glided == 1 && verbs == 1 {
+			return
+		}
+	}
+	t.Fatalf("glided %v steps and ran do-it %d times, want 1 and 1", glided, verbs)
 }
