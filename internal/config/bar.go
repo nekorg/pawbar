@@ -73,7 +73,7 @@ type LayoutSettings struct {
 	ExclusiveZone ExclusiveZoneSpec `yaml:"exclusive_zone"`
 	// Gap is inserted between adjacent non-empty modules on a side. An
 	// explicit `gap` entry is never padded with it.
-	Gap string `yaml:"gap"`
+	Gap GapSpec `yaml:"gap"`
 }
 
 // OverflowSettings decide what gives when the sides do not fit.

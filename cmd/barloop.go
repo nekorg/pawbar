@@ -300,7 +300,7 @@ func (b *bar) run() int {
 	w, h := l.win.Size()
 	l.w = w
 	log.Debug().Msgf("panel size (cells): %d, %d", w, h)
-	l.lay = tui.New(vx, l.shaper, l.w, cfg.Settings, cfg.GapStyle)
+	l.lay = tui.New(vx, l.shaper, l.w, cfg.Settings, cfg.Gap)
 	l.syncLayout()
 
 	configureMotion(&l.ptr, &l.springs, cfg.Settings.Motion)
@@ -905,7 +905,7 @@ func (l *barLoop) reload(rl barReload) {
 	}
 	l.shaper.Configure(l.shaperOptions())
 	l.engine.Reload(next)
-	l.lay.Configure(l.w, s, next.GapStyle)
+	l.lay.Configure(l.w, s, next.Gap)
 	l.syncLayout()
 	// Reseed the fresh slot tables with every runner's last output: kept
 	// modules must not blank out until their next event.

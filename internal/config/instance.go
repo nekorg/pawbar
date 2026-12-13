@@ -13,7 +13,6 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/module"
-	"go.rockorager.dev/vaxis"
 )
 
 // Instance is one compiled module slot: everything the runtime needs to
@@ -56,10 +55,10 @@ type Bar struct {
 	Right  []*Instance
 	// Groups holds all compiled group containers in outer-to-inner DFS order.
 	Groups []*Group
-	// GapStyle draws Settings.Gap. Auto-gaps are layout, not modules, so
-	// they have no entry of their own to style; they take theme.defaults.
-	// Styling one join means writing a `gap` entry there.
-	GapStyle vaxis.Style
+	// Gap is Settings.Layout.Gap rendered over theme.defaults. Auto-gaps
+	// are layout, not modules, so they have no entry of their own; styling
+	// one join differently means writing a `gap` entry there.
+	Gap []GapPiece
 	// Vars are the theme's variables for this output, without the @
 	Vars map[string]string
 }
@@ -98,7 +97,7 @@ func Compile(f *File) (*Bar, Issues) {
 	theme := compileTheme(&f.Theme, &issues)
 	barDefaults := f.Bar.Defaults == nil || *f.Bar.Defaults
 
-	bar := &Bar{Settings: f.Bar, Menus: f.Theme.Menus, GapStyle: theme.block.Style(), Vars: f.Theme.Vars}
+	bar := &Bar{Settings: f.Bar, Menus: f.Theme.Menus, Gap: f.Bar.Layout.Gap.Pieces(theme.block, f.Theme.Vars), Vars: f.Theme.Vars}
 	nextGroupID := 0
 	bar.Left = compileSide(f.Left, 0, "left", theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
 	bar.Middle = compileSide(f.Middle, 1, "middle", theme, barDefaults, &nextGroupID, &bar.Groups, &issues)

@@ -11,19 +11,18 @@ import (
 
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/pkg/module"
-	"go.rockorager.dev/vaxis"
 )
 
 func TestGroupPaddingGapAndEmptyCollapse(t *testing.T) {
-	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, ShrinkMin: 3}, Layout: config.LayoutSettings{Gap: "|"}}
-	lay := New(nil, nil, 40, settings, vaxis.Style{})
+	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, ShrinkMin: 3}}
+	lay := New(nil, nil, 40, settings, testGap("|"))
 	lay.SetSlotCounts(4, 0, 0)
 	lay.SetSpacerSlots([]bool{false, false, false, false}, nil, nil)
 	lay.SetSlotPriorities([]int{0, 0, 0, 0}, nil, nil)
 
 	g1 := &config.Group{
 		ID: 1, Side: 0, FirstSlot: 0, LastSlot: 2,
-		HasGap: true, Gap: ":",
+		HasGap: true, GapPieces: testGap(":"),
 		Padding: module.Padding{Left: module.PadSide{Value: 1}, Right: module.PadSide{Value: 1}},
 	}
 	// g2 wraps slots 2..4, empty in first render to verify auto-collapse
@@ -66,15 +65,15 @@ func TestGroupPaddingGapAndEmptyCollapse(t *testing.T) {
 }
 
 func TestDrawerCollapseAndExpand(t *testing.T) {
-	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, ShrinkMin: 3}, Layout: config.LayoutSettings{Gap: " "}}
-	lay := New(nil, nil, 30, settings, vaxis.Style{})
+	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, ShrinkMin: 3}}
+	lay := New(nil, nil, 30, settings, testGap(" "))
 	lay.SetSlotCounts(3, 0, 0)
 	lay.SetSpacerSlots([]bool{false, false, false}, nil, nil)
 	lay.SetSlotPriorities([]int{0, 0, 0}, nil, nil)
 
 	gd := &config.Group{
 		ID: 1, Side: 0, FirstSlot: 0, LastSlot: 3,
-		HasGap: true, Gap: " ",
+		HasGap: true, GapPieces: testGap(" "),
 		Drawer:      &config.DrawerConfig{Reveal: "hover", Leader: "last"},
 		LeaderFirst: 2, LeaderLast: 3,
 	}
@@ -99,7 +98,7 @@ func TestDrawerCollapseAndExpand(t *testing.T) {
 
 func TestActiveAndHoverSpanPx(t *testing.T) {
 	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, ShrinkMin: 3}}
-	lay := New(nil, nil, 30, settings, vaxis.Style{})
+	lay := New(nil, nil, 30, settings, nil)
 	lay.SetSlotCounts(1, 0, 0)
 	lay.SetSpacerSlots([]bool{false}, nil, nil)
 	lay.SetSlotPriorities([]int{0}, nil, nil)

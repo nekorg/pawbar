@@ -68,23 +68,26 @@ func (d *DrawerConfig) validate(n ast.Node, path string, issues *Issues) {
 // Group is one compiled visual/layout container wrapping a contiguous range of
 // leaf module slots on one side of the bar.
 type Group struct {
-	ID       int    // unique 1-based id within the bar
-	Name     string // optional user id:
-	idNode   ast.Node
-	Side     int // 0 left, 1 middle, 2 right
-	Parent   int // 0 if top-level, else enclosing Group.ID
-	Depth    int
-	Gap      string
-	HasGap   bool
-	GapStyle vaxis.Style
-	Padding  module.Padding
-	Style    vaxis.Style
-	Cursor   vaxis.MouseShape
-	Effects  *module.Effects
-	Tooltip  *module.TooltipSpec
-	On       map[string][]module.Action
-	Priority int
-	Drawer   *DrawerConfig
+	ID     int    // unique 1-based id within the bar
+	Name   string // optional user id:
+	idNode ast.Node
+	Side   int // 0 left, 1 middle, 2 right
+	Parent int // 0 if top-level, else enclosing Group.ID
+	Depth  int
+	// Gap is the group's own gap; HasGap is set when the group names one,
+	// even an empty one, which puts its children flush.
+	Gap    GapSpec
+	HasGap bool
+	// GapPieces is Gap rendered in the group's style.
+	GapPieces []GapPiece
+	Padding   module.Padding
+	Style     vaxis.Style
+	Cursor    vaxis.MouseShape
+	Effects   *module.Effects
+	Tooltip   *module.TooltipSpec
+	On        map[string][]module.Action
+	Priority  int
+	Drawer    *DrawerConfig
 
 	// contiguous leaf slot range [FirstSlot, LastSlot) on Side
 	FirstSlot int
@@ -221,7 +224,7 @@ func compileGroup(
 	inheritedStyle := ownStyle.Over(scope.style)
 	resolvedStyle := inheritedStyle.Over(theme.block)
 	g.Style = resolvedStyle.Style()
-	g.GapStyle = g.Style
+	g.GapPieces = g.Gap.Pieces(resolvedStyle, theme.vars)
 	g.Cursor = resolvedStyle.Shape()
 
 	if dn := yamlx.Sub(n, "drawer"); dn != nil {

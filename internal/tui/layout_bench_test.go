@@ -33,7 +33,7 @@ func segs(parts ...string) []module.Segment {
 // line on the left, a clock in the middle, and six status modules on the
 // right, each with a detail ladder to step down.
 func benchBar(cols int) *Layout {
-	lay := New(nil, nil, cols, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}, Layout: config.LayoutSettings{Gap: " "}}, vaxis.Style{})
+	lay := New(nil, nil, cols, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, testGap(" "))
 	lay.SetSlotCounts(3, 1, 6)
 	lay.SetSpacerSlots(
 		[]bool{false, false, false},

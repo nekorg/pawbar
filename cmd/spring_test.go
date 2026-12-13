@@ -13,7 +13,6 @@ import (
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/tui"
 	"github.com/nekorg/pawbar/pkg/module"
-	"go.rockorager.dev/vaxis"
 )
 
 func TestSpringPoolConvergenceAndRedirection(t *testing.T) {
@@ -87,7 +86,7 @@ func TestDrawerControllerHoverDelayAndClick(t *testing.T) {
 		Priority:  []string{"right", "left", "middle"},
 		ShrinkMin: 3,
 	}}
-	lay := tui.New(nil, nil, 30, settings, vaxis.Style{})
+	lay := tui.New(nil, nil, 30, settings, nil)
 	lay.SetSlotCounts(4, 0, 0)
 	lay.SetSpacerSlots([]bool{false, false, false, false}, nil, nil)
 	lay.SetSlotPriorities([]int{0, 0, 0, 0}, nil, nil)

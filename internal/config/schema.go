@@ -41,7 +41,10 @@ type Theme struct {
 	// Defaults is the raw `theme.defaults` mapping: Block keys plus an
 	// optional `states:` mapping of Blocks. Kept as a node until compile.
 	Defaults ast.Node
-	Menus    MenuTheme
+	// Modules is the raw `theme.modules` mapping of module name to the
+	// same shape as Defaults, applied over it for that module only.
+	Modules ast.Node
+	Menus   MenuTheme
 	// menus is the raw theme.menus, which an outputs: section decodes
 	// over the base
 	menus ast.Node
@@ -133,6 +136,7 @@ func Load(data []byte, path string) (*File, Issues) {
 		}
 		if len(vars) > 0 {
 			expandVars(o.Theme.Defaults, vars)
+			expandVars(o.Theme.Modules, vars)
 			for _, side := range [][]ModuleEntry{o.Left, o.Middle, o.Right} {
 				for _, e := range side {
 					expandVars(e.Node, vars)
@@ -163,6 +167,7 @@ func expandFileVars(f *File, vars map[string]string) {
 		return
 	}
 	expandVars(f.Theme.Defaults, vars)
+	expandVars(f.Theme.Modules, vars)
 	for _, side := range [][]ModuleEntry{f.Left, f.Middle, f.Right} {
 		for _, e := range side {
 			expandVars(e.Node, vars)
@@ -200,10 +205,16 @@ func parseTheme(n ast.Node, t *Theme, issues *Issues) {
 			}
 		case "defaults":
 			t.Defaults = v
+		case "modules":
+			if !yamlx.IsMap(v) {
+				issues.add("theme.modules", v, "`modules` must be a mapping of module name to defaults")
+				continue
+			}
+			t.Modules = v
 		case "menus":
 			t.menus = v
 		default:
-			issues.addHint("theme", k, didYouMean(yamlx.Text(k), []string{"vars", "defaults", "menus"}),
+			issues.addHint("theme", k, didYouMean(yamlx.Text(k), []string{"vars", "defaults", "modules", "menus"}),
 				"unknown key %q", yamlx.Text(k))
 		}
 	}

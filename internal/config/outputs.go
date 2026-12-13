@@ -224,6 +224,9 @@ func (f *File) For(output string) *File {
 	if o.Theme.Defaults != nil {
 		c.Theme.Defaults = mergeNodes(f.Theme.Defaults, o.Theme.Defaults)
 	}
+	if o.Theme.Modules != nil {
+		c.Theme.Modules = mergeNodes(f.Theme.Modules, o.Theme.Modules)
+	}
 
 	if o.hasLeft {
 		c.Left = o.Left

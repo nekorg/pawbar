@@ -28,9 +28,11 @@ const (
 //
 // Merge priority, low to high:
 //
-//	module defaults yaml < theme.defaults < entry base keys
+//	module defaults yaml < theme.defaults < theme.modules.<name>
+//	  < enclosing groups < entry base keys
 //	  < active states in canonical order, each state's Block being
-//	    defaults.states[s] < theme.defaults.states[s] < entry.states[s]
+//	    defaults.states[s] < theme.defaults.states[s]
+//	    < theme.modules.<name>.states[s] < entry.states[s]
 //
 // Canonical state order: condition states (Def declaration order), then
 // defaults-yaml states, then config-declared user states (yaml order),
@@ -174,7 +176,8 @@ func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 
 	checkKeys(entry, path, entryKeys, issues)
 	entryBlock := decodeBlock(entry, path, issues)
-	t.baseBlock = entryBlock.Over(inherited.Over(theme.block.Over(defsBlock)))
+	mod := theme.module(def.Name)
+	t.baseBlock = entryBlock.Over(inherited.Over(mod.block.Over(theme.block.Over(defsBlock))))
 
 	if len(def.Placeholders) > 0 && t.baseBlock.Format == nil {
 		issues.add(path, entry, "module %q needs a `format`", def.Name)
@@ -235,6 +238,9 @@ func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 	for _, name := range theme.stateOrder {
 		push(name)
 	}
+	for _, name := range mod.stateOrder {
+		push(name)
+	}
 	for _, name := range entryStateOrder {
 		push(name)
 	}
@@ -262,6 +268,9 @@ func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 		}
 		if tb, ok := theme.states[s]; ok {
 			b = tb.Over(b)
+		}
+		if mb, ok := mod.states[s]; ok {
+			b = mb.Over(b)
 		}
 		if n, ok := entryStates[s]; ok {
 			sp := fmt.Sprintf("%s.states.%s", path, s)
@@ -298,33 +307,70 @@ func nodeHasAnyKey(n ast.Node, keys []string) bool {
 	return false
 }
 
-// compiledTheme is theme.defaults decoded once per config load.
-type compiledTheme struct {
+// themeLayer is one decoded theme mapping: a block plus per-state blocks.
+type themeLayer struct {
 	block      module.Block
 	states     map[string]module.Block
 	stateOrder []string
 }
 
+// compiledTheme is theme.defaults and theme.modules decoded once per
+// config load.
+type compiledTheme struct {
+	themeLayer
+	modules map[string]themeLayer
+	vars    map[string]string
+}
+
+// module returns the theme.modules layer for name, empty when unset.
+func (ct *compiledTheme) module(name string) themeLayer {
+	return ct.modules[name]
+}
+
 func compileTheme(t *Theme, issues *Issues) *compiledTheme {
-	ct := &compiledTheme{states: make(map[string]module.Block)}
-	if t.Defaults == nil {
+	ct := &compiledTheme{themeLayer: compileLayer(t.Defaults, "theme.defaults", issues), vars: t.Vars}
+	if t.Modules == nil {
 		return ct
 	}
-	allowed := append(append([]string{}, blockTags...), "states")
-	checkKeys(t.Defaults, "theme.defaults", allowed, issues)
-	ct.block = decodeBlock(t.Defaults, "theme.defaults", issues)
-
-	if sn := yamlx.Sub(t.Defaults, "states"); sn != nil {
-		if !yamlx.IsMap(sn) {
-			issues.add("theme.defaults.states", sn, "`states` must be a mapping")
-			return ct
+	ct.modules = make(map[string]themeLayer)
+	for k, v := range yamlx.Pairs(t.Modules) {
+		name := yamlx.Text(k)
+		path := "theme.modules." + name
+		if _, ok := module.Lookup(name); !ok {
+			hint := didYouMean(name, module.Names())
+			if name == "group" {
+				hint = "groups take their style where they are written"
+			}
+			issues.addHint("theme.modules", k, hint, "unknown module %q", name)
+			continue
 		}
-		for k, v := range yamlx.Pairs(sn) {
-			sp := "theme.defaults.states." + yamlx.Text(k)
-			checkKeys(v, sp, blockTags, issues)
-			ct.states[yamlx.Text(k)] = decodeBlock(v, sp, issues)
-			ct.stateOrder = append(ct.stateOrder, yamlx.Text(k))
-		}
+		ct.modules[name] = compileLayer(v, path, issues)
 	}
 	return ct
+}
+
+// compileLayer decodes a block mapping with an optional `states:` mapping
+// of blocks.
+func compileLayer(n ast.Node, path string, issues *Issues) themeLayer {
+	l := themeLayer{states: make(map[string]module.Block)}
+	if yamlx.IsNull(n) {
+		return l
+	}
+	allowed := append(append([]string{}, blockTags...), "states")
+	checkKeys(n, path, allowed, issues)
+	l.block = decodeBlock(n, path, issues)
+
+	if sn := yamlx.Sub(n, "states"); sn != nil {
+		if !yamlx.IsMap(sn) {
+			issues.add(path+".states", sn, "`states` must be a mapping")
+			return l
+		}
+		for k, v := range yamlx.Pairs(sn) {
+			sp := path + ".states." + yamlx.Text(k)
+			checkKeys(v, sp, blockTags, issues)
+			l.states[yamlx.Text(k)] = decodeBlock(v, sp, issues)
+			l.stateOrder = append(l.stateOrder, yamlx.Text(k))
+		}
+	}
+	return l
 }

@@ -13,7 +13,6 @@ import (
 
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/pkg/module"
-	"go.rockorager.dev/vaxis"
 )
 
 // setup lays out one side (left) from a slot description: each slot is its
@@ -21,8 +20,8 @@ import (
 // spacer module.
 func setup(t *testing.T, gap string, slots []slot) *Layout {
 	t.Helper()
-	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Gap: gap}}
-	lay := New(nil, nil, 200, settings, vaxis.Style{})
+	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}}
+	lay := New(nil, nil, 200, settings, testGap(gap))
 	lay.SetSlotCounts(len(slots), 0, 0)
 
 	spacerFlags := make([]bool, len(slots))
@@ -52,6 +51,11 @@ func cellsText(cells []cell) string {
 		b.WriteString(c.c.Character.Grapheme)
 	}
 	return b.String()
+}
+
+// testGap renders s as an unstyled auto-gap
+func testGap(s string) []config.GapPiece {
+	return config.TextGap(s).Pieces(module.Block{}, nil)
 }
 
 func runsText(runs []run) string {
@@ -249,7 +253,7 @@ func TestGapDonatesTooltip(t *testing.T) {
 
 func TestIconsTakeTwoColumns(t *testing.T) {
 	t.Parallel()
-	lay := New(nil, nil, 20, config.BarSettings{}, vaxis.Style{})
+	lay := New(nil, nil, 20, config.BarSettings{}, nil)
 	for _, c := range []struct {
 		s    string
 		want []int
@@ -281,7 +285,7 @@ func TestIconsTakeTwoColumns(t *testing.T) {
 
 func TestIconSpanCoversBothColumns(t *testing.T) {
 	t.Parallel()
-	lay := New(nil, nil, 20, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}}}, vaxis.Style{})
+	lay := New(nil, nil, 20, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}}}, nil)
 	lay.SetSlotCounts(1, 0, 0)
 	lay.SetSpacerSlots([]bool{false}, nil, nil)
 	lay.SetSlotPriorities([]int{0}, nil, nil)

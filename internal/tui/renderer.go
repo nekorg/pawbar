@@ -176,7 +176,7 @@ type Layout struct {
 // New builds a layout for one surface. vx measures grapheme widths and owns
 // every graphic this layout draws; sh rasterises complex scripts for it and
 // may be nil.
-func New(vx *vaxis.Vaxis, sh *textrun.Shaper, w int, settings config.BarSettings, gapStyle vaxis.Style) *Layout {
+func New(vx *vaxis.Vaxis, sh *textrun.Shaper, w int, settings config.BarSettings, gap []config.GapPiece) *Layout {
 	lay := &Layout{
 		term:         vx,
 		shaper:       sh,
@@ -184,7 +184,7 @@ func New(vx *vaxis.Vaxis, sh *textrun.Shaper, w int, settings config.BarSettings
 		colorCache:   map[vaxis.Color]color.NRGBA{},
 		colorPending: map[vaxis.Color]bool{},
 	}
-	lay.Configure(w, settings, gapStyle)
+	lay.Configure(w, settings, gap)
 	return lay
 }
 
@@ -223,17 +223,14 @@ func (lay *Layout) allocState() {
 }
 
 // Configure applies bar settings and geometry. Called again on reload.
-func (lay *Layout) Configure(w int, settings config.BarSettings, gapStyle vaxis.Style) {
+func (lay *Layout) Configure(w int, settings config.BarSettings, gap []config.GapPiece) {
 	lay.width = w
 	lay.rows = max(settings.Layout.Rows, 1)
 	lay.truncOrder = settings.Overflow.Priority
 	lay.useEllipsis = settings.Overflow.Ellipsis.On
 	lay.ellipsisCells = lay.textToCells(settings.Overflow.Ellipsis.Val.Text, vaxis.Style{}, Hit{}, false, false)
 	lay.ellipsisWidth = totalWidth(lay.ellipsisCells)
-	// Gap cells claim no module of their own: hasMod is false so they
-	// never absorb a click, and isSpacer lets HitAt donate them to the
-	// neighbour the pointer is leaning toward.
-	lay.gapCells = lay.textToCells(settings.Layout.Gap, gapStyle, Hit{}, false, true)
+	lay.gapCells = lay.gapToCells(gap, Hit{})
 	lay.shrinkMin = settings.Overflow.ShrinkMin
 	lay.rebuildGroupGaps()
 	// kitty can report mouse events at the very edge, one past width.
@@ -265,10 +262,21 @@ func (lay *Layout) rebuildGroupGaps() {
 	}
 	lay.groupGap = make(map[int][]cell, len(lay.groups))
 	for _, g := range lay.groups {
-		if g.HasGap && g.Gap != "" {
-			lay.groupGap[g.ID] = lay.textToCells(g.Gap, g.GapStyle, Hit{Side: g.Side, Index: -1, Group: g.ID}, false, true)
+		if g.HasGap && len(g.GapPieces) > 0 {
+			lay.groupGap[g.ID] = lay.gapToCells(g.GapPieces, Hit{Side: g.Side, Index: -1, Group: g.ID})
 		}
 	}
+}
+
+// gapToCells lays out a rendered gap. Its cells claim no module of their
+// own: hasMod is false so they never absorb a click, and isSpacer lets
+// HitAt donate them to the neighbour the pointer is leaning toward.
+func (lay *Layout) gapToCells(gap []config.GapPiece, hit Hit) []cell {
+	var out []cell
+	for _, p := range gap {
+		out = append(out, lay.textToCells(p.Text, p.Style, hit, false, true)...)
+	}
+	return out
 }
 
 // SetDrawerOpen expands or collapses a drawer group, returning whether its state changed.

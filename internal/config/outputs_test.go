@@ -120,14 +120,14 @@ outputs:
 	}
 
 	over := f.For("HDMI-A-1")
-	if over.Bar.Layout.Gap != " | " {
-		t.Errorf("gap = %q, want the override", over.Bar.Layout.Gap)
+	if got := over.Bar.Layout.Gap.Block.Format.String(); got != " | " {
+		t.Errorf("gap = %q, want the override", got)
 	}
 	if over.Bar.Overflow.Ellipsis.Val.Text != "…" {
 		t.Errorf("ellipsis = %q, want the base value kept", over.Bar.Overflow.Ellipsis.Val.Text)
 	}
-	if f.Bar.Layout.Gap != " " {
-		t.Errorf("base bar mutated: gap = %q", f.Bar.Layout.Gap)
+	if got := f.Bar.Layout.Gap.Block.Format.String(); got != " " {
+		t.Errorf("base bar mutated: gap = %q", got)
 	}
 
 	bar, cIssues := Compile(over)
