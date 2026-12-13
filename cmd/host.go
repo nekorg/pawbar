@@ -51,11 +51,11 @@ func fontOverride(font string) []string {
 
 // hostOptions describe the kitty instance. shaders goes last so the user's
 // overrides cannot unload the effects pawbar checked for.
-func hostOptions(k config.KittySettings, font string, shaders []string) []katnip.Option {
+func hostOptions(k config.KittySettings, kittyVer [3]int, font string, shaders []string) []katnip.Option {
 	return []katnip.Option{
 		katnip.WithSocket(session.RuntimePath("kitty")),
 		katnip.WithConfigFile(k.ConfigFile()),
-		katnip.WithOverrides(instanceOverrides(k, font, shaders)...),
+		katnip.WithOverrides(instanceOverrides(k, kittyVer, font, shaders)...),
 		// keyed to this session so a second compositor session, or a stray
 		// kitty --single-instance, never lands in our instance
 		katnip.WithInstanceGroup("pawbar-" + session.Key()),
@@ -64,11 +64,26 @@ func hostOptions(k config.KittySettings, font string, shaders []string) []katnip
 	}
 }
 
-func instanceOverrides(k config.KittySettings, font string, shaders []string) []string {
-	ov := hostOverrides(append(fontOverride(font), k.Overrides...))
+func instanceOverrides(k config.KittySettings, kittyVer [3]int, font string, shaders []string) []string {
+	ov := hostOverrides(append(append(inputDelayOverride(kittyVer), fontOverride(font)...), k.Overrides...))
 	// pawbar reloads kitty.conf itself, see supervisor.reloadKitty
 	ov = append(ov, "auto_reload_config=-1")
 	return append(ov, shaders...)
+}
+
+// inputDelayGone is the kitty that parses output on arrival and warns on
+// every start when input_delay is passed. master builds report the last
+// release until 1.0 ships, so they still get it, and still warn.
+var inputDelayGone = [3]int{1, 0, 0}
+
+// inputDelayOverride stops kitty before 1.0 sitting on our bytes for 3ms
+// before parsing. safe to drop the delay: vaxis wraps every frame in DECSET
+// 2026, so a frame is never torn. an unknown version keeps it.
+func inputDelayOverride(kittyVer [3]int) []string {
+	if kittyVer != ([3]int{}) && slices.Compare(kittyVer[:], inputDelayGone[:]) >= 0 {
+		return nil
+	}
+	return []string{"input_delay=0"}
 }
 
 // kittyConfigPath is the kitty.conf the instance reads, empty when it reads

@@ -60,9 +60,6 @@ var PanelOverrides = []string{
 	// appended after these, and kitty takes the last -o, so anything here
 	// stays overridable.
 
-	// kitty sits on our bytes for 3ms before parsing. Safe to drop: vaxis
-	// wraps every frame in DECSET 2026, so a frame is never torn.
-	"input_delay=0",
 	// a one row panel was keeping 2000 rows of scrollback.
 	"scrollback_lines=0",
 	// pattern-scans the cells under a pointer that lives on this bar.

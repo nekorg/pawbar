@@ -72,9 +72,27 @@ func TestShadersUnavailableNotifyOnceWithTheReason(t *testing.T) {
 
 func TestShaderOptionGoesAfterTheUsersOverrides(t *testing.T) {
 	k := config.KittySettings{Overrides: []string{"custom_shaders=/mine.pipeline"}}
-	o := instanceOverrides(k, "", []string{"custom_shaders=/ours"})
+	o := instanceOverrides(k, [3]int{0, 51, 1}, "", []string{"custom_shaders=/ours"})
 	if o[len(o)-1] != "custom_shaders=/ours" {
 		t.Fatalf("last override = %q", o[len(o)-1])
+	}
+}
+
+func TestInputDelayOnlyBeforeKitty1(t *testing.T) {
+	for _, c := range []struct {
+		ver  [3]int
+		want bool
+	}{
+		{[3]int{0, 51, 1}, true},
+		{[3]int{0, 42, 2}, true},
+		{[3]int{}, true}, // unknown keeps it
+		{[3]int{1, 0, 0}, false},
+		{[3]int{1, 2, 0}, false},
+	} {
+		got := slices.Contains(instanceOverrides(config.KittySettings{}, c.ver, "", nil), "input_delay=0")
+		if got != c.want {
+			t.Errorf("kitty %v: input_delay=0 sent = %v, want %v", c.ver, got, c.want)
+		}
 	}
 }
 

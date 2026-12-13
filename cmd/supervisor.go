@@ -203,7 +203,9 @@ func (s *supervisor) run() int {
 	// the instance's -o are fixed when kitty starts, so the shaders are
 	// decided first
 	s.shaders = s.initShaders(ctx.Done())
-	host, err := katnip.Start(hostOptions(s.kitty, s.font, s.shaders)...)
+	// cached, and only the version is wanted: a missing slangc is not our problem here
+	kittyInfo, _ := probeKitty(s.kitty.Command)
+	host, err := katnip.Start(hostOptions(s.kitty, kittyInfo.Version, s.font, s.shaders)...)
 	if err != nil {
 		s.log.Error().Msgf("kitty: %v", err)
 		return 1
