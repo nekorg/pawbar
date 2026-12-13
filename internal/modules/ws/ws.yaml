@@ -1,7 +1,10 @@
-format: " {ws} "
+format: " {name} "
 cursor: pointer
 current_only: false
 monitor: self
+persistent: []
+show: ""
+sort: compositor
 states:
   urgent: { fg: "@black", bg: "@urgent" }
   active: { fg: "@black", bg: "@active" }

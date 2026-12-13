@@ -37,19 +37,19 @@ func TestViewFiltersByMonitor(t *testing.T) {
 		{"DP-9", "eDP-1", nil}, // a monitor that is not there
 	}
 	for _, c := range cases {
-		got := wsNames(view(list, c.mode, c.self))
+		got := wsNames(onMonitor(list, c.mode, c.self))
 		if len(got) == 0 {
 			got = nil
 		}
 		if !slices.Equal(got, c.want) {
-			t.Errorf("view(mode=%q, self=%q) = %v, want %v", c.mode, c.self, got, c.want)
+			t.Errorf("onMonitor(mode=%q, self=%q) = %v, want %v", c.mode, c.self, got, c.want)
 		}
 	}
 }
 
 func TestViewKeepsWorkspacesWithoutAMonitor(t *testing.T) {
 	list := []Workspace{{ID: 1, Name: "1"}, {ID: 2, Name: "2", Monitor: "HDMI-A-1"}}
-	if got := wsNames(view(list, monitorSelf, "eDP-1")); !slices.Equal(got, []string{"1"}) {
+	if got := wsNames(onMonitor(list, monitorSelf, "eDP-1")); !slices.Equal(got, []string{"1"}) {
 		t.Errorf("view = %v, want the unattributed workspace kept", got)
 	}
 }
@@ -203,19 +203,26 @@ func TestI3NamedWorkspacesDoNotCollide(t *testing.T) {
 	if got := wsNames(list); !slices.Equal(got, []string{"chat", "mail", "web"}) {
 		t.Fatalf("list = %v, want all three named workspaces", got)
 	}
-	if got := wsNames(view(list, monitorSelf, "HDMI-A-1")); !slices.Equal(got, []string{"chat", "mail"}) {
+	if got := wsNames(onMonitor(list, monitorSelf, "HDMI-A-1")); !slices.Equal(got, []string{"chat", "mail"}) {
 		t.Errorf("view = %v, want that output's two workspaces", got)
 	}
 }
 
 // fakeBackend renders a fixed list without a compositor.
-type fakeBackend struct{ list []Workspace }
+type fakeBackend struct {
+	list   []Workspace
+	placed map[string]string
+	// went records Goto and GotoHere, the latter as name@monitor
+	went []string
+}
 
-func (f *fakeBackend) List() []Workspace         { return f.list }
-func (f *fakeBackend) Events() <-chan struct{}   { return nil }
-func (f *fakeBackend) Region(w Workspace) string { return w.Name }
-func (f *fakeBackend) Goto(string)               {}
-func (f *fakeBackend) Close()                    {}
+func (f *fakeBackend) List() []Workspace              { return f.list }
+func (f *fakeBackend) Events() <-chan struct{}        { return nil }
+func (f *fakeBackend) Region(w Workspace) string      { return w.Name }
+func (f *fakeBackend) Goto(w Workspace)               { f.went = append(f.went, w.Name) }
+func (f *fakeBackend) GotoHere(w Workspace, m string) { f.went = append(f.went, w.Name+"@"+m) }
+func (f *fakeBackend) Placement() map[string]string   { return f.placed }
+func (f *fakeBackend) Close()                         {}
 
 // statesFormatter renders the states a segment was emitted with, so the
 // test can assert on them through the normal Writer path.
@@ -248,10 +255,10 @@ func TestRenderStatesPerMonitor(t *testing.T) {
 		{ID: 2, Name: "2", Monitor: "eDP-1", Urgent: true},
 		{ID: 3, Name: "3", Monitor: "HDMI-A-1", Active: true, Visible: true},
 	}
-	m := &wsModule{b: &fakeBackend{list: list}, list: list, monitorOpt: monitorAll}
+	m := &wsModule{b: &fakeBackend{list: list}, list: list, opts: Options{Monitor: monitorAll}}
 
 	got := renderStates(t, m)
-	want := map[string]string{"1": "visible", "2": "urgent", "3": "active"}
+	want := map[string]string{"1": "visible+empty", "2": "urgent+empty", "3": "active+empty"}
 	for region, states := range want {
 		if got[region] != states {
 			t.Errorf("workspace %s rendered with %q, want %q", region, got[region], states)
@@ -265,7 +272,7 @@ func TestRenderCurrentOnlyKeepsWhatIsOnScreen(t *testing.T) {
 		{ID: 2, Name: "2", Monitor: "eDP-1"},
 		{ID: 3, Name: "3", Monitor: "HDMI-A-1", Active: true, Visible: true},
 	}
-	m := &wsModule{b: &fakeBackend{list: list}, list: list, monitorOpt: monitorAll, currentOnly: true}
+	m := &wsModule{b: &fakeBackend{list: list}, list: list, opts: Options{Monitor: monitorAll, CurrentOnly: true}}
 
 	got := renderStates(t, m)
 	if len(got) != 2 || got["1"] == "" || got["3"] == "" {
@@ -273,8 +280,8 @@ func TestRenderCurrentOnlyKeepsWhatIsOnScreen(t *testing.T) {
 	}
 
 	// Scoped to one monitor it is a single segment again.
-	m.monitorOpt, m.self = monitorSelf, "eDP-1"
-	if got := renderStates(t, m); len(got) != 1 || got["1"] != "visible" {
+	m.opts.Monitor, m.self = monitorSelf, "eDP-1"
+	if got := renderStates(t, m); len(got) != 1 || got["1"] != "visible+empty" {
 		t.Errorf("current_only on one monitor rendered %v, want just its own", got)
 	}
 }

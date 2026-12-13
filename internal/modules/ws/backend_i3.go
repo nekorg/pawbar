@@ -35,6 +35,8 @@ func newI3Backend(s *i3.Service) backend {
 	b.refresh()
 
 	b.svc.RegisterChannel("workspaces", b.ev)
+	// window events change the counts
+	b.svc.RegisterChannel("activeWindow", b.ev)
 
 	go b.loop()
 	return b
@@ -52,13 +54,19 @@ func (b *i3Backend) loop() {
 		case <-b.done:
 			return
 		case e := <-b.ev:
-			if evt, ok := e.(i3.I3Event); ok {
+			switch evt := e.(type) {
+			case i3.I3Event:
 				logging.Log.Debug().Msgf("ws: i3: event type: %v", evt)
-				b.refresh()
-				b.signal()
-			} else {
+			case i3.I3WEvent:
+				if evt.Change == "focus" || evt.Change == "title" {
+					continue
+				}
+			default:
 				logging.Log.Debug().Msgf("ws: i3: unknown event type: %v", e)
+				continue
 			}
+			b.refresh()
+			b.signal()
 		}
 	}
 }
@@ -73,9 +81,15 @@ func (b *i3Backend) refresh() {
 		return
 	}
 
+	windows, err := i3.WorkspaceWindows()
+	if err != nil {
+		logging.Log.Warn().Msgf("ws: i3: tree query: %v; window counts are off", err)
+	}
+
 	list := make([]Workspace, 0, len(workspaces))
 	for _, w := range workspaces {
 		list = append(list, Workspace{
+			Windows: windows[w.Name],
 			ID:      w.Id,
 			Name:    w.Name,
 			Monitor: w.Output,
@@ -131,31 +145,24 @@ func (b *i3Backend) Events() <-chan struct{} { return b.sig }
 // unique, and they are what the workspace command takes.
 func (b *i3Backend) Region(w Workspace) string { return w.Name }
 
-// Goto switches to the clicked workspace, focusing its output first when
-// that is a different one, so clicking the bar on the second screen moves
-// the user there even for an empty workspace.
-func (b *i3Backend) Goto(region string) {
-	if target, ok := b.find(region); ok && target.Monitor != "" && !b.outputFocused(target.Monitor) {
-		if err := i3.FocusOutput(target.Monitor); err != nil {
-			logging.Log.Warn().Msgf("ws: i3: focus output %q: %v", target.Monitor, err)
+// i3 keeps workspace placement in its config, which it does not hand out
+func (b *i3Backend) Placement() map[string]string { return nil }
+
+func (b *i3Backend) Goto(w Workspace) {
+	if w.Monitor != "" && !b.outputFocused(w.Monitor) {
+		if err := i3.FocusOutput(w.Monitor); err != nil {
+			logging.Log.Warn().Msgf("ws: i3: focus output %q: %v", w.Monitor, err)
 		}
 	}
-	i3.GoToWorkspace(region)
+	i3.GoToWorkspace(w.Name)
 }
 
-func (b *i3Backend) find(region string) (Workspace, bool) {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	for _, w := range b.ws {
-		if w.Name == region {
-			return w, true
-		}
+func (b *i3Backend) GotoHere(w Workspace, output string) {
+	if err := i3.MoveWorkspaceHere(w.Name, output); err != nil {
+		logging.Log.Error().Msgf("ws: i3: goto here %q: %v", w.Name, err)
 	}
-	return Workspace{}, false
 }
 
-// outputFocused reports whether name is the output with focus: the
-// focused workspace names it.
 func (b *i3Backend) outputFocused(name string) bool {
 	b.mu.RLock()
 	defer b.mu.RUnlock()

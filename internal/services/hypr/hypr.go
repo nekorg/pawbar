@@ -218,6 +218,7 @@ type Workspace struct {
 	Monitor         string `json:"monitor"`
 	MonitorID       int    `json:"monitorID"`
 	Windows         int    `json:"windows"`
+	Ispersistent    bool   `json:"ispersistent"`
 	Hasfullscreen   bool   `json:"hasfullscreen"`
 	Lastwindow      string `json:"lastwindow"`
 	Lastwindowtitle string `json:"lastwindowtitle"`
@@ -327,6 +328,21 @@ func GetWorkspaces() ([]Workspace, error) {
 	return o, nil
 }
 
+// WorkspaceRule is a `workspace = ...` rule; Monitor is empty unless it
+// pins the workspace to one.
+type WorkspaceRule struct {
+	Workspace string `json:"workspaceString"`
+	Monitor   string `json:"monitor"`
+}
+
+func GetWorkspaceRules() ([]WorkspaceRule, error) {
+	var o []WorkspaceRule
+	if err := request("-j/workspacerules", &o); err != nil {
+		return nil, err
+	}
+	return o, nil
+}
+
 func GetActiveWorkspace() (Workspace, error) {
 	var o Workspace
 	if err := request("-j/activeworkspace", &o); err != nil {
@@ -378,6 +394,16 @@ func GoToWorkspace(name string) error {
 	command := "/dispatch hl.dsp.focus({ workspace = \"" + name + "\" })"
 	if isHyprVersionLessThan("0.55") {
 		command = "/dispatch workspace " + name
+	}
+	return request(command, nil)
+}
+
+// FocusWorkspaceHere switches to a workspace on the focused monitor,
+// pulling it over from wherever it is.
+func FocusWorkspaceHere(name string) error {
+	command := "/dispatch hl.dsp.focus({ workspace = \"" + name + "\", on_current_monitor = true })"
+	if isHyprVersionLessThan("0.55") {
+		command = "/dispatch focusworkspaceoncurrentmonitor " + name
 	}
 	return request(command, nil)
 }

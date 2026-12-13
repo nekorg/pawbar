@@ -30,6 +30,9 @@ var hyprEvents = []string{
 	"activespecial",      // special workspace opened/closed
 	"activespecialv2",    //
 	"urgent",             // a window demands attention
+	"openwindow",         // window counts
+	"closewindow",        //
+	"movewindowv2",       //
 	"monitoradded",       // hotplug: workspaces get redistributed
 	"monitoraddedv2",     //
 	"monitorremoved",     //
@@ -50,6 +53,8 @@ type hyprBackend struct {
 
 	mu sync.RWMutex
 	ws []Workspace
+	// placed is the monitor each rule pins a workspace to
+	placed map[string]string
 	// urgent is sticky: Hyprland reports urgency as an event, never as
 	// state, so it has to survive the refreshes that rebuild everything
 	// else. Cleared when the workspace is focused or disappears.
@@ -130,9 +135,25 @@ func (b *hyprBackend) refresh() {
 		return
 	}
 
+	placed := map[string]string{}
+	if rules, err := hypr.GetWorkspaceRules(); err == nil {
+		for _, r := range rules {
+			if r.Monitor != "" {
+				placed[strings.TrimPrefix(r.Workspace, "name:")] = r.Monitor
+			}
+		}
+	}
+
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.ws = hyprList(workspaces, monitors, b.urgent)
+	b.placed = placed
+}
+
+func (b *hyprBackend) Placement() map[string]string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.placed
 }
 
 // hyprList turns one pair of IPC answers into the bar's workspace list.
@@ -169,14 +190,16 @@ func hyprList(workspaces []hypr.Workspace, monitors []hypr.Monitor, urgent map[i
 	for _, w := range workspaces {
 		live[w.Id] = true
 		list = append(list, Workspace{
-			ID:        w.Id,
-			Name:      w.Name,
-			Monitor:   w.Monitor,
-			MonitorID: w.MonitorID,
-			Active:    w.Id == focused,
-			Visible:   visible[w.Id],
-			Urgent:    urgent[w.Id],
-			Special:   strings.HasPrefix(w.Name, "special:"),
+			ID:         w.Id,
+			Name:       w.Name,
+			Monitor:    w.Monitor,
+			MonitorID:  w.MonitorID,
+			Active:     w.Id == focused,
+			Visible:    visible[w.Id],
+			Urgent:     urgent[w.Id],
+			Special:    strings.HasPrefix(w.Name, "special:"),
+			Windows:    w.Windows,
+			Persistent: w.Ispersistent,
 		})
 	}
 	for id := range urgent {
@@ -232,20 +255,24 @@ func (b *hyprBackend) Region(w Workspace) string {
 	if w.Special {
 		return w.Name
 	}
+	if w.Virtual && w.Name != strconv.Itoa(w.ID) {
+		// not there yet, so it has no name to be found by
+		return "name:" + w.Name
+	}
 	if w.Name != "" && w.Name != strconv.Itoa(w.ID) {
 		return w.Name
 	}
 	return strconv.Itoa(w.ID)
 }
 
-// Goto switches to the clicked workspace, focusing its monitor first when
-// that is a different one: a bar click should move the user to the screen
-// they clicked on, even when the workspace is empty.
-func (b *hyprBackend) Goto(region string) {
-	target, ok := b.find(region)
-	if ok && target.Monitor != "" && !b.monitorFocused(target.Monitor) {
-		if err := hypr.FocusMonitor(target.Monitor); err != nil {
-			logging.Log.Warn().Msgf("ws: hypr: focus monitor %q: %v", target.Monitor, err)
+// Goto switches to a workspace, focusing its monitor first when that is
+// a different one: a bar click should move the user to the screen they
+// clicked on, even when the workspace is empty.
+func (b *hyprBackend) Goto(w Workspace) {
+	region := b.Region(w)
+	if w.Monitor != "" && !b.monitorFocused(w.Monitor) {
+		if err := hypr.FocusMonitor(w.Monitor); err != nil {
+			logging.Log.Warn().Msgf("ws: hypr: focus monitor %q: %v", w.Monitor, err)
 		}
 	}
 
@@ -260,15 +287,24 @@ func (b *hyprBackend) Goto(region string) {
 	}
 }
 
-func (b *hyprBackend) find(region string) (Workspace, bool) {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	for _, w := range b.ws {
-		if b.Region(w) == region {
-			return w, true
+// GotoHere focuses monitor, then pulls the workspace onto it. A special
+// workspace opens over whatever monitor has focus anyway.
+func (b *hyprBackend) GotoHere(w Workspace, monitor string) {
+	if !b.monitorFocused(monitor) {
+		if err := hypr.FocusMonitor(monitor); err != nil {
+			logging.Log.Warn().Msgf("ws: hypr: focus monitor %q: %v", monitor, err)
 		}
 	}
-	return Workspace{}, false
+	region := b.Region(w)
+	if name, isSpecial := strings.CutPrefix(region, "special:"); isSpecial {
+		if err := hypr.ToggleSpecialWorkspace(name); err != nil {
+			logging.Log.Error().Msgf("ws: hypr: toggle special %q: %v", name, err)
+		}
+		return
+	}
+	if err := hypr.FocusWorkspaceHere(region); err != nil {
+		logging.Log.Error().Msgf("ws: hypr: goto here %q: %v", region, err)
+	}
 }
 
 // monitorFocused reports whether name is the monitor with focus, from the

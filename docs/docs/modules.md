@@ -737,10 +737,13 @@ Workspaces (hyprland, i3/sway). Clicking a workspace switches to it
 Shipped defaults:
 
 ```yaml
-format: " {ws} "
+format: " {name} "
 cursor: pointer
 current_only: false
 monitor: self
+persistent: []
+show: ""
+sort: compositor
 states:
   urgent: { fg: "@black", bg: "@urgent" }
   active: { fg: "@black", bg: "@active" }
@@ -754,10 +757,18 @@ on:
 |---|---|---|
 | `current_only` | `false` | render only what is on screen |
 | `monitor` | `self` | whose workspaces to show: `self`, `all`, or an output name |
+| `persistent` | `[]` | workspaces drawn even when they don't exist: a list for every bar, or a mapping of output name to list |
+| `show` | `""` | expression deciding per workspace whether it is drawn; empty draws all |
+| `sort` | `compositor` | `compositor` (the compositor's order), `number` or `name` |
 
 | Placeholder | Description |
 |---|---|
-| `{ws}` | workspace name |
+| `{id}` | compositor workspace id |
+| `{name}` | workspace name, with `special:` taken off |
+| `{num}` | the number the name starts with (`1` in `1:web`), `-1` when it has none |
+| `{label}` | the name without its number (`web` in `1:web`); the whole name when there is nothing after the number |
+| `{monitor}` | output the workspace is on |
+| `{windows}` | how many windows it holds |
 
 | State | Shipped styling | When |
 |---|---|---|
@@ -765,10 +776,16 @@ on:
 | `active` | `fg: "@black", bg: "@active"` | the focused workspace (per segment) |
 | `visible` | `fg: "@active"` | on screen on its monitor, but without focus (per segment) |
 | `special` | `fg: "@active", bg: "@special"` | special/scratchpad workspace (per segment) |
+| `empty` | none | holds no windows (per segment) |
+| `occupied` | none | holds at least one window (per segment) |
+| `persistent` | none | persistent, by a compositor rule or `persistent:` (per segment) |
 
 | Verb | Effect |
 |---|---|
 | `goto` | switch to the clicked workspace (shipped: `left`) |
+| `goto-here` | pull the clicked workspace onto this bar's monitor and switch to it |
+| `next` | switch to the next workspace this bar draws; `next wrap` goes round |
+| `prev` | switch to the previous workspace this bar draws; `prev wrap` goes round |
 
 ### Multiple monitors
 
@@ -804,6 +821,70 @@ right click:
     on:
       right: { cycle: [focus] }
 ```
+
+### Persistent workspaces
+
+`persistent` draws workspaces that don't exist yet, so `1` to `5` stay
+put while they are empty. A list goes on every bar; a mapping gives each
+output its own:
+
+```yaml
+- ws:
+    persistent: [1, 2, 3, 4, 5]
+- ws:
+    persistent:
+      eDP-1: [1, 2, 3]
+      HDMI-A-1: [4, 5]
+```
+
+Clicking one creates it. Where the compositor already places a
+workspace, that wins over the list: a workspace alive on another output
+stays there, and so does one a hyprland rule pins:
+
+```lua
+hl.workspace_rule({ workspace = "3", monitor = "HDMI-A-1" })
+```
+
+hyprland's own `persistent = true` on a rule works too, with no list at
+all.
+i3/sway keep their placement rules to themselves, so there the list
+decides.
+
+### Filtering and order
+
+`show` sees every placeholder plus `states`, one flag per state above.
+Hide empty workspaces but keep the one you are on:
+
+```yaml
+- ws:
+    show: "windows > 0 || states.active || states.persistent"
+```
+
+A missing value makes the expression false; an expression that doesn't
+give `true` or `false` is logged once and the workspace is drawn.
+
+`sort: compositor` is the compositor's own order (hyprland: by id, i3:
+by number), with persistent workspaces that don't exist yet slotted in
+by number. `number` sorts by `{num}`, names without one last; `name`
+sorts by name.
+
+### Switching
+
+`next` and `prev` walk the workspaces this bar draws, after `monitor`,
+`persistent`, `sort`, `current_only` and `show`. They start from the
+focused workspace, or the one on screen here when focus is on another
+monitor, and stop at the ends unless given `wrap`:
+
+```yaml
+- ws:
+    on:
+      scroll-up: prev
+      scroll-down: next wrap
+      middle: goto-here
+```
+
+`goto-here` moves the clicked workspace to this bar's monitor instead of
+jumping to wherever it lives.
 
 Missing a module? [Write one](/docs/writing-a-module). It's a Go file, a
 yaml file and an afternoon, assuming the daemon you are talking to has

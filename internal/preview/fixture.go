@@ -40,11 +40,11 @@ func DefaultFixture() *Fixture {
 		Modules: map[string]ModuleFixture{
 			"ws": {
 				Segments: []SegmentFixture{
-					{Region: "1", Data: map[string]any{"ws": "1"}},
-					{Region: "2", States: []string{"active"}, Data: map[string]any{"ws": "2"}},
-					{Region: "3", Data: map[string]any{"ws": "3"}},
-					{Region: "4", States: []string{"urgent"}, Data: map[string]any{"ws": "4"}},
-					{Region: "5", Data: map[string]any{"ws": "5"}},
+					{Region: "1", States: []string{"occupied"}, Data: wsData(1, 1)},
+					{Region: "2", States: []string{"occupied", "active"}, Data: wsData(2, 1)},
+					{Region: "3", States: []string{"empty"}, Data: wsData(3, 0)},
+					{Region: "4", States: []string{"occupied", "urgent"}, Data: wsData(4, 1)},
+					{Region: "5", States: []string{"empty"}, Data: wsData(5, 0)},
 				},
 			},
 			"title": {
@@ -301,4 +301,10 @@ func parseHex(s string) color.NRGBA {
 		return color.NRGBA{R: 0x59, G: 0xc2, B: 0xff, A: 0xff}
 	}
 	return color.NRGBA{R: uint8(r), G: uint8(g), B: uint8(b), A: 0xff}
+}
+
+// wsData is one workspace's placeholders
+func wsData(n, windows int) map[string]any {
+	name := strconv.Itoa(n)
+	return map[string]any{"id": n, "name": name, "num": n, "label": name, "monitor": "", "windows": windows}
 }

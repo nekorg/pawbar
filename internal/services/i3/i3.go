@@ -541,6 +541,44 @@ func GetTitleClassOn(output string) (string, string) {
 	return leaf.WindowProperties.Class, leaf.WindowProperties.Title
 }
 
+// WorkspaceWindows counts the windows on each workspace, by name.
+func WorkspaceWindows() (map[string]int, error) {
+	payload, err := roundTrip(msgTypeGetTree, nil)
+	if err != nil {
+		return nil, err
+	}
+	var root I3Node
+	if err := json.Unmarshal(payload, &root); err != nil {
+		return nil, fmt.Errorf("parsing tree: %w", err)
+	}
+	out := map[string]int{}
+	var walk func(n *I3Node, ws string)
+	walk = func(n *I3Node, ws string) {
+		if n.Type == "workspace" {
+			ws = n.Name
+			out[ws] += 0
+		}
+		// a container with nothing under it is a window
+		if ws != "" && n.Type != "workspace" && len(n.Nodes) == 0 && len(n.FloatingNodes) == 0 {
+			out[ws]++
+			return
+		}
+		for i := range n.Nodes {
+			walk(&n.Nodes[i], ws)
+		}
+		for i := range n.FloatingNodes {
+			walk(&n.FloatingNodes[i], ws)
+		}
+	}
+	walk(&root, "")
+	return out, nil
+}
+
+// MoveWorkspaceHere switches to a workspace and moves it to output.
+func MoveWorkspaceHere(name, output string) error {
+	return RunCommand("workspace " + quoteCriteria(name) + "; move workspace to output " + quoteCriteria(output))
+}
+
 // GetFullscreenOutputs reports which outputs currently have a fullscreen window.
 func GetFullscreenOutputs() (map[string]bool, error) {
 	payload, err := roundTrip(msgTypeGetTree, nil)
