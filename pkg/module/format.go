@@ -395,6 +395,25 @@ func (f *Format) Placeholders() []string {
 	return out
 }
 
+// Refs lists the literal keys read off root across every level, the
+// tables in maps.icons[name] for root "maps".
+func (f *Format) Refs(root string) []string {
+	var out []string
+	for _, toks := range f.alts {
+		for _, t := range toks {
+			if t.x == nil {
+				continue
+			}
+			for _, k := range t.x.refs[root] {
+				if !slices.Contains(out, k) {
+					out = append(out, k)
+				}
+			}
+		}
+	}
+	return out
+}
+
 func (f *Format) Render(data P) (string, error) {
 	parts, err := f.RenderParts(0, data)
 	var b strings.Builder

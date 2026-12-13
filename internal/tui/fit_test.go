@@ -366,7 +366,7 @@ func TestFitFollowsTruncatePriority(t *testing.T) {
 func TestEndToEndElasticFormat(t *testing.T) {
 	t.Parallel()
 	f := module.MustFormat("{icon} {title~} * {artists~}")
-	w := module.NewWriterCore(func([]string) module.Resolved {
+	w := module.NewWriterCore(func([]string, module.P) module.Resolved {
 		return module.Resolved{Formatter: f}
 	})
 	w.Text(module.P{

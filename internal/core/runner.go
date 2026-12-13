@@ -280,12 +280,24 @@ func (r *runner) render() {
 		return
 	}
 	seenCfgFx := map[string]bool{}
-	w := module.NewWriterCore(func(extra []string) module.Resolved {
+	w := module.NewWriterCore(func(extra []string, data module.P) module.Resolved {
+		t := r.in().Table
 		states := r.active
 		if len(extra) > 0 {
 			states = append(slices.Clone(r.active), extra...)
 		}
-		b := r.in().Table.ResolveBlock(states)
+		on, err := t.WhenStates(states, data)
+		if err != nil {
+			r.warnEffect("when\x00"+err.Error(), "%v", err)
+		}
+		if len(on) > 0 {
+			states = append(slices.Clone(states), on...)
+		}
+		b := t.ResolveBlock(states)
+		var maps map[string]map[string]any
+		if t.UsesMaps() {
+			maps = b.Maps.Env()
+		}
 		var applyFx func([]module.Applied, module.P) []module.Applied
 		if b.Effects != nil {
 			fx := b.Effects
@@ -314,6 +326,7 @@ func (r *runner) render() {
 			Glow:         b.Effects.GlowSpec(),
 			Tooltip:      b.Tooltip,
 			Vars:         r.eng.Vars(),
+			Maps:         maps,
 			TextSize:     ts,
 			VAlign:       va,
 			Font:         fnt,

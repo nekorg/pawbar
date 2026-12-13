@@ -154,7 +154,7 @@ func parseAction(n ast.Node, path string, issues *Issues) (module.Action, bool) 
 // validateActions checks verb and state references of a compiled binding
 // map against the module's definition and the instance's known states.
 func validateActions(on map[string][]module.Action, def module.Def,
-	knownStates []string, path string, entry ast.Node, issues *Issues,
+	knownStates []string, whenStates map[string]bool, path string, entry ast.Node, issues *Issues,
 ) {
 	verbNames := make([]string, len(def.Verbs))
 	for i, v := range def.Verbs {
@@ -169,6 +169,8 @@ func validateActions(on map[string][]module.Action, def module.Def,
 					issues.addHint(p, entry, didYouMean(a.Verb, verbNames),
 						"module %q has no verb %q", def.Name, a.Verb)
 				}
+			case a.Set != "" && whenStates[a.Set], len(a.Cycle) > 0 && slices.ContainsFunc(a.Cycle, func(s string) bool { return whenStates[s] }):
+				issues.add(p, entry, "a state with a `when:` follows its data, a binding can't set it")
 			case a.Set != "":
 				if !contains(knownStates, a.Set) {
 					issues.addHint(p, entry, didYouMean(a.Set, knownStates),

@@ -240,7 +240,11 @@ func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *co
 		}
 		inst.On[btn] = acts
 	}
-	validateActions(inst.On, def, inst.Table.States(), path, e.node(), issues)
+	whens := map[string]bool{}
+	for _, s := range inst.Table.States() {
+		whens[s] = inst.Table.IsWhen(s)
+	}
+	validateActions(inst.On, def, inst.Table.States(), whens, path, e.node(), issues)
 
 	if len(*issues) > before {
 		inst.Err = &(*issues)[before]

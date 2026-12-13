@@ -31,6 +31,7 @@ type Block struct {
 	TextSize      *TextSize    `yaml:"text_size"`
 	VAlign        *VAlign      `yaml:"valign"`
 	Font          *FontSpec    `yaml:"font"`
+	Maps          *Maps        `yaml:"maps"`
 }
 
 // Over returns b layered on top of base: every field b sets wins, every
@@ -91,6 +92,9 @@ func (b Block) Over(base Block) Block {
 	}
 	if b.Font != nil {
 		out.Font = b.Font
+	}
+	if b.Maps != nil {
+		out.Maps = b.Maps.Over(base.Maps)
 	}
 	return out
 }

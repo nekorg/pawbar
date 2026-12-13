@@ -94,7 +94,7 @@ func TestInlineStyleDeltaTextSize(t *testing.T) {
 
 	// writer applies inline TextSize to emitted segments
 	f := MustFormat("hi [size:3/4]sub[/]")
-	w := NewWriterCore(func(states []string) Resolved {
+	w := NewWriterCore(func(states []string, _ P) Resolved {
 		return Resolved{Formatter: f}
 	})
 	w.Text(P{})

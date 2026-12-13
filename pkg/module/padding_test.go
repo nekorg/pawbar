@@ -40,7 +40,7 @@ func TestPaddingUnmarshalYAML(t *testing.T) {
 
 func TestWriterAppliesCellAndPixelPadding(t *testing.T) {
 	// cell padding emits rigid blank segments on both sides
-	w := NewWriterCore(func([]string) Resolved {
+	w := NewWriterCore(func([]string, P) Resolved {
 		return Resolved{Padding: Padding{Left: PadSide{Value: 1}, Right: PadSide{Value: 2}}}
 	})
 	w.Raw("hi")
@@ -56,7 +56,7 @@ func TestWriterAppliesCellAndPixelPadding(t *testing.T) {
 	}
 
 	// pixel padding annotates outer segments without changing text
-	wPx := NewWriterCore(func([]string) Resolved {
+	wPx := NewWriterCore(func([]string, P) Resolved {
 		return Resolved{Padding: Padding{
 			Left:  PadSide{Value: 6, Px: true},
 			Right: PadSide{Value: 10, Px: true},

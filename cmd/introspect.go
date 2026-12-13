@@ -123,6 +123,9 @@ func blockInto(out map[string]any, b module.Block) {
 	if b.Cursor != nil {
 		out["cursor"] = string(*b.Cursor)
 	}
+	if names := b.Maps.Names(); len(names) > 0 {
+		out["maps"] = b.Maps.Env()
+	}
 	// MarshalYAML rather than String, so a format ladder round-trips as the
 	// yaml list it was written as.
 	if b.Format != nil {

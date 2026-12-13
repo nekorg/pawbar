@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +33,8 @@ type expression struct {
 	// timeSpecs are the strftime layouts passed to fmt, for tick
 	// granularity
 	timeSpecs []string
+	// refs are literal keys read off a variable: maps.icons, states.muted
+	refs map[string][]string
 }
 
 var builtinNames = func() map[string]bool {
@@ -174,6 +177,7 @@ func compileExpr(src string) (*expression, error) {
 		}
 	}
 	e.timeSpecs = scan.timeSpecs
+	e.refs = scan.refs
 	prog, err := expr.Compile(src, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("%s", firstLine(err.Error()))
@@ -188,11 +192,15 @@ func (e *expression) eval(data P) (any, error) {
 			return nil, fmt.Errorf("{%s}: no value for placeholder %q", e.src, v)
 		}
 	}
-	out, err := expr.Run(e.prog, map[string]any(data))
+	out, err := e.run(data)
 	if err != nil {
 		return nil, fmt.Errorf("{%s}: %s", e.src, firstLine(err.Error()))
 	}
 	return out, nil
+}
+
+func (e *expression) run(env map[string]any) (any, error) {
+	return expr.Run(e.prog, env)
 }
 
 // identScan sorts an expression's identifiers into variables, callees and
@@ -205,6 +213,7 @@ type identScan struct {
 	timeSpecs []string
 	// literal sub() patterns, checked at compile time
 	regexes []string
+	refs    map[string][]string
 }
 
 func newIdentScan() *identScan {
@@ -231,6 +240,15 @@ func (s *identScan) Visit(n *ast.Node) {
 					s.regexes = append(s.regexes, lit.Value)
 				}
 			}
+		}
+	case *ast.MemberNode:
+		root, ok := v.Node.(*ast.IdentifierNode)
+		key, lit := v.Property.(*ast.StringNode)
+		if ok && lit && !slices.Contains(s.refs[root.Value], key.Value) {
+			if s.refs == nil {
+				s.refs = map[string][]string{}
+			}
+			s.refs[root.Value] = append(s.refs[root.Value], key.Value)
 		}
 	case *ast.VariableDeclaratorNode:
 		s.bound[v.Name] = true

@@ -81,7 +81,7 @@ func TestEffectsOffDoNothing(t *testing.T) {
 		fx := c.Effect("pulse")
 		fx.Set("whatever", 1)
 		fx.Trigger()
-		w := NewWriterCore(func([]string) Resolved { return Resolved{} })
+		w := NewWriterCore(func([]string, P) Resolved { return Resolved{} })
 		w.Raw("x", Use(fx))
 		if fh, ok := h.(*fxHost); ok && (len(fh.fails) > 0 || fh.refreshes > 0) {
 			t.Errorf("%s: %v, %d refreshes", name, fh.fails, fh.refreshes)
@@ -99,7 +99,7 @@ func TestUseTakesTheValuesOfThatRender(t *testing.T) {
 	if pulse.start.IsZero() || !flash.start.IsZero() {
 		t.Fatal("only trigger effects start untriggered")
 	}
-	w := NewWriterCore(func([]string) Resolved { return Resolved{} })
+	w := NewWriterCore(func([]string, P) Resolved { return Resolved{} })
 	pulse.Set("speed", 1)
 	w.Raw("a", Use(pulse))
 	pulse.Set("speed", 2)
@@ -129,7 +129,7 @@ func TestSetStateChangesTheSegment(t *testing.T) {
 	h := &fxHost{set: testEffects(t)}
 	c := NewCtxCore(h, nil)
 	meter := c.Effect("meter")
-	w := NewWriterCore(func([]string) Resolved { return Resolved{} })
+	w := NewWriterCore(func([]string, P) Resolved { return Resolved{} })
 	w.Raw("a", Use(meter))
 	meter.SetState("level", 0.5)
 	w.Raw("a", Use(meter))

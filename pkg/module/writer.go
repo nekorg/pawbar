@@ -9,6 +9,7 @@ package module
 import (
 	"fmt"
 	"image"
+	"maps"
 	"slices"
 	"strings"
 
@@ -133,14 +134,18 @@ type Resolved struct {
 	Glow         *EffectSpec
 	Tooltip      *TooltipSpec
 	Vars         map[string]string
-	TextSize     vaxis.TextSize
-	VAlign       VAlign
-	Font         *FontSpec
+	// Maps is what expressions read as `maps`, nil when the format never
+	// looks
+	Maps     map[string]map[string]any
+	TextSize vaxis.TextSize
+	VAlign   VAlign
+	Font     *FontSpec
 }
 
 // StyleResolver resolves the module's style cascade with extra per-segment
-// states stacked on top. Provided by the runtime.
-type StyleResolver func(extraStates []string) Resolved
+// states stacked on top. data is the segment's, nil for raw text and
+// icons; `when:` states read it. Provided by the runtime.
+type StyleResolver func(extraStates []string, data P) Resolved
 
 // Writer collects a module's render output. One Writer is handed to each
 // Render call; it is not safe for use outside that call.
@@ -194,10 +199,16 @@ func WithCursor(c Cursor) SegOpt {
 // emits the result as one segment.
 func (w *WriterCore) Text(data P, opts ...SegOpt) {
 	o := applyOpts(opts)
-	r := w.resolve(o.states)
+	r := w.resolve(o.states, data)
 	if r.Formatter == nil {
 		w.fail(fmt.Errorf("no format configured"), o, r)
 		return
+	}
+	if r.Maps != nil {
+		withMaps := make(P, len(data)+1)
+		maps.Copy(withMaps, data)
+		withMaps["maps"] = r.Maps
+		data = withMaps
 	}
 	tip := w.renderTooltip(r, data)
 	levels := make([][]Segment, 0, r.Formatter.Levels())
@@ -229,7 +240,7 @@ func (w *WriterCore) Text(data P, opts ...SegOpt) {
 // Raw emits literal text as one rigid segment, still styled by the cascade.
 func (w *WriterCore) Raw(s string, opts ...SegOpt) {
 	o := applyOpts(opts)
-	r := w.resolve(o.states)
+	r := w.resolve(o.states, nil)
 	tip := w.renderTooltip(r, nil)
 	if seg, ok := w.segmentStyled(s, 0, ElideEnd, r.Style, r.TextSize, o, r, nil, tip); ok {
 		w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil, tip)}})
@@ -247,7 +258,7 @@ func (w *WriterCore) Icon(img image.Image, key string, cells int, opts ...SegOpt
 		return
 	}
 	o := applyOpts(opts)
-	r := w.resolve(o.states)
+	r := w.resolve(o.states, nil)
 	shape := r.Shape
 	if o.cursor != nil {
 		shape = o.cursor.Go()
