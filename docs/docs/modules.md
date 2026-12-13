@@ -28,10 +28,10 @@ complete entry and this page is for when you want more than "it works".
 | [`powerprofiles`](#powerprofiles) | power profile via power-profiles-daemon |
 | [`ram`](#ram) | memory usage |
 | [`sessioncontrols`](#sessioncontrols) | lock, logout, shutdown menu |
-| [`title`](#title) | focused window title |
 | [`tray`](#tray) | status notifier tray, with menus |
 | [`volume`](#volume) | default sink volume, plus a device picker |
 | [`wifi`](#wifi) | wifi status via NetworkManager |
+| [`window`](#window) | focused window title |
 | [`ws`](#ws) | workspaces |
 
 Every module also takes the common [block keys](/docs/configuration#blocks)
@@ -566,36 +566,6 @@ on:
 |---|---|
 | `menu` | open the session menu: lock, logout, shutdown, ... (shipped: `right`) |
 
-## `title`
-
-Focused window title (hyprland, i3/sway).
-
-Shipped defaults:
-
-```yaml
-format: "{title~}"
-monitor: self
-states:
-  class: { format: " {class} ", fg: "@black", bg: "@cool" }
-```
-
-| Option | Default | Description |
-|---|---|---|
-| `monitor` | `self` | which window to follow: `self` (the one this bar's monitor is showing) or `focused` (wherever focus is) |
-
-| Placeholder | Description |
-|---|---|
-| `{title}` | focused window title |
-| `{class}` | focused window class |
-
-With `monitor: self` each bar names the window on its own screen, so the
-title stays put when you move focus to the other monitor; `focused` makes
-every bar mirror the focused window, as pawbar did before.
-
-| State | Shipped styling | When |
-|---|---|---|
-| `class` | chip styling (see above) | per-segment state on the window-class chip rendered before the title |
-
 ## `tray`
 
 Status-notifier item tray.
@@ -728,6 +698,36 @@ A detail toggle plus interface on hover:
     on:
       left: { cycle: [detail] }
 ```
+
+## `window`
+
+Focused window title (hyprland, i3/sway).
+
+Shipped defaults:
+
+```yaml
+format: "{title~}"
+monitor: self
+states:
+  class: { format: " {class} ", fg: "@black", bg: "@cool" }
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `monitor` | `self` | which window to follow: `self` (the one this bar's monitor is showing) or `focused` (wherever focus is) |
+
+| Placeholder | Description |
+|---|---|
+| `{title}` | focused window title |
+| `{class}` | focused window class |
+
+With `monitor: self` each bar names the window on its own screen, so the
+title stays put when you move focus to the other monitor; `focused` makes
+every bar mirror the focused window, as pawbar did before.
+
+| State | Shipped styling | When |
+|---|---|---|
+| `class` | chip styling (see above) | per-segment state on the window-class chip rendered before the title |
 
 ## `ws`
 

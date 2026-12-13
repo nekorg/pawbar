@@ -277,7 +277,7 @@ takes the same keys as the root document and applies over it:
 ```yaml
 bar:
   layout: { gap: " " }
-left:  [ws, title]
+left:  [ws, window]
 right: [volume, clock]
 
 outputs:
@@ -300,7 +300,7 @@ since it can never apply.
 
 Modules that mean something different per screen follow their bar's
 monitor: [`ws`](/docs/modules#ws) shows that monitor's workspaces and
-[`title`](/docs/modules#title) its focused window. Menus open on the
+[`window`](/docs/modules#window) its focused window. Menus open on the
 monitor they were clicked from, at its scale.
 
 # Modules

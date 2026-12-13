@@ -17,7 +17,7 @@ what you want different:
 ```yaml
 left:
   - ws
-  - title
+  - window
 middle:
   - clock:
       format: "{time:%a %H:%M}"

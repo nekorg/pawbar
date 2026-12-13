@@ -47,7 +47,7 @@ func DefaultFixture() *Fixture {
 					{Region: "5", States: []string{"empty"}, Data: wsData(5, 0)},
 				},
 			},
-			"title": {
+			"window": {
 				Data: map[string]any{
 					"title": "pawbar - visual architecture - Neovim",
 					"class": "kitty",

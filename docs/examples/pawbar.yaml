@@ -9,7 +9,7 @@ bar:
 left:
   - ws
   - gap: ""
-  - title
+  - window
 middle:
   - clock:
       format: "{time:%a %H:%M}"

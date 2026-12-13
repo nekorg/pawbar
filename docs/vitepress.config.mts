@@ -56,10 +56,10 @@ export default defineConfig({
           { text: 'Power Profiles', link: '#powerprofiles' },
           { text: 'RAM', link: '#ram' },
           { text: 'Session Controls', link: '#sessioncontrols' },
-          { text: 'Window Title', link: '#title' },
           { text: 'Tray', link: '#tray' },
           { text: 'Volume', link: '#volume' },
           { text: 'Wi-Fi', link: '#wifi' },
+          { text: 'Window', link: '#window' },
           { text: 'Workspace', link: '#ws' },
         ]
       },

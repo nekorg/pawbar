@@ -4,7 +4,7 @@
 //
 // SPDX-License-Identifier: bsd
 
-package title
+package window
 
 import (
 	"fmt"
@@ -32,12 +32,12 @@ const (
 	monitorFocused = "focused"
 )
 
-type titleModule struct {
+type windowModule struct {
 	b   backend
 	win Window
 }
 
-func (m *titleModule) Init(ctx *module.Ctx[Options]) error {
+func (m *windowModule) Init(ctx *module.Ctx[Options]) error {
 	// the backend is wired to one monitor for its lifetime; a bar that
 	// moved to another output is a new bar anyway
 	self := ctx.Monitor().Name
@@ -53,7 +53,7 @@ func (m *titleModule) Init(ctx *module.Ctx[Options]) error {
 	return nil
 }
 
-func (m *titleModule) source() module.Source[Window] {
+func (m *windowModule) source() module.Source[Window] {
 	return module.NewSource(func(emit func(Window)) (module.Conn, error) {
 		sig := m.b.Events()
 		done := make(chan struct{})
@@ -76,7 +76,7 @@ func (m *titleModule) source() module.Source[Window] {
 
 // selectBackend picks the compositor backend. self is the output the
 // module follows, "" for whichever monitor has focus.
-func (m *titleModule) selectBackend(ctx module.Context, self string) error {
+func (m *windowModule) selectBackend(ctx module.Context, self string) error {
 	switch {
 	case os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") != "":
 		svc, err := hypr.Use(ctx)
@@ -98,13 +98,13 @@ func (m *titleModule) selectBackend(ctx module.Context, self string) error {
 	return nil
 }
 
-func (m *titleModule) Stop(*module.Ctx[Options]) {
+func (m *windowModule) Stop(*module.Ctx[Options]) {
 	if m.b != nil {
 		m.b.Close()
 	}
 }
 
-func (m *titleModule) Render(w *module.Writer[data]) {
+func (m *windowModule) Render(w *module.Writer[data]) {
 	d := data{Title: m.win.Title, Class: m.win.Class}
 	if m.win.Class != "" {
 		w.Text(d, module.States(classChip.Name))

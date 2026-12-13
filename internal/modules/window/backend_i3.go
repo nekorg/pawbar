@@ -4,7 +4,7 @@
 //
 // SPDX-License-Identifier: bsd
 
-package title
+package window
 
 import (
 	"sync"
@@ -65,7 +65,7 @@ func (b *i3Backend) Close() {
 }
 
 func (b *i3Backend) loop() {
-	defer logging.Recover("title.i3.loop")
+	defer logging.Recover("window.i3.loop")
 	for {
 		select {
 		case <-b.done:
@@ -75,14 +75,14 @@ func (b *i3Backend) loop() {
 				b.refresh()
 				b.signal()
 			} else {
-				logging.Log.Debug().Msgf("title: i3: unknown event on window event channel: %v", e)
+				logging.Log.Debug().Msgf("window: i3: unknown event on window event channel: %v", e)
 			}
 		case e := <-b.ev2:
 			if _, ok := e.(i3.I3Event); ok {
 				b.refresh()
 				b.signal()
 			} else {
-				logging.Log.Debug().Msgf("title: i3: unknown event type on workspace event channel: %v", e)
+				logging.Log.Debug().Msgf("window: i3: unknown event type on workspace event channel: %v", e)
 			}
 		}
 	}

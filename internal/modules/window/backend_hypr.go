@@ -4,7 +4,7 @@
 //
 // SPDX-License-Identifier: bsd
 
-package title
+package window
 
 import (
 	"strings"
@@ -84,7 +84,7 @@ func (b *hyprBackend) Close() {
 // the focused monitor — so it is queried rather than tracked, with the
 // one exception of a title change on the window already on show.
 func (b *hyprBackend) loop() {
-	defer logging.Recover("title.hypr.loop")
+	defer logging.Recover("window.hypr.loop")
 	var timer *time.Timer
 	var timerC <-chan time.Time
 	for {
@@ -135,7 +135,7 @@ func (b *hyprBackend) retitle(data string) bool {
 func (b *hyprBackend) refresh() {
 	monitors, err := hypr.GetMonitors()
 	if err != nil {
-		logging.Log.Warn().Msgf("title: hypr: monitors query: %v", err)
+		logging.Log.Warn().Msgf("window: hypr: monitors query: %v", err)
 		return
 	}
 	mon, ok := pickMonitor(monitors, b.self)
@@ -151,12 +151,12 @@ func (b *hyprBackend) refresh() {
 
 	workspaces, err := hypr.GetWorkspaces()
 	if err != nil {
-		logging.Log.Warn().Msgf("title: hypr: workspaces query: %v", err)
+		logging.Log.Warn().Msgf("window: hypr: workspaces query: %v", err)
 		return
 	}
 	clients, err := hypr.GetClients()
 	if err != nil {
-		logging.Log.Warn().Msgf("title: hypr: clients query: %v", err)
+		logging.Log.Warn().Msgf("window: hypr: clients query: %v", err)
 		return
 	}
 

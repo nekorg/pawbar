@@ -4,7 +4,7 @@
 //
 // SPDX-License-Identifier: bsd
 
-package title
+package window
 
 import (
 	_ "embed"
@@ -12,7 +12,7 @@ import (
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
-//go:embed title.yaml
+//go:embed window.yaml
 var defaults []byte
 
 type Options struct {
@@ -31,8 +31,8 @@ type data struct {
 var classChip = module.State("class", "the window-class chip segment")
 
 func init() {
-	module.Define(func() *titleModule { return &titleModule{} }, module.Def{
-		Name:     "title",
+	module.Define(func() *windowModule { return &windowModule{} }, module.Def{
+		Name:     "window",
 		Doc:      "focused window title (hyprland, i3/sway)",
 		States:   []module.StateDef{classChip},
 		Defaults: defaults,
