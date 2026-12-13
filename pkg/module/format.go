@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/itchyny/timefmt-go"
@@ -184,6 +185,9 @@ func plainBrace(body string) (t ftok, ok bool, err error) {
 		if werr != nil || w <= 0 {
 			if _, perr := parseElide(weight); perr == nil {
 				return ftok{}, true, fmt.Errorf("the ellipsis position goes after a comma: {%s~,%s}", base, weight)
+			}
+			if strings.IndexFunc(weight, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' }) >= 0 {
+				return ftok{}, true, fmt.Errorf("~ only goes on a plain name; wrap an expression in shrink() instead: {shrink(%s | ...)}", base)
 			}
 			return ftok{}, true, fmt.Errorf("shrink weight %q must be a positive integer", weight)
 		}

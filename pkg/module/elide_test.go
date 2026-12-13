@@ -66,9 +66,11 @@ func TestElideSpecStillApplies(t *testing.T) {
 func TestElideErrors(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
-		`{title~middle}`:    "goes after a comma",
-		`{title~,sideways}`: "must be start, middle or end",
-		`{title~0,middle}`:  "positive integer",
+		`{title~middle}`:                      "goes after a comma",
+		`{title~,sideways}`:                   "must be start, middle or end",
+		`{title~0,middle}`:                    "positive integer",
+		`{title~ | trimSuffix(' - Firefox')}`: "wrap an expression in shrink()",
+		`{title~|upper()}`:                    "wrap an expression in shrink()",
 	}
 	for src, want := range cases {
 		_, err := CompileFormat(src)
