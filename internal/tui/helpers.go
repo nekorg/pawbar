@@ -506,7 +506,7 @@ func splitSegmentRows(segs []module.Segment, maxRows int) [][]module.Segment {
 				continue
 			}
 			sub := seg
-			sub.Content = module.Text{S: p, Shrink: txt.Shrink}
+			sub.Content = module.Text{S: p, Shrink: txt.Shrink, Elide: txt.Elide}
 			rows[len(rows)-1] = append(rows[len(rows)-1], sub)
 		}
 	}
@@ -627,6 +627,7 @@ func (lay *Layout) rowRuns(side, idx int, spacer bool, groups []int, innerGroup 
 					out = append(out, run{
 						cells:  tagCells(cells, seg.Effects, seg.HoverGlow, groups, seg.Active, seg.Tooltip),
 						shrink: c.Shrink,
+						elide:  c.Elide,
 					})
 					i = j
 					continue
@@ -636,6 +637,7 @@ func (lay *Layout) rowRuns(side, idx int, spacer bool, groups []int, innerGroup 
 			out = append(out, run{
 				cells:  tagCells(lay.textSegCells(c.S, seg, hit, true, spacer, runRows), seg.Effects, seg.HoverGlow, groups, seg.Active, seg.Tooltip),
 				shrink: c.Shrink,
+				elide:  c.Elide,
 			})
 		default:
 			i++
@@ -1139,6 +1141,50 @@ func (lay *Layout) trimEnd(cells []cell, w int, ellipsis bool) []cell {
 		trim = lay.withEllipsisBefore(trim)
 	}
 	return trim
+}
+
+// trimMiddle keeps both ends of cells in w columns, the head getting the
+// odd column, with the ellipsis between them. a shaped run is one image
+// with nowhere to put a hole, so it falls back to cutting the tail.
+func (lay *Layout) trimMiddle(cells []cell, w int, ellipsis bool) []cell {
+	if w <= 0 {
+		return nil
+	}
+	if totalWidth(cells) <= w {
+		return cells
+	}
+	for _, c := range cells {
+		if c.txt != nil {
+			return lay.trimStart(cells, w, ellipsis)
+		}
+	}
+	if ellipsis {
+		if lay.ellipsisWidth >= w {
+			return nil
+		}
+		w -= lay.ellipsisWidth
+	}
+	headW := (w + 1) / 2
+	acc, end := 0, 0
+	for ; end < len(cells) && acc+cellCols(cells[end]) <= headW; end++ {
+		acc += cellCols(cells[end])
+	}
+	tailW := w - acc
+	acc = 0
+	start := len(cells)
+	for start > end && acc+cellCols(cells[start-1]) <= tailW {
+		start--
+		acc += cellCols(cells[start])
+	}
+	out := clone(cells[:end])
+	if ellipsis {
+		if len(out) > 0 {
+			out = append(out, lay.plainEllipsisFor(out[len(out)-1])...)
+		} else {
+			out = append(out, lay.ellipsisCells...)
+		}
+	}
+	return append(out, cells[start:]...)
 }
 
 func clone(src []cell) []cell {

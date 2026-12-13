@@ -9,8 +9,10 @@ package module
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/expr-lang/expr"
@@ -54,18 +56,29 @@ var exprFuncs = []expr.Option{
 	}),
 	expr.Function("shrink", func(args ...any) (any, error) {
 		weight := 1
-		switch len(args) {
-		case 1:
-		case 2:
+		elide := ElideEnd
+		if len(args) < 1 || len(args) > 3 {
+			return nil, fmt.Errorf("shrink: want (value), (value, weight) or (value, weight, position), got %d arguments", len(args))
+		}
+		if len(args) >= 2 {
 			w, ok := toInt(args[1])
 			if !ok || w <= 0 {
 				return nil, fmt.Errorf("shrink: weight must be a positive integer, got %v", args[1])
 			}
 			weight = w
-		default:
-			return nil, fmt.Errorf("shrink: want (value) or (value, weight), got %d arguments", len(args))
 		}
-		return markOpen + "W" + strconv.Itoa(weight) + markEnd + valueText(args[0]) + markOpen + "w", nil
+		if len(args) == 3 {
+			pos, ok := args[2].(string)
+			if !ok {
+				return nil, fmt.Errorf("shrink: position must be a string, got %T", args[2])
+			}
+			e, err := parseElide(pos)
+			if err != nil {
+				return nil, fmt.Errorf("shrink: %w", err)
+			}
+			elide = e
+		}
+		return markOpen + "W" + strconv.Itoa(weight) + "," + strconv.Itoa(int(elide)) + markEnd + valueText(args[0]) + markOpen + "w", nil
 	}),
 	expr.Function("style", func(args ...any) (any, error) {
 		if len(args) != 2 {
@@ -79,6 +92,24 @@ var exprFuncs = []expr.Option{
 			return nil, fmt.Errorf("style: %w", err)
 		}
 		return markOpen + "S" + spec + markEnd + valueText(args[0]) + markOpen + "s", nil
+	}),
+	expr.Function("sub", func(args ...any) (any, error) {
+		if len(args) != 3 {
+			return nil, fmt.Errorf("sub: want (value, regex, replacement), got %d arguments", len(args))
+		}
+		pat, ok := args[1].(string)
+		if !ok {
+			return nil, fmt.Errorf("sub: regex must be a string, got %T", args[1])
+		}
+		repl, ok := args[2].(string)
+		if !ok {
+			return nil, fmt.Errorf("sub: replacement must be a string, got %T", args[2])
+		}
+		re, err := cachedRegexp(pat)
+		if err != nil {
+			return nil, fmt.Errorf("sub: %w", err)
+		}
+		return re.ReplaceAllString(valueText(args[0]), repl), nil
 	}),
 	expr.Function("clamp", func(args ...any) (any, error) {
 		if len(args) != 3 {
@@ -96,7 +127,23 @@ var exprFuncs = []expr.Option{
 	}),
 }
 
-var exprFuncNames = map[string]bool{"fmt": true, "shrink": true, "style": true, "clamp": true}
+var exprFuncNames = map[string]bool{"fmt": true, "shrink": true, "style": true, "clamp": true, "sub": true}
+
+// regexes compiled by sub, keyed by pattern. a title changes every few
+// seconds and recompiling each time is waste
+var regexCache sync.Map
+
+func cachedRegexp(pat string) (*regexp.Regexp, error) {
+	if re, ok := regexCache.Load(pat); ok {
+		return re.(*regexp.Regexp), nil
+	}
+	re, err := regexp.Compile(pat)
+	if err != nil {
+		return nil, fmt.Errorf("bad regex %q: %s", pat, strings.TrimPrefix(err.Error(), "error parsing regexp: "))
+	}
+	regexCache.Store(pat, re)
+	return re, nil
+}
 
 // compileExpr compiles an expression. A bare identifier always means the
 // placeholder, even when a builtin shares its name (backlight's max).
@@ -120,6 +167,11 @@ func compileExpr(src string) (*expression, error) {
 			opts = append(opts, expr.DisableBuiltin(name))
 		}
 		e.vars = append(e.vars, name)
+	}
+	for _, pat := range scan.regexes {
+		if _, err := cachedRegexp(pat); err != nil {
+			return nil, fmt.Errorf("sub: %w", err)
+		}
 	}
 	e.timeSpecs = scan.timeSpecs
 	prog, err := expr.Compile(src, opts...)
@@ -151,6 +203,8 @@ type identScan struct {
 	called    map[string]bool
 	bound     map[string]bool
 	timeSpecs []string
+	// literal sub() patterns, checked at compile time
+	regexes []string
 }
 
 func newIdentScan() *identScan {
@@ -170,6 +224,11 @@ func (s *identScan) Visit(n *ast.Node) {
 			if id.Value == "fmt" && len(v.Arguments) == 2 {
 				if lit, ok := v.Arguments[1].(*ast.StringNode); ok && strings.Contains(lit.Value, "%") {
 					s.timeSpecs = append(s.timeSpecs, lit.Value)
+				}
+			}
+			if id.Value == "sub" && len(v.Arguments) == 3 {
+				if lit, ok := v.Arguments[1].(*ast.StringNode); ok {
+					s.regexes = append(s.regexes, lit.Value)
 				}
 			}
 		}

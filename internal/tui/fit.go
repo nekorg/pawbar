@@ -6,13 +6,16 @@
 
 package tui
 
+import "github.com/nekorg/pawbar/pkg/module"
+
 // run is one laid-out segment: its cells, plus the flex weight that says
-// how readily it gives up columns. shrink 0 is rigid — icons, separators,
-// the literal text around a placeholder.
+// how readily it gives up columns and which end goes. shrink 0 is rigid:
+// icons, separators, the literal text around a placeholder.
 type run struct {
 	cells  []cell
 	grid   [][]cell
 	shrink int
+	elide  module.Elide
 }
 
 func (r run) width() int {
@@ -144,7 +147,14 @@ func (lay *Layout) shrinkSide(runs []run, budget int) bool {
 				r.grid = ng
 				r.cells = ng[0]
 			} else {
-				r.cells = lay.trimStart(r.cells, alloc[i], lay.useEllipsis)
+				switch r.elide {
+				case module.ElideStart:
+					r.cells = lay.trimEnd(r.cells, alloc[i], lay.useEllipsis)
+				case module.ElideMiddle:
+					r.cells = lay.trimMiddle(r.cells, alloc[i], lay.useEllipsis)
+				default:
+					r.cells = lay.trimStart(r.cells, alloc[i], lay.useEllipsis)
+				}
 			}
 		}
 		fitted += alloc[i]

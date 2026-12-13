@@ -30,7 +30,32 @@ type P map[string]any
 type Part struct {
 	Text   string
 	Shrink int
-	Style  StyleDelta
+	// Elide is where the ellipsis goes when an elastic part is cut
+	Elide Elide
+	Style StyleDelta
+}
+
+// Elide is the end of an elastic run that gives way: the default cuts the
+// tail, start keeps the tail, middle keeps both ends.
+type Elide uint8
+
+const (
+	ElideEnd Elide = iota
+	ElideStart
+	ElideMiddle
+)
+
+var elideNames = []string{"end", "start", "middle"}
+
+func (e Elide) String() string { return elideNames[e] }
+
+func parseElide(s string) (Elide, error) {
+	for i, n := range elideNames {
+		if s == n {
+			return Elide(i), nil
+		}
+	}
+	return 0, fmt.Errorf("ellipsis position %q must be start, middle or end", s)
 }
 
 // Formatter renders placeholder data to the text shown in the bar.
@@ -57,6 +82,7 @@ type Formatter interface {
 //	{name:spec}     placeholder formatted with spec
 //	{name~}         placeholder, elastic with weight 1
 //	{name~2}        placeholder, elastic with weight 2
+//	{name~2,middle} elastic, cut in the middle (start, middle or end)
 //	{expr}          any expr-lang expression over the placeholders
 //	[style] [/]     inline style tags
 //	{{ }} [[ ]]     literal braces and brackets
@@ -64,9 +90,9 @@ type Formatter interface {
 // For time.Time values the spec is a strftime layout ({time:%H:%M}).
 // For everything else the spec is a printf spec without the leading '%':
 // a trailing letter is used as the verb ({load:.2f}), otherwise the verb
-// is inferred ({vol:3} -> %3v). The two combine: {title~2:.60s}. Specs and
-// weights only go on plain names; inside expressions use fmt(v, spec),
-// shrink(s, weight) and style(s, spec).
+// is inferred ({vol:3} -> %3v). The two combine: {title~2,middle:.60s}.
+// Specs and weights only go on plain names; inside expressions use
+// fmt(v, spec), shrink(s, weight, position) and style(s, spec).
 //
 // A Format may hold several levels (compiled from a yaml list), widest
 // first; the layout steps down them when space runs out.
@@ -80,6 +106,7 @@ type ftok struct {
 	name   string
 	spec   string
 	shrink int // flex weight; 0 for rigid pieces and literals
+	elide  Elide
 	x      *expression
 	style  StyleDelta
 }
@@ -138,25 +165,36 @@ func braceEnd(s string, open int) int {
 	return -1
 }
 
-// plainBrace splits a brace body of the shortcut form name[~w][:spec].
-// ok is false when the body is an expression.
-func plainBrace(body string) (name, spec string, shrink int, ok bool, err error) {
-	name, spec, _ = strings.Cut(body, ":")
-	base, weight, marked := strings.Cut(name, "~")
+// plainBrace splits a brace body of the shortcut form
+// name[~[w][,position]][:spec]. ok is false when the body is an expression.
+func plainBrace(body string) (t ftok, ok bool, err error) {
+	name, spec, _ := strings.Cut(body, ":")
+	base, mark, marked := strings.Cut(name, "~")
 	if !isIdent(base) {
-		return "", "", 0, false, nil
+		return ftok{}, false, nil
 	}
-	if marked {
-		shrink = 1
-		if weight != "" {
-			w, werr := strconv.Atoi(weight)
-			if werr != nil || w <= 0 {
-				return "", "", 0, true, fmt.Errorf("shrink weight %q must be a positive integer", weight)
+	t = ftok{name: base, spec: spec}
+	if !marked {
+		return t, true, nil
+	}
+	t.shrink = 1
+	weight, pos, hasPos := strings.Cut(mark, ",")
+	if weight != "" {
+		w, werr := strconv.Atoi(weight)
+		if werr != nil || w <= 0 {
+			if _, perr := parseElide(weight); perr == nil {
+				return ftok{}, true, fmt.Errorf("the ellipsis position goes after a comma: {%s~,%s}", base, weight)
 			}
-			shrink = w
+			return ftok{}, true, fmt.Errorf("shrink weight %q must be a positive integer", weight)
+		}
+		t.shrink = w
+	}
+	if hasPos {
+		if t.elide, err = parseElide(pos); err != nil {
+			return ftok{}, true, err
 		}
 	}
-	return base, spec, shrink, true, nil
+	return t, true, nil
 }
 
 func isIdent(s string) bool {
@@ -252,12 +290,12 @@ func compileTokens(s string) ([]ftok, error) {
 }
 
 func compileBrace(body string) (ftok, error) {
-	name, spec, shrink, plain, err := plainBrace(body)
+	tok, plain, err := plainBrace(body)
 	if err != nil {
 		return ftok{}, err
 	}
 	if plain {
-		return ftok{name: name, spec: spec, shrink: shrink}, nil
+		return tok, nil
 	}
 	src := strings.TrimSpace(body)
 	switch {
@@ -427,7 +465,7 @@ func (f *Format) RenderParts(level int, data P) ([]Part, error) {
 				writeRigid(failMark, t.style)
 				continue
 			}
-			write(Part{Text: s, Shrink: t.shrink, Style: t.style})
+			write(Part{Text: s, Shrink: t.shrink, Elide: t.elide, Style: t.style})
 		default:
 			writeRigid(t.lit, t.style)
 		}
@@ -511,7 +549,7 @@ func StrftimeGranularity(layout string) time.Duration {
 
 // in-band markers the shrink and style functions wrap their text in:
 //
-//	\x00W<weight>\x01 ... \x00w
+//	\x00W<weight>,<elide>\x01 ... \x00w
 //	\x00S<spec>\x01   ... \x00s
 const (
 	markOpen = "\x00"
@@ -530,12 +568,16 @@ func splitMarks(s string) []Part {
 
 	var out []Part
 	var lit strings.Builder
-	var shrinkStack []int
+	type elastic struct {
+		w int
+		e Elide
+	}
+	var shrinkStack []elastic
 	var styleStack []StyleDelta
 
-	curShrink := func() int {
+	curShrink := func() elastic {
 		if len(shrinkStack) == 0 {
-			return 0
+			return elastic{}
 		}
 		return shrinkStack[len(shrinkStack)-1]
 	}
@@ -547,7 +589,8 @@ func splitMarks(s string) []Part {
 	}
 	flush := func() {
 		if lit.Len() > 0 {
-			out = append(out, Part{Text: lit.String(), Shrink: curShrink(), Style: curStyle()})
+			el := curShrink()
+			out = append(out, Part{Text: lit.String(), Shrink: el.w, Elide: el.e, Style: curStyle()})
 			lit.Reset()
 		}
 	}
@@ -577,14 +620,16 @@ func splitMarks(s string) []Part {
 				i += 2
 				continue
 			}
-			w, err := strconv.Atoi(s[i+2 : i+2+end])
-			if err != nil || w <= 0 {
+			ws, es, _ := strings.Cut(s[i+2:i+2+end], ",")
+			w, err := strconv.Atoi(ws)
+			e, eerr := strconv.Atoi(es)
+			if err != nil || w <= 0 || eerr != nil || e < 0 || e >= len(elideNames) {
 				bad = true
 				i += 2
 				continue
 			}
 			flush()
-			shrinkStack = append(shrinkStack, w)
+			shrinkStack = append(shrinkStack, elastic{w, Elide(e)})
 			i = i + 2 + end + 1
 		case 'w':
 			if len(shrinkStack) == 0 {

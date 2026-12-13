@@ -79,6 +79,8 @@ type Text struct {
 	// proportion to the weight, fairly against the other elastic runs on
 	// the bar) before it truncates anything rigid. See format.Part.
 	Shrink int
+	// Elide is which end gives way when the layout shortens the run
+	Elide Elide
 }
 
 func (Text) isContent() {}
@@ -214,7 +216,7 @@ func (w *WriterCore) Text(data P, opts ...SegOpt) {
 			if p.Style.HasTextSize {
 				ts = p.Style.TextSize
 			}
-			if seg, ok := w.segmentStyled(p.Text, p.Shrink, st, ts, o, r, data, tip); ok {
+			if seg, ok := w.segmentStyled(p.Text, p.Shrink, p.Elide, st, ts, o, r, data, tip); ok {
 				segs = append(segs, seg)
 			}
 		}
@@ -229,7 +231,7 @@ func (w *WriterCore) Raw(s string, opts ...SegOpt) {
 	o := applyOpts(opts)
 	r := w.resolve(o.states)
 	tip := w.renderTooltip(r, nil)
-	if seg, ok := w.segmentStyled(s, 0, r.Style, r.TextSize, o, r, nil, tip); ok {
+	if seg, ok := w.segmentStyled(s, 0, ElideEnd, r.Style, r.TextSize, o, r, nil, tip); ok {
 		w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil, tip)}})
 	}
 }
@@ -301,10 +303,10 @@ func (w *WriterCore) padSegments(segs []Segment, o segOpts, r Resolved, data P, 
 		var pL, pR Segment
 		var hasL, hasR bool
 		if !pad.Left.Px && pad.Left.Value > 0 {
-			pL, hasL = w.segmentStyled(strings.Repeat(" ", pad.Left.Value), 0, r.Style, 0, o, r, data, tip)
+			pL, hasL = w.segmentStyled(strings.Repeat(" ", pad.Left.Value), 0, ElideEnd, r.Style, 0, o, r, data, tip)
 		}
 		if !pad.Right.Px && pad.Right.Value > 0 {
-			pR, hasR = w.segmentStyled(strings.Repeat(" ", pad.Right.Value), 0, r.Style, 0, o, r, data, tip)
+			pR, hasR = w.segmentStyled(strings.Repeat(" ", pad.Right.Value), 0, ElideEnd, r.Style, 0, o, r, data, tip)
 		}
 		var rows [][]Segment
 		cur := []Segment{}
@@ -322,7 +324,7 @@ func (w *WriterCore) padSegments(segs []Segment, o segOpts, r Resolved, data P, 
 				}
 				if p != "" {
 					sub := s
-					sub.Content = Text{S: p, Shrink: t.Shrink}
+					sub.Content = Text{S: p, Shrink: t.Shrink, Elide: t.Elide}
 					cur = append(cur, sub)
 				}
 			}
@@ -345,12 +347,12 @@ func (w *WriterCore) padSegments(segs []Segment, o segOpts, r Resolved, data P, 
 		segs = out
 	} else {
 		if !pad.Left.Px && pad.Left.Value > 0 {
-			if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Left.Value), 0, r.Style, 0, o, r, data, tip); ok {
+			if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Left.Value), 0, ElideEnd, r.Style, 0, o, r, data, tip); ok {
 				segs = append([]Segment{pseg}, segs...)
 			}
 		}
 		if !pad.Right.Px && pad.Right.Value > 0 {
-			if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Right.Value), 0, r.Style, 0, o, r, data, tip); ok {
+			if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Right.Value), 0, ElideEnd, r.Style, 0, o, r, data, tip); ok {
 				segs = append(segs, pseg)
 			}
 		}
@@ -396,7 +398,7 @@ func applyOpts(opts []SegOpt) segOpts {
 }
 
 // segmentStyled builds one text segment; empty text emits nothing.
-func (w *WriterCore) segmentStyled(text string, shrink int, style vaxis.Style, ts vaxis.TextSize, o segOpts, r Resolved, data P, tip *TooltipContent) (Segment, bool) {
+func (w *WriterCore) segmentStyled(text string, shrink int, elide Elide, style vaxis.Style, ts vaxis.TextSize, o segOpts, r Resolved, data P, tip *TooltipContent) (Segment, bool) {
 	if text == "" {
 		return Segment{}, false
 	}
@@ -412,7 +414,7 @@ func (w *WriterCore) segmentStyled(text string, shrink int, style vaxis.Style, t
 		Style:     style,
 		Region:    o.region,
 		Shape:     shape,
-		Content:   Text{S: text, Shrink: shrink},
+		Content:   Text{S: text, Shrink: shrink, Elide: elide},
 		Effects:   fx,
 		HoverGlow: r.Glow,
 		Active:    isActiveStates(o.states),
@@ -429,7 +431,7 @@ func (w *WriterCore) fixed(seg Segment) {
 }
 
 func (w *WriterCore) emit(text string, shrink int, o segOpts, r Resolved) {
-	if seg, ok := w.segmentStyled(text, shrink, r.Style, r.TextSize, o, r, nil, nil); ok {
+	if seg, ok := w.segmentStyled(text, shrink, ElideEnd, r.Style, r.TextSize, o, r, nil, nil); ok {
 		w.fixed(seg)
 	}
 }
