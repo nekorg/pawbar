@@ -826,6 +826,10 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 			}
 			fires = l.clicks.press(btn, count, t, binds, ev.XPixel, ev.YPixel, now)
 		} else {
+			// a grabbed release off the bar still names the nearest cell
+			if ev.Outside {
+				t = clickTarget{}
+			}
 			fires = l.clicks.release(btn, t, t != (clickTarget{}), now)
 		}
 		if l.runClicks(fires) {
