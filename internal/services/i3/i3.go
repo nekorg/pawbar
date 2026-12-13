@@ -113,6 +113,11 @@ type I3Node struct {
 	WindowProperties *WindowProperties `json:"window_properties"`
 	Name             string            `json:"name"`
 	AppId            string            `json:"app_id"`
+	// sway only: pid, and shell is xwayland or xdg_shell
+	Pid    int    `json:"pid"`
+	Shell  string `json:"shell"`
+	Sticky bool   `json:"sticky"`
+	Layout string `json:"layout"`
 }
 
 type Container struct {
@@ -441,104 +446,123 @@ func GetActiveWorkspace() (Workspace, error) {
 	return Workspace{}, nil
 }
 
-var isSway = os.Getenv("SWAYSOCK") != ""
-
-func GetTitleClass() (string, string) {
-	conn, err := connectToI3()
-	if err != nil {
-		logging.Log.Error().Msgf("i3: %v", err)
-		return "", ""
-	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(5 * time.Second))
-
-	if err := sendI3Message(conn, msgTypeGetTree, []byte("")); err != nil {
-		logging.Log.Error().Msgf("i3: %v", err)
-		return "", ""
-	}
-
-	_, eventPayload, err := readResponse(conn)
-	if err != nil {
-		logging.Log.Error().Msgf("i3: %v", err)
-		return "", ""
-	}
-
-	var root I3Node
-	if err := json.Unmarshal(eventPayload, &root); err != nil {
-		logging.Log.Error().Msgf("i3: parsing tree: %v", err)
-		return "", ""
-	}
-
-	var focusedProps *WindowProperties
-	var appid, name string
-
-	var findFocused func(n *I3Node)
-	findFocused = func(n *I3Node) {
-		if focusedProps != nil {
-			return
-		}
-		if n.Focused && isSway {
-			appid = n.AppId
-			name = n.Name
-			return
-		}
-
-		if n.Focused && n.WindowProperties != nil {
-			focusedProps = n.WindowProperties
-			return
-		}
-		for i := range n.Nodes {
-			findFocused(&n.Nodes[i])
-		}
-		for i := range n.FloatingNodes {
-			findFocused(&n.FloatingNodes[i])
-		}
-	}
-	findFocused(&root)
-
-	if isSway {
-		return appid, name
-	}
-
-	if focusedProps == nil {
-		return "", ""
-	}
-
-	return focusedProps.Class, focusedProps.Title
+// WindowInfo is what the tree says about one window.
+type WindowInfo struct {
+	Class      string
+	Title      string
+	Workspace  string
+	Pid        int
+	Xwayland   bool
+	Floating   bool
+	Fullscreen bool
+	Sticky     bool
+	// Tabbed is a window in a tabbed or stacked container
+	Tabbed bool
 }
 
-// GetTitleClassOn returns the class and title of the window one output is
-// showing, focused or not. Every container lists its children in focus
-// order, so the window on screen is found by following that order down
-// from the output instead of looking for the focused flag, which only the
-// focused output has.
-func GetTitleClassOn(output string) (string, string) {
+// WindowOn returns the window an output is showing, focused or not, or
+// the focused window when output is "". ok is false for an empty
+// workspace. Every container lists its children in focus order, so the
+// window on screen is found by following that order down from the output
+// instead of looking for the focused flag, which only the focused output
+// has.
+func WindowOn(output string) (w WindowInfo, ok bool, err error) {
 	payload, err := roundTrip(msgTypeGetTree, nil)
 	if err != nil {
-		logging.Log.Error().Msgf("i3: %v", err)
-		return "", ""
+		return w, false, err
 	}
 	var root I3Node
 	if err := json.Unmarshal(payload, &root); err != nil {
-		logging.Log.Error().Msgf("i3: parsing tree: %v", err)
-		return "", ""
+		return w, false, fmt.Errorf("parsing tree: %w", err)
 	}
+	var leaf *I3Node
+	if output == "" {
+		leaf = findFocused(&root)
+	} else if out := findOutput(&root, output); out != nil {
+		leaf = out
+	}
+	if leaf == nil {
+		return w, false, nil
+	}
+	leaf = followFocus(leaf)
+	if leaf.Type == "workspace" || leaf.Type == "output" || leaf.Type == "root" {
+		return w, false, nil
+	}
+	path := pathTo(&root, leaf)
+	if path == nil {
+		return w, false, nil
+	}
+	return describeWindow(path), true, nil
+}
 
-	node := findOutput(&root, output)
-	if node == nil {
-		return "", ""
+// describeWindow reads a window off the path from the root to it
+func describeWindow(path []*I3Node) WindowInfo {
+	leaf := path[len(path)-1]
+	w := WindowInfo{
+		Title:      leaf.Name,
+		Class:      leaf.AppId,
+		Pid:        leaf.Pid,
+		Xwayland:   leaf.Shell == "xwayland",
+		Fullscreen: leaf.FullscreenMode > 0,
+		Sticky:     leaf.Sticky,
 	}
-	leaf := followFocus(node)
-	if leaf == nil || leaf.Type == "workspace" || leaf.Type == "output" {
-		return "", "" // an empty workspace
+	if p := leaf.WindowProperties; p != nil {
+		// i3, and x11 windows under sway, have no app_id
+		if w.Class == "" {
+			w.Class = p.Class
+		}
+		if p.Title != "" {
+			w.Title = p.Title
+		}
 	}
-	if isSway {
-		return leaf.AppId, leaf.Name
+	for i, n := range path {
+		switch {
+		case n.Type == "workspace":
+			w.Workspace = n.Name
+		case n.Type == "floating_con":
+			w.Floating = true
+		}
+		if i == len(path)-2 && (n.Layout == "tabbed" || n.Layout == "stacked") {
+			w.Tabbed = true
+		}
+		// i3 puts sticky on the floating wrapper, sway on the window
+		if n.Sticky && n.Type == "floating_con" {
+			w.Sticky = true
+		}
 	}
-	if leaf.WindowProperties == nil {
-		return "", ""
+	return w
+}
+
+func findFocused(n *I3Node) *I3Node {
+	if n.Focused {
+		return n
 	}
-	return leaf.WindowProperties.Class, leaf.WindowProperties.Title
+	for i := range n.Nodes {
+		if f := findFocused(&n.Nodes[i]); f != nil {
+			return f
+		}
+	}
+	for i := range n.FloatingNodes {
+		if f := findFocused(&n.FloatingNodes[i]); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+// pathTo returns the nodes from n down to target, both included
+func pathTo(n, target *I3Node) []*I3Node {
+	if n == target {
+		return []*I3Node{n}
+	}
+	for _, kids := range [][]I3Node{n.Nodes, n.FloatingNodes} {
+		for i := range kids {
+			if p := pathTo(&kids[i], target); p != nil {
+				return append([]*I3Node{n}, p...)
+			}
+		}
+	}
+	return nil
 }
 
 // WorkspaceWindows counts the windows on each workspace, by name.

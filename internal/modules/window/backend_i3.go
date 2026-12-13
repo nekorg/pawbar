@@ -24,9 +24,8 @@ type i3Backend struct {
 	// wherever it is.
 	self string
 
-	mu       sync.RWMutex
-	instance string
-	title    string
+	mu  sync.RWMutex
+	win Window
 }
 
 func newI3Backend(s *i3.Service, self string) backend {
@@ -49,12 +48,21 @@ func newI3Backend(s *i3.Service, self string) backend {
 }
 
 func (b *i3Backend) refresh() {
-	instance, title := i3.GetTitleClass()
-	if b.self != "" {
-		instance, title = i3.GetTitleClassOn(b.self)
+	info, ok, err := i3.WindowOn(b.self)
+	if err != nil {
+		logging.Log.Error().Msgf("window: i3: %v", err)
+		return
+	}
+	var w Window
+	if ok {
+		w = Window{
+			Title: info.Title, Class: info.Class, Workspace: info.Workspace,
+			Pid: info.Pid, Xwayland: info.Xwayland, Floating: info.Floating,
+			Fullscreen: info.Fullscreen, Pinned: info.Sticky, Grouped: info.Tabbed,
+		}
 	}
 	b.mu.Lock()
-	b.instance, b.title = instance, title
+	b.win = w
 	b.mu.Unlock()
 }
 
@@ -98,6 +106,6 @@ func (b *i3Backend) signal() {
 func (b *i3Backend) Window() Window {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	return Window{Title: b.title, Class: b.instance}
+	return b.win
 }
 func (b *i3Backend) Events() <-chan struct{} { return b.sig }

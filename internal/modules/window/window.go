@@ -15,9 +15,19 @@ import (
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
+// Window is the window on show; the zero value is none.
 type Window struct {
-	Title string
-	Class string
+	Title        string
+	Class        string
+	InitialTitle string
+	InitialClass string
+	Workspace    string
+	Pid          int
+	Xwayland     bool
+	Floating     bool
+	Fullscreen   bool
+	Pinned       bool
+	Grouped      bool
 }
 
 type backend interface {
@@ -105,12 +115,26 @@ func (m *windowModule) Stop(*module.Ctx[Options]) {
 }
 
 func (m *windowModule) Render(w *module.Writer[data]) {
-	d := data{Title: m.win.Title, Class: m.win.Class}
-	if m.win.Class != "" {
-		w.Text(d, module.States(classChip.Name))
+	win := m.win
+	d := data{
+		Title: win.Title, Class: win.Class,
+		InitialTitle: win.InitialTitle, InitialClass: win.InitialClass,
+		Workspace: win.Workspace, Pid: win.Pid, Xwayland: win.Xwayland,
 	}
-	if m.win.Title != "" && m.win.Class != "" {
-		w.Raw(" ")
-		w.Text(d)
+	var states []string
+	for _, s := range []struct {
+		on bool
+		st module.StateDef
+	}{
+		{win == Window{}, empty},
+		{win.Floating, floating},
+		{win.Fullscreen, fullscreen},
+		{win.Pinned, pinned},
+		{win.Grouped, grouped},
+	} {
+		if s.on {
+			states = append(states, s.st.Name)
+		}
 	}
+	w.Text(d, module.States(states...))
 }

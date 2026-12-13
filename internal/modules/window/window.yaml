@@ -1,4 +1,4 @@
-format: "{title~}"
+format: "[@black on @cool] {class} [/] {title~}"
 monitor: self
 states:
-  class: { format: " {class} ", fg: "@black", bg: "@cool" }
+  empty: { format: "" }

@@ -701,15 +701,15 @@ A detail toggle plus interface on hover:
 
 ## `window`
 
-Focused window title (hyprland, i3/sway).
+The window on show (hyprland, i3/sway).
 
 Shipped defaults:
 
 ```yaml
-format: "{title~}"
+format: "[@black on @cool] {class} [/] {title~}"
 monitor: self
 states:
-  class: { format: " {class} ", fg: "@black", bg: "@cool" }
+  empty: { format: "" }
 ```
 
 | Option | Default | Description |
@@ -718,16 +718,36 @@ states:
 
 | Placeholder | Description |
 |---|---|
-| `{title}` | focused window title |
-| `{class}` | focused window class |
+| `{title}` | window title |
+| `{class}` | window class (app_id on sway) |
+| `{initial_title}` | title the window opened with (hyprland; empty elsewhere) |
+| `{initial_class}` | class the window opened with (hyprland; empty elsewhere) |
+| `{workspace}` | name of the workspace it is on |
+| `{pid}` | process id (hyprland, sway; 0 on i3) |
+| `{xwayland}` | `true` for an x11 window under xwayland |
 
 With `monitor: self` each bar names the window on its own screen, so the
 title stays put when you move focus to the other monitor; `focused` makes
-every bar mirror the focused window, as pawbar did before.
+every bar mirror the focused window.
 
 | State | Shipped styling | When |
 |---|---|---|
-| `class` | chip styling (see above) | per-segment state on the window-class chip rendered before the title |
+| `empty` | `format: ""` | no window on show |
+| `floating` | none | the window floats |
+| `fullscreen` | none | the window is fullscreen (maximized doesn't count) |
+| `pinned` | none | the window is pinned; sticky on i3/sway |
+| `grouped` | none | the window is in a group; in a tabbed or stacked container on i3/sway |
+
+Give `empty` a format to keep something on the bar over an empty
+workspace, and cut long titles in the middle instead of the end:
+
+```yaml
+- window:
+    format: "{class} [dim]{title~,middle}[/]"
+    states:
+      empty: { format: "[dim]desktop[/]" }
+      floating: { italic: true }
+```
 
 ## `ws`
 

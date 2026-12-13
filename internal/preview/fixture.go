@@ -49,8 +49,13 @@ func DefaultFixture() *Fixture {
 			},
 			"window": {
 				Data: map[string]any{
-					"title": "pawbar - visual architecture - Neovim",
-					"class": "kitty",
+					"title":         "pawbar - visual architecture - Neovim",
+					"class":         "kitty",
+					"initial_title": "kitty",
+					"initial_class": "kitty",
+					"workspace":     "2",
+					"pid":           4242,
+					"xwayland":      false,
 				},
 			},
 			"clock": {

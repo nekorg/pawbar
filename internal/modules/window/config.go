@@ -23,18 +23,28 @@ type Options struct {
 }
 
 type data struct {
-	Title string `ph:"title" doc:"focused window title"`
-	Class string `ph:"class" doc:"focused window class"`
+	Title        string `ph:"title" doc:"window title"`
+	Class        string `ph:"class" doc:"window class (app_id on sway)"`
+	InitialTitle string `ph:"initial_title" doc:"title the window opened with (hyprland)"`
+	InitialClass string `ph:"initial_class" doc:"class the window opened with (hyprland)"`
+	Workspace    string `ph:"workspace" doc:"name of the workspace it is on"`
+	Pid          int    `ph:"pid" doc:"process id (hyprland, sway)"`
+	Xwayland     bool   `ph:"xwayland" doc:"true for an x11 window under xwayland"`
 }
 
-// classChip is a per-segment state: it styles the class chip before the title.
-var classChip = module.State("class", "the window-class chip segment")
+var (
+	empty      = module.State("empty", "no window on show")
+	floating   = module.State("floating", "the window floats")
+	fullscreen = module.State("fullscreen", "the window is fullscreen")
+	pinned     = module.State("pinned", "the window is pinned (sticky on i3/sway)")
+	grouped    = module.State("grouped", "the window is in a group (tabbed or stacked on i3/sway)")
+)
 
 func init() {
 	module.Define(func() *windowModule { return &windowModule{} }, module.Def{
 		Name:     "window",
-		Doc:      "focused window title (hyprland, i3/sway)",
-		States:   []module.StateDef{classChip},
+		Doc:      "the window on show (hyprland, i3/sway)",
+		States:   []module.StateDef{empty, floating, fullscreen, pinned, grouped},
 		Defaults: defaults,
 	})
 }

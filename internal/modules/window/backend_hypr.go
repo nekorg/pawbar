@@ -18,20 +18,26 @@ import (
 // hyprEvents are every event that can change which window this bar's
 // monitor is showing. Names unknown to the running Hyprland never fire.
 var hyprEvents = []string{
-	"activewindowv2",    // focus moved to another window
-	"windowtitle",       // that window renamed itself (address only)
-	"windowtitlev2",     // ... with the new title
-	"focusedmonv2",      // focus moved to another monitor
-	"closewindow",       //
-	"movewindowv2",      // a window changed workspace
-	"workspacev2",       //
-	"activespecial",     // a special workspace covered the monitor
-	"activespecialv2",   //
-	"monitoradded",      //
-	"monitoraddedv2",    //
-	"monitorremoved",    //
-	"monitorremovedv2",  //
-	hypr.EventReconnect, // events were missed
+	"activewindowv2",     // focus moved to another window
+	"windowtitle",        // that window renamed itself (address only)
+	"windowtitlev2",      // ... with the new title
+	"focusedmonv2",       // focus moved to another monitor
+	"closewindow",        //
+	"movewindowv2",       // a window changed workspace
+	"workspacev2",        //
+	"activespecial",      // a special workspace covered the monitor
+	"activespecialv2",    //
+	"monitoradded",       //
+	"monitoraddedv2",     //
+	"monitorremoved",     //
+	"monitorremovedv2",   //
+	"changefloatingmode", // the states
+	"fullscreen",         //
+	"pin",                //
+	"togglegroup",        //
+	"moveintogroup",      //
+	"moveoutofgroup",     //
+	hypr.EventReconnect,  // events were missed
 }
 
 // coalesce is how long an event burst is given to settle before the
@@ -48,9 +54,8 @@ type hyprBackend struct {
 	// whichever monitor has focus, which is what a single bar wants.
 	self string
 
-	mu    sync.RWMutex
-	class string
-	title string
+	mu  sync.RWMutex
+	win Window
 	// addr is the address of the window on show, so a title change can be
 	// applied without asking the compositor anything.
 	addr string
@@ -125,7 +130,7 @@ func (b *hyprBackend) retitle(data string) bool {
 	if b.addr == "" || !sameAddress(b.addr, address) {
 		return false
 	}
-	b.title = title
+	b.win.Title = title
 	return true
 }
 
@@ -193,7 +198,7 @@ func windowOn(wsID int, workspaces []hypr.Workspace, clients []hypr.Client) (Win
 	if lastWindow != "" && lastWindow != "0x0" {
 		for _, c := range clients {
 			if c.Address == lastWindow {
-				return Window{Title: c.Title, Class: c.Class}, c.Address
+				return clientWindow(c), c.Address
 			}
 		}
 		// The window is gone but the workspace still names it; its title
@@ -213,7 +218,19 @@ func windowOn(wsID int, workspaces []hypr.Workspace, clients []hypr.Client) (Win
 	if best < 0 {
 		return Window{}, ""
 	}
-	return Window{Title: clients[best].Title, Class: clients[best].Class}, clients[best].Address
+	return clientWindow(clients[best]), clients[best].Address
+}
+
+func clientWindow(c hypr.Client) Window {
+	group, _ := c.Grouped.([]any)
+	return Window{
+		Title: c.Title, Class: c.Class,
+		InitialTitle: c.InitialTitle, InitialClass: c.InitialClass,
+		Workspace: c.Workspace.Name, Pid: c.Pid, Xwayland: c.Xwayland,
+		Floating: c.Floating, Pinned: c.Pinned, Grouped: len(group) > 0,
+		// bit 0 is maximized, bit 1 fullscreen
+		Fullscreen: c.Fullscreen&2 != 0,
+	}
 }
 
 // sameAddress compares a client address with an event's, which omits the
@@ -224,7 +241,7 @@ func sameAddress(a, b string) bool {
 
 func (b *hyprBackend) set(w Window, addr string) {
 	b.mu.Lock()
-	b.class, b.title, b.addr = w.Class, w.Title, addr
+	b.win, b.addr = w, addr
 	b.mu.Unlock()
 }
 
@@ -238,7 +255,7 @@ func (b *hyprBackend) signal() {
 func (b *hyprBackend) Window() Window {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	return Window{Title: b.title, Class: b.class}
+	return b.win
 }
 
 func (b *hyprBackend) Events() <-chan struct{} { return b.sig }
