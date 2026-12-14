@@ -368,7 +368,7 @@ func newBar() BarSettings {
 // environment; run it on a copy after every decode.
 func (b *BarSettings) fillDefaults() {
 	if !b.Layout.Height.IsSet() && b.Layout.Rows > 1 {
-		b.Layout.Height.Value = b.Layout.Rows
+		b.Layout.Height = SizeSpec{Value: b.Layout.Rows, set: true}
 	}
 	if kittyCommand != "" {
 		b.Kitty.Command = kittyCommand

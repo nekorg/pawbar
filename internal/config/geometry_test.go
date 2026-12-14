@@ -175,3 +175,25 @@ outputs:
 		t.Fatalf("override opacity = %v, want 0.85", ov.Bar.Opacity)
 	}
 }
+
+func TestRowsSetHeightWhenUnset(t *testing.T) {
+	for _, tc := range []struct {
+		yaml string
+		want int
+		px   bool
+	}{
+		{"bar:\n  layout:\n    rows: 2\n", 2, false},
+		{"bar:\n  layout:\n    rows: 3\n    height: 4\n", 4, false},
+		{"bar:\n  layout:\n    rows: 2\n    height: \"40px\"\n", 40, true},
+		{"bar:\n  layout:\n    edge: top\n", 1, false},
+	} {
+		f, issues := Load([]byte(tc.yaml), "test.yaml")
+		if issues.Fatal() {
+			t.Fatalf("%q: unexpected issues: %v", tc.yaml, issues)
+		}
+		h := f.Bar.Layout.Height
+		if h.Value != tc.want || h.Px != tc.px {
+			t.Fatalf("%q: height = %d px=%v, want %d px=%v", tc.yaml, h.Value, h.Px, tc.want, tc.px)
+		}
+	}
+}
