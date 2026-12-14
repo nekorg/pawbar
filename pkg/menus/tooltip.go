@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
@@ -346,7 +345,6 @@ func tooltipApp(s *Session) int {
 		hasData     bool
 		frameTicker *time.Ticker
 		frameTick   <-chan time.Time
-		fxc         = effects.NewInstances(s.Effects())
 	)
 	stopTicker := func() {
 		if frameTicker != nil {
@@ -406,10 +404,7 @@ func tooltipApp(s *Session) int {
 				}
 			}
 		}
-		if fxc.Set() != s.Effects() {
-			fxc = effects.NewInstances(s.Effects())
-		}
-		moving := drawTooltipEffects(s, theme, fxc)
+		moving := s.DrawThemeEffects(nil)
 		if moving && frameTicker == nil {
 			frameTicker = time.NewTicker(16 * time.Millisecond)
 			frameTick = frameTicker.C
@@ -454,54 +449,4 @@ func tooltipApp(s *Session) int {
 			draw()
 		}
 	}
-}
-
-func drawTooltipEffects(s *Session, theme wire.MenuTheme, fxc *effects.Instances) bool {
-	if fxc.Set() == nil || len(theme.Effects) == 0 {
-		s.SetBackdrop(false, 1.0)
-		s.SetTick(false)
-		return s.DrawEffects(nil)
-	}
-	sz := s.Vx().Size()
-	if sz.XPixel <= 0 || sz.YPixel <= 0 {
-		s.SetTick(false)
-		return false
-	}
-	var entries []effects.Entry
-	moving, anim := false, false
-	hasBg := false
-	for i := range theme.Effects {
-		me := &theme.Effects[i]
-		if me.Off || me.Name == "glow" {
-			continue
-		}
-		inst, _, ok := fxc.Get("", me.Name)
-		if !ok {
-			continue
-		}
-		p := inst.Params
-		applyMenuEffectParams(p, me.Params)
-		st := p.Decl().EffectiveStage()
-		if st == effects.StageBg || st == effects.StageBgPost {
-			hasBg = true
-		}
-		moving = moving || p.Decl().Animated
-		anim = anim || p.Decl().Animated
-		entries = append(entries, effects.Entry{
-			X0: 0, X1: sz.XPixel,
-			Y0: 0, Y1: 0,
-			ClipID: 1,
-			Params: p,
-		})
-	}
-	if fxc.Set().HasBg() && hasBg {
-		s.SetBackdrop(true, 0.0)
-	} else {
-		s.SetBackdrop(false, 1.0)
-	}
-	s.SetTick(anim)
-	if s.DrawEffects(entries) {
-		moving = true
-	}
-	return moving
 }

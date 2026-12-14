@@ -266,7 +266,6 @@ func listApp(s *Session) int {
 		frameTick   <-chan time.Time
 		hoverSince  time.Time
 		lastHover   = -1
-		fxc         = effects.NewInstances(s.Effects())
 	)
 	stopTicker := func() {
 		if frameTicker != nil {
@@ -289,10 +288,18 @@ func listApp(s *Session) int {
 
 	draw := func() {
 		r.draw(st)
-		if fxc.Set() != s.Effects() {
-			fxc = effects.NewInstances(s.Effects())
+		if st.row != lastHover {
+			lastHover, hoverSince = st.row, time.Now()
 		}
-		moving := drawMenuEffects(s, theme, fxc, st, padY, &lastHover, &hoverSince)
+		var g *Glow
+		if st.selectable(st.row) {
+			if sz := s.Vx().Size(); sz.Rows > 0 {
+				rowH := sz.YPixel / sz.Rows
+				y0 := (st.row + padY) * rowH
+				g = &Glow{X1: sz.XPixel, Y0: y0, Y1: y0 + rowH, Press: st.mousePressed, Since: time.Since(hoverSince)}
+			}
+		}
+		moving := s.DrawThemeEffects(g)
 		if moving && frameTicker == nil {
 			frameTicker = time.NewTicker(16 * time.Millisecond)
 			frameTick = frameTicker.C
@@ -420,83 +427,6 @@ func listApp(s *Session) int {
 			st.placed = true
 		}
 	}
-}
-
-func drawMenuEffects(s *Session, theme wire.MenuTheme, fxc *effects.Instances, st *listState, padY int, lastHover *int, hoverSince *time.Time) bool {
-	if fxc.Set() == nil || len(theme.Effects) == 0 {
-		s.SetTick(false)
-		return s.DrawEffects(nil)
-	}
-	sz := s.Vx().Size()
-	if sz.XPixel <= 0 || sz.YPixel <= 0 || sz.Rows <= 0 {
-		s.SetTick(false)
-		return false
-	}
-
-	var entries []effects.Entry
-	moving, anim := false, false
-	glowOff := false
-	var glowSpec *wire.MenuEffect
-
-	for i := range theme.Effects {
-		me := &theme.Effects[i]
-		if me.Name == "glow" {
-			glowSpec = me
-			if me.Off {
-				glowOff = true
-			}
-			continue
-		}
-		if me.Off {
-			continue
-		}
-		inst, _, ok := fxc.Get("", me.Name)
-		if !ok {
-			continue
-		}
-		p := inst.Params
-		applyMenuEffectParams(p, me.Params)
-		moving = moving || p.Decl().Animated
-		anim = anim || p.Decl().Animated
-		entries = append(entries, effects.Entry{
-			X0: 0, X1: sz.XPixel,
-			Y0: 0, Y1: sz.YPixel,
-			Params: p,
-		})
-	}
-
-	if st.row != *lastHover {
-		*lastHover = st.row
-		*hoverSince = time.Now()
-	}
-	if !glowOff && glowSpec != nil && st.selectable(st.row) {
-		if inst, _, ok := fxc.Get("", "glow"); ok {
-			p := inst.Params
-			applyMenuEffectParams(p, glowSpec.Params)
-			rowH := sz.YPixel / sz.Rows
-			y0 := (st.row + padY) * rowH
-			y1 := y0 + rowH
-			state := effects.Hover
-			if st.mousePressed {
-				state |= effects.Press
-			}
-			since := time.Duration(0)
-			if !hoverSince.IsZero() {
-				since = time.Since(*hoverSince)
-			}
-			entries = append(entries, effects.Entry{
-				X0: 0, X1: sz.XPixel,
-				Y0: y0, Y1: y1,
-				State: state, Since: since,
-				Params: p, Pointer: true,
-			})
-		}
-	}
-	s.SetTick(anim)
-	if s.DrawEffects(entries) {
-		moving = true
-	}
-	return moving
 }
 
 func applyMenuEffectParams(p effects.Params, params map[string]wire.MenuEffectVal) {

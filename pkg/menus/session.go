@@ -86,6 +86,8 @@ type Session struct {
 	passive bool
 	fx      *effects.Set
 	painter *effects.Painter
+	// this open's effect instances, see DrawThemeEffects
+	fxc *effects.Instances
 	// kitty is redrawing this panel every refresh, see SetTick
 	tick bool
 	// clear says the panel's kitty opacity is already 0 for a shader
