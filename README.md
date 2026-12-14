@@ -9,7 +9,7 @@ kitty. tray menu? kitty. calendar? kitty. tooltip? you already know.
 turns out a terminal is a perfectly good GUI toolkit once you stop asking it to
 pretend it's a VT100.
 
-![screenshot](https://github.com/user-attachments/assets/b8cdfd44-ca66-45df-a8eb-d8142d0e4ffb)
+![screenshot](docs/public/screenshot.png)
 
 this is a whole config. every module ships sane defaults, so you only write
 what you want different:
