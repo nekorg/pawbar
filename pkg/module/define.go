@@ -136,8 +136,8 @@ func Define[M Module[O, D], O, D any](newFn func() M, def Def, verbs ...BoundVer
 	if newFn == nil {
 		panic(fmt.Sprintf("module.Define(%q): nil constructor", def.Name))
 	}
-	if def.New != nil || def.Options != nil || def.Placeholders != nil || def.Verbs != nil {
-		panic(fmt.Sprintf("module.Define(%q): New, Options, Placeholders and Verbs come from the module's types", def.Name))
+	if def.New != nil || def.Options != nil || def.Placeholders != nil || def.OpenData || def.Verbs != nil {
+		panic(fmt.Sprintf("module.Define(%q): New, Options, Placeholders, OpenData and Verbs come from the module's types", def.Name))
 	}
 	seen := map[string]bool{}
 	for _, v := range verbs {
@@ -157,6 +157,7 @@ func Define[M Module[O, D], O, D any](newFn func() M, def Def, verbs ...BoundVer
 		panic(fmt.Sprintf("module.Define(%q): %v", def.Name, err))
 	}
 	def.Placeholders = ph
+	def.OpenData = reflect.TypeFor[D]() == typeP
 	states := def.States
 	def.New = func() Instance { return &instance[M, O, D]{m: newFn(), verbs: verbs, states: states} }
 	Register(def)

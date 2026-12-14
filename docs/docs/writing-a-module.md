@@ -173,7 +173,9 @@ else comes from the types:
 
 Use `module.None` for a module with no options or no placeholders. Use
 `module.P`, a plain map, as the data type when placeholder names are only
-known at run time.
+known at run time. Formats are checked against the declared placeholders
+at load, so a typo is a config error; a `module.P` module opts out of that
+check, and a name its data lacks fails at render instead.
 
 Option types in `pkg/module` parse the way users expect:
 `module.Duration` (`5s`, `1m30s`), `module.Percent` (0 to 100),

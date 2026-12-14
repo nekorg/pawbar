@@ -47,6 +47,9 @@ auto_tick: true
 			States: []module.StateDef{
 				{Name: "muted"},
 			},
+			Placeholders: []module.Placeholder{
+				{Name: "vol", Kind: module.KindNumber},
+			},
 			Verbs: []module.VerbDef{
 				{Name: "toggle-mute"}, {Name: "volume-up"}, {Name: "volume-down"},
 			},
@@ -59,6 +62,12 @@ on:
 `),
 		})
 		module.Register(module.Static("tsep", "|"))
+		module.Register(module.Def{
+			Name:     "topen",
+			New:      func() module.Instance { return module.Erase(nopModule{}) },
+			OpenData: true,
+			Defaults: []byte(`format: "{anything}"`),
+		})
 	})
 }
 

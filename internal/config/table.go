@@ -346,7 +346,7 @@ func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 		t.stateBlocks[s] = b
 	}
 
-	t.checkMaps(path, entry, issues)
+	t.checkFormats(path, entry, issues)
 
 	// Surface option-decode type errors at compile time rather than on
 	// first state flip.
@@ -537,9 +537,10 @@ func (t *Table) compileWhens(def module.Def, defsStates map[string]ast.Node, mod
 	t.stateOrder = append(order, rest[conds:]...)
 }
 
-// checkMaps catches a format reading a table nothing defines, and notes
-// whether any format reads `maps` at all.
-func (t *Table) checkMaps(path string, entry ast.Node, issues *Issues) {
+// checkFormats catches a format reading a placeholder the module doesn't
+// provide or a table nothing defines, and notes whether any format reads
+// `maps` at all.
+func (t *Table) checkFormats(path string, entry ast.Node, issues *Issues) {
 	blocks := []module.Block{t.baseBlock}
 	for _, s := range t.stateOrder {
 		blocks = append(blocks, t.stateBlocks[s])
@@ -559,7 +560,19 @@ func (t *Table) checkMaps(path string, entry ast.Node, issues *Issues) {
 			formats = append(formats, b.Tooltip.Format)
 		}
 	}
+	known := []string{"maps"}
+	for _, p := range t.def.Placeholders {
+		known = append(known, p.Name)
+	}
+	reported := map[string]bool{}
 	for _, f := range formats {
+		for _, name := range f.Placeholders() {
+			if t.def.OpenData || contains(known, name) || reported[name] {
+				continue
+			}
+			reported[name] = true
+			issues.addHint(path, entry, didYouMean(name, known[1:]), "module %q has no placeholder %q", t.def.Name, name)
+		}
 		if contains(f.Placeholders(), "maps") {
 			t.usesMaps = true
 		}

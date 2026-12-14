@@ -149,6 +149,9 @@ type Def struct {
 	States []StateDef
 	// Placeholders lists the format-string values Render provides.
 	Placeholders []Placeholder
+	// OpenData marks a module whose placeholder names are only known at
+	// runtime (data type P): formats aren't checked against Placeholders.
+	OpenData bool
 	// Verbs lists the named actions the module handles.
 	Verbs []VerbDef
 	// Defaults is the module's shipped default configuration: a yaml
