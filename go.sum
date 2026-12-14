@@ -48,8 +48,8 @@ github.com/mattn/go-colorable v0.1.14 h1:9A9LHSqF/7dyVVX6g0U9cwm9pG3kP9gSzcuIPHP
 github.com/mattn/go-colorable v0.1.14/go.mod h1:6LmQG8QLFO4G5z1gPvYEzlUgJ2wF+stgPZH1UqBm1s8=
 github.com/mattn/go-isatty v0.0.20 h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWEY=
 github.com/mattn/go-isatty v0.0.20/go.mod h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=
-github.com/nekorg/katnip v0.12.1 h1:sbw77yOtybNrhm4YASGmGLt8dJzcyVe8r4sjTE+D93w=
-github.com/nekorg/katnip v0.12.1/go.mod h1:wCXnLullM8YtI07ZWaKxOqGP1vNifTF9AYn8Ov6GNl0=
+github.com/nekorg/katnip v0.13.0 h1:7bb25O6S5Q++1y9DF1l4PXIuoC7IzPaG/5svf6B32fc=
+github.com/nekorg/katnip v0.13.0/go.mod h1:wCXnLullM8YtI07ZWaKxOqGP1vNifTF9AYn8Ov6GNl0=
 github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c h1:ncq/mPwQF4JjgDlrVEn3C11VoGHZN7m8qihwgMEtzYw=
 github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c/go.mod h1:OmDBASR4679mdNQnz2pUhc2G8CO2JrUAVFDRBDP/hJE=
 github.com/rockorager/go-uucode v1.2.2 h1:bqVVrZtdwb8v4OB5BIw/aSAKXvGMbOjQwDTHsRC7XhU=
