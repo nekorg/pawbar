@@ -237,7 +237,7 @@ func (s statesFormatter) RenderParts(int, module.P) ([]module.Part, error) {
 
 func renderStates(t *testing.T, m *wsModule) map[string]string {
 	t.Helper()
-	w := module.NewWriterCore(func(extra []string, _ module.P) module.Resolved {
+	w := module.NewWriterCore(func(extra []string, _ string, _ module.P) module.Resolved {
 		return module.Resolved{Formatter: statesFormatter{states: extra}}
 	})
 	m.Render(&module.Writer[data]{WriterCore: w})

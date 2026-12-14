@@ -21,7 +21,7 @@ func joined(segs []Segment) string {
 
 func TestItemGap(t *testing.T) {
 	t.Parallel()
-	w := NewWriterCore(func([]string, P) Resolved {
+	w := NewWriterCore(func([]string, string, P) Resolved {
 		return Resolved{Formatter: MustFormat("{x}")}
 	})
 	w.SetGap([]Segment{Txt("|")})
@@ -34,7 +34,7 @@ func TestItemGap(t *testing.T) {
 	}
 
 	// no gap with one item, or none set
-	one := NewWriterCore(func([]string, P) Resolved { return Resolved{} })
+	one := NewWriterCore(func([]string, string, P) Resolved { return Resolved{} })
 	one.SetGap([]Segment{Txt("|")})
 	one.Raw("a")
 	if got := joined(one.Segments()); got != "a" {
@@ -48,7 +48,7 @@ func TestItemGapEveryLevel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := NewWriterCore(func([]string, P) Resolved { return Resolved{Formatter: f} })
+	w := NewWriterCore(func([]string, string, P) Resolved { return Resolved{Formatter: f} })
 	w.SetGap([]Segment{Txt("|")})
 	w.Text(P{"x": "a"})
 	w.Text(P{"x": "b"})

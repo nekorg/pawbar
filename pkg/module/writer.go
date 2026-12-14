@@ -143,9 +143,11 @@ type Resolved struct {
 }
 
 // StyleResolver resolves the module's style cascade with extra per-segment
-// states stacked on top. data is the segment's, nil for raw text and
-// icons; `when:` states read it. Provided by the runtime.
-type StyleResolver func(extraStates []string, data P) Resolved
+// states stacked on top. region is the segment's Region, "" when untagged;
+// hover and pressed only reach a tagged segment while the pointer is on it.
+// data is the segment's, nil for raw text and icons; `when:` states read
+// it. Provided by the runtime.
+type StyleResolver func(extraStates []string, region string, data P) Resolved
 
 // Writer collects a module's render output. One Writer is handed to each
 // Render call; it is not safe for use outside that call.
@@ -201,7 +203,7 @@ func WithCursor(c Cursor) SegOpt {
 // emits the result as one segment.
 func (w *WriterCore) Text(data P, opts ...SegOpt) {
 	o := applyOpts(opts)
-	r := w.resolve(o.states, data)
+	r := w.resolve(o.states, o.region, data)
 	if r.Formatter == nil {
 		w.fail(fmt.Errorf("no format configured"), o, r)
 		return
@@ -242,7 +244,7 @@ func (w *WriterCore) Text(data P, opts ...SegOpt) {
 // Raw emits literal text as one rigid segment, still styled by the cascade.
 func (w *WriterCore) Raw(s string, opts ...SegOpt) {
 	o := applyOpts(opts)
-	r := w.resolve(o.states, nil)
+	r := w.resolve(o.states, o.region, nil)
 	tip := w.renderTooltip(r, nil)
 	if seg, ok := w.segmentStyled(s, 0, ElideEnd, r.Style, r.TextSize, o, r, nil, tip); ok {
 		w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil, tip)}})
@@ -260,7 +262,7 @@ func (w *WriterCore) Icon(img image.Image, key string, cells int, opts ...SegOpt
 		return
 	}
 	o := applyOpts(opts)
-	r := w.resolve(o.states, nil)
+	r := w.resolve(o.states, o.region, nil)
 	shape := r.Shape
 	if o.cursor != nil {
 		shape = o.cursor.Go()

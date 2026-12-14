@@ -15,7 +15,7 @@ func TestWriterHandsMapsToFormat(t *testing.T) {
 	f := MustFormat("{maps.icons[name] ?? name}|{maps.nope[name] ?? '-'}")
 	tables := map[string]map[string]any{"icons": {"web": "W"}}
 	var seen P
-	w := NewWriterCore(func(_ []string, data P) Resolved {
+	w := NewWriterCore(func(_ []string, _ string, data P) Resolved {
 		seen = data
 		return Resolved{Formatter: f, Maps: tables}
 	})

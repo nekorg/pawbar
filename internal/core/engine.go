@@ -401,6 +401,7 @@ func (e *Engine) setHover(cur *runner, region string) {
 			e.setPressed(prev, false)
 		}
 		prev.post(func() {
+			prev.hoverRegion = ""
 			prev.setState(config.HoverState, false)
 			if prev.hooks.Hover != nil {
 				prev.hooks.Hover(prev.ctx, false, prevRegion)
@@ -411,6 +412,7 @@ func (e *Engine) setHover(cur *runner, region string) {
 	if cur != nil && (cur != prev || region != prevRegion) && !cur.broken.Load() {
 		entered := cur != prev
 		cur.post(func() {
+			cur.hoverRegion = region
 			cur.setState(config.HoverState, true)
 			if cur.hooks.Hover != nil {
 				cur.hooks.Hover(cur.ctx, true, region)
@@ -430,7 +432,14 @@ func (e *Engine) setPressed(r *runner, on bool) {
 	} else if !on {
 		return
 	}
-	r.post(func() { r.setState(config.PressedState, on) })
+	region := ""
+	if on {
+		region = e.hoverRegion
+	}
+	r.post(func() {
+		r.pressRegion = region
+		r.setState(config.PressedState, on)
+	})
 }
 
 func (e *Engine) postMouse(r *runner, ev vaxis.Mouse, btn, kind, region string) {

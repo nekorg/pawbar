@@ -731,7 +731,11 @@ changes the refresh rate while it is active.
 ```
 
 `hover` (pointer over the module) and `pressed` (button held) always
-exist.
+exist. In a module made of items, a workspace in `ws` or an icon in
+`tray`, their styling lands only on the item under the pointer, so
+hovering workspace 4 doesn't light up 5. Option overrides in them, the
+`on: hover` binding and the module's own hover hook still apply to the
+whole module.
 
 ### Data states
 

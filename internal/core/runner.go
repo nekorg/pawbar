@@ -69,6 +69,9 @@ type runner struct {
 	// Everything below is touched only on the runner goroutine.
 	active      []string
 	statesDirty bool
+	// the item under the pointer and the one held down, by segment region
+	hoverRegion string
+	pressRegion string
 	brokenMsg   string
 	lastPanic   time.Time
 	cfgFx       *effects.Instances
@@ -275,11 +278,11 @@ func (r *runner) render() {
 		return
 	}
 	seenCfgFx := map[string]bool{}
-	resolve := func(extra []string, data module.P) module.Resolved {
+	resolve := func(extra []string, region string, data module.P) module.Resolved {
 		t := r.in().Table
-		states := r.active
+		states := r.segmentStates(region)
 		if len(extra) > 0 {
-			states = append(slices.Clone(r.active), extra...)
+			states = append(slices.Clone(states), extra...)
 		}
 		on, err := t.WhenStates(states, data)
 		if err != nil {
@@ -329,7 +332,7 @@ func (r *runner) render() {
 	}
 	w := module.NewWriterCore(resolve)
 	if gap := r.in().Gap; len(gap) > 0 {
-		base := resolve(nil, nil)
+		base := resolve(nil, "", nil)
 		segs := make([]module.Segment, len(gap))
 		for i, p := range gap {
 			segs[i] = module.Segment{
@@ -486,6 +489,23 @@ func (r *runner) chipSegments() [][]module.Segment {
 }
 
 // setState flips a state; runner goroutine only.
+// segmentStates is the active set as one segment sees it: a segment tagged
+// with a region only gets hover and pressed while it is the item under the
+// pointer, so hovering workspace 4 doesn't light up 5
+func (r *runner) segmentStates(region string) []string {
+	if region == "" {
+		return r.active
+	}
+	drop := func(s string) bool {
+		return s == config.HoverState && region != r.hoverRegion ||
+			s == config.PressedState && region != r.pressRegion
+	}
+	if !slices.ContainsFunc(r.active, drop) {
+		return r.active
+	}
+	return slices.DeleteFunc(slices.Clone(r.active), drop)
+}
+
 func (r *runner) setState(name string, on bool) {
 	if r.in().Table == nil || !r.in().Table.Known(name) {
 		r.eng.log.Warn().Str("module", r.in().Name).Msgf("unknown state %q", name)

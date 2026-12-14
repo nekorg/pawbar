@@ -43,7 +43,7 @@ func TestEffectWireRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("use: %v", err)
 	}
-	w := NewWriterCore(func([]string, P) Resolved { return Resolved{} })
+	w := NewWriterCore(func([]string, string, P) Resolved { return Resolved{} })
 	w.Raw("hi", opts...)
 	segs := w.Segments()
 	if len(segs) != 1 || len(segs[0].Effects) != 3 {
