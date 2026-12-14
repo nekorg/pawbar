@@ -11,6 +11,13 @@ pretend it's a VT100.
 
 ![screenshot](docs/public/screenshot.png)
 
+<details>
+<summary>yes, it can do all this shit. no, you shouldn't.</summary>
+
+![pawbar cycling through a few configs](docs/public/capabilities.webp)
+
+</details>
+
 this is a whole config. every module ships sane defaults, so you only write
 what you want different:
 
