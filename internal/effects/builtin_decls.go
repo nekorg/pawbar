@@ -15,7 +15,7 @@ type staticBuiltin struct {
 // slangc reflection by TestBuiltinDeclsAndFastParserMatchReflect.
 var staticBuiltins = map[string]staticBuiltin{
 	"fade": {
-		sha256: "9f40e7119eb28890d2a866f2888590e259681afdf0e691c7421b66a5d32ddb9d",
+		sha256: "95187d363bf2957382fc09c83a2a84033097ef7505a3a0e8afb5a0593074a35a",
 		decl: Decl{
 			History: 60,
 			Params: []Param{

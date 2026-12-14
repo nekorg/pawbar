@@ -319,7 +319,7 @@ fragment_main(float4 color, KittyTextures t, KittyCustomShaderData d) {
         for (uint k = f.count; k > 0u; k--) {
             uint i = k - 1u;
             Pv1Entry e = pv1_entry(f, i);
-            e.c.px = float2(float(x.c.x) + 0.5, float(x.c.y) * 2.0 + 1.0);
+            e.c.px = float2(float(x.c.x) + 0.5, float(x.c.y) * 2.0 + 1.0 + f.s.origin.y);
             switch (e.effect) {
 `)
 		for i, l := range effects {

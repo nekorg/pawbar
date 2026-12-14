@@ -180,13 +180,20 @@ public struct Ctx {
     // the bar as it was, fading, at content pixel p, premultiplied.
     // transparent unless the effect declares History and kitty keeps state
     public float4 history(float2 p) {
-        return st.valid ? store_image(st, t, d, float2(p.x, p.y - s.origin.y)) : float4(0.0);
+        return stored(p);
     }
 
     // per-pixel state at content pixel p, premultiplied.
     // transparent unless the effect declares Pixels and kitty keeps state
     public float4 pixels(float2 p) {
-        return st.valid ? store_image(st, t, d, float2(p.x, p.y - s.origin.y)) : float4(0.0);
+        return stored(p);
+    }
+
+    float4 stored(float2 p) {
+        float y = p.y - s.origin.y;
+        if (!st.valid || y < 0.0 || y >= float(st.image_rows) * 2.0)
+            return float4(0.0);
+        return store_image(st, t, d, float2(p.x, y));
     }
 };
 

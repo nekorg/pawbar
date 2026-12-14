@@ -12,7 +12,8 @@ float4
 bar_pair(Ctx c, float ty, float h) {
     float r0 = max(1.0, 2.0 * ty) + 0.5;
     float r1 = min(2.0 * ty + 1.0, h - 1.0) + 0.5;
-    return 0.5 * (c.sample(float2(c.px.x, r0)) + c.sample(float2(c.px.x, r1)));
+    float oy = c.s.origin.y;
+    return 0.5 * (c.sample(float2(c.px.x, oy + r0)) + c.sample(float2(c.px.x, oy + r1)));
 }
 
 float4
@@ -21,9 +22,9 @@ draw(float4 color, Ctx c, Params p) {
     if (p.strength <= 0.0 || hist.a <= 0.0)
         return color;
     // reconstruct store_image on the current frame so unchanged pixels cancel out
-    float h = c.size.y;
+    float h = float(c.st.height);
     float rows = floor((h + 1.0) * 0.5);
-    float y = clamp(c.px.y * 0.5, 0.5, rows - 0.5);
+    float y = clamp((c.px.y - c.s.origin.y) * 0.5, 0.5, rows - 0.5);
     float u = y - 0.5;
     float ty0 = floor(u);
     float ty1 = min(ty0 + 1.0, rows - 1.0);
