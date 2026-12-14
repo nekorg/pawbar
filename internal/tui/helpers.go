@@ -474,7 +474,7 @@ func (lay *Layout) multiRowSlotRuns(side, idx int, spacer bool, groups []int, in
 				grid[row] = blankRowLike(r.cells)
 			}
 		}
-		out = append(out, run{cells: grid[0], grid: grid, shrink: r.shrink})
+		out = append(out, run{cells: grid[0], grid: grid, shrink: r.shrink, elide: r.elide})
 	}
 	return out
 }
@@ -1097,11 +1097,19 @@ func (lay *Layout) trimStart(cells []cell, w int, ellipsis bool) []cell {
 }
 
 // trims one row to w columns and pads any short remainder so multi-row strips stay rectangular.
-func (lay *Layout) trimRowToWidth(cells []cell, w int, ellipsis bool) []cell {
+func (lay *Layout) trimRowToWidth(cells []cell, w int, ellipsis bool, elide module.Elide) []cell {
 	if w <= 0 {
 		return nil
 	}
-	trim := lay.trimStart(cells, w, ellipsis)
+	var trim []cell
+	switch elide {
+	case module.ElideStart:
+		trim = lay.trimEnd(cells, w, ellipsis)
+	case module.ElideMiddle:
+		trim = lay.trimMiddle(cells, w, ellipsis)
+	default:
+		trim = lay.trimStart(cells, w, ellipsis)
+	}
 	tw := totalWidth(trim)
 	if tw < w {
 		var fill cell

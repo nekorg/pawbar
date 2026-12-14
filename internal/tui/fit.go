@@ -142,7 +142,7 @@ func (lay *Layout) shrinkSide(runs []run, budget int) bool {
 			if len(r.grid) > 0 {
 				ng := make([][]cell, len(r.grid))
 				for row := range r.grid {
-					ng[row] = lay.trimRowToWidth(r.grid[row], alloc[i], lay.useEllipsis && !blankRow(r.grid[row]))
+					ng[row] = lay.trimRowToWidth(r.grid[row], alloc[i], lay.useEllipsis && !blankRow(r.grid[row]), r.elide)
 				}
 				r.grid = ng
 				r.cells = ng[0]

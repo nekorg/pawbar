@@ -182,3 +182,31 @@ func TestProportionalCoalescingAndEvenRowCentering(t *testing.T) {
 		t.Fatalf("HitAtRow(0,1) = %+v, %v", h, ok)
 	}
 }
+
+func TestShrunkMultiRowRunElision(t *testing.T) {
+	cases := []struct {
+		elide module.Elide
+		want  string
+	}{
+		{module.ElideEnd, "abcdefghi…"},
+		{module.ElideStart, "…rstuvwxyz"},
+		{module.ElideMiddle, "abcde…wxyz"},
+	}
+	for _, c := range cases {
+		settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Rows: 2}}
+		lay := New(nil, nil, 10, settings, nil)
+		lay.SetSlotCounts(1, 0, 0)
+		lay.SetSnapshot(0, 0, [][]module.Segment{{{Content: module.Text{S: "abcdefghijklmnopqrstuvwxyz", Shrink: 1, Elide: c.elide}}}})
+
+		lay.layout()
+
+		r0 := gridRowString(lay, 0, 10)
+		r1 := gridRowString(lay, 1, 10)
+		if r0 != c.want {
+			t.Errorf("%v: row0 = %q, want %q", c.elide, r0, c.want)
+		}
+		if r1 != "          " {
+			t.Errorf("%v: row1 = %q, want blank: the filler row got its own ellipsis", c.elide, r1)
+		}
+	}
+}
