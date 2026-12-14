@@ -273,6 +273,7 @@ func (s *fontset) measureRich(key string, spans []StyledSpan, fs FontStyle, padL
 		baseline:   baseline,
 		runeColor:  colors,
 		runeAspect: aspects,
+		squeeze:    1,
 	}
 
 	chunks := s.shapeRichChunks(runes, aspects, r.fams, emSize)
@@ -306,25 +307,41 @@ func (s *fontset) measureRich(key string, spans []StyledSpan, fs FontStyle, padL
 	}
 
 	totalPx := padL + r.width.Ceil() + padR
-	r.cells = (totalPx + s.cellW - 1) / s.cellW
-	if r.cells < 1 {
-		r.cells = 1
+	r.cells = max((totalPx+s.cellW-1)/s.cellW, 1)
+	// the shaper's advance runs a hair wider than kitty's cell, which would
+	// cost a whole extra cell, so pull the glyphs in instead
+	room := fixed.I((r.cells-1)*s.cellW - padL - padR)
+	if r.cells > 1 && room > 0 && r.width-room <= fixed.I(len(r.adv)) {
+		r.squeezeTo(room)
+		r.cells--
+		totalPx = padL + r.width.Ceil() + padR
 	}
-	if padL > 0 || padR > 0 {
-		slack := max(r.cells*s.cellW-totalPx, 0)
-		switch {
-		case padL > 0 && padR > 0:
-			r.insetL = slack / 2
-			r.insetR = slack - r.insetL
-			r.originX = r.insetL + padL
-		case padL > 0:
-			r.insetL = slack
-			r.originX = slack + padL
-		default:
-			r.insetR = slack
-		}
+	slack := max(r.cells*s.cellW-totalPx, 0)
+	switch {
+	case padL > 0 && padR > 0:
+		r.insetL = slack / 2
+		r.insetR = slack - r.insetL
+		r.originX = r.insetL + padL
+	case padL > 0:
+		r.insetL = slack
+		r.originX = slack + padL
+	case padR > 0:
+		r.insetR = slack
+	default:
+		r.shift = slack / 2
 	}
 	return r
+}
+
+func (r *Run) squeezeTo(room fixed.Int26_6) {
+	k := float64(room) / float64(r.width)
+	r.squeeze = float32(k)
+	r.width = 0
+	for i, a := range r.adv {
+		r.adv[i] = fixed.Int26_6(float64(a) * k)
+		r.width += r.adv[i]
+	}
+	r.ellipse = fixed.Int26_6(float64(r.ellipse) * k)
 }
 
 func (r *Run) richImage(lo, hi, cells int, dropStart, dropEnd bool, fallbackFg color.NRGBA) (*image.NRGBA, string) {
@@ -332,6 +349,9 @@ func (r *Run) richImage(lo, hi, cells int, dropStart, dropEnd bool, fallbackFg c
 	ox := r.originX
 	if dropStart || (lo == 0 && hi == 0 && dropEnd) {
 		ox = 0
+	}
+	if !dropStart && !dropEnd {
+		ox += r.shift
 	}
 	key := "rich\x00" + r.richKey + "\x00" + strconv.Itoa(lo) + ":" + strconv.Itoa(hi) +
 		":" + strconv.Itoa(cells) + ":" + boolKey(dropStart) + boolKey(dropEnd) + ":" + strconv.Itoa(ox)
@@ -391,14 +411,14 @@ func (r *Run) richImage(lo, hi, cells int, dropStart, dropEnd bool, fallbackFg c
 	}
 
 	chunks := s.shapeRichChunks(runes, aspects, r.fams, r.emSize)
-	img := s.rasterRich(chunks, runes, colors, cells, r.Rows(), ox, r.em, r.baseline)
+	img := s.rasterRich(chunks, runes, colors, cells, r.Rows(), ox, r.em, r.baseline, r.squeeze)
 	c := &richCached{img: img, used: true}
 	sweep(s.richImages, cacheCap, func(v *richCached) *bool { return &v.used })
 	s.richImages[key] = c
 	return img, key
 }
 
-func (s *fontset) rasterRich(chunks []richChunk, runes []rune, colors []color.NRGBA, cells, rows, originX int, em float64, baseline float32) *image.NRGBA {
+func (s *fontset) rasterRich(chunks []richChunk, runes []rune, colors []color.NRGBA, cells, rows, originX int, em float64, baseline, squeeze float32) *image.NRGBA {
 	out := image.NewNRGBA(image.Rect(0, 0, cells*s.cellW, max(rows, 1)*s.cellH))
 	x := float32(originX)
 	y := baseline
@@ -421,7 +441,7 @@ func (s *fontset) rasterRich(chunks []richChunk, runes []rune, colors []color.NR
 				if cov, at, ok := glyphAt(outRun.Face, g.GlyphID, em, float64(gx), float64(gy)); ok {
 					blitColor(out, cov, at, fg)
 				}
-				x += fixedToFloat(xAdv)
+				x += fixedToFloat(xAdv) * squeeze
 			}
 		}
 	}

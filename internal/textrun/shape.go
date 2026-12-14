@@ -216,6 +216,8 @@ type Run struct {
 	originX int
 	insetL  int
 	insetR  int
+	shift   int
+	squeeze float32
 	used    bool
 	// icon runs draw one centered glyph instead of a shaped phrase.
 	icon     bool
