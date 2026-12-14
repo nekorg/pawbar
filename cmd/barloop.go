@@ -777,6 +777,9 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 	if ev.EventType == vaxis.EventMotion {
 		ev = newestMotion(ev, l.events, &l.pending)
 	}
+	if ev.Outside && intoPadBand(l.vx.Size(), l.padPx(), ev.XPixel, &ev.Row, &ev.YPixel) {
+		ev.Outside = false
+	}
 	// The pointer is on this bar, so this is the bar whose menus can be
 	// opened next: the warm panels belong on this monitor.
 	l.b.menus.PointerPresent(true)

@@ -7,6 +7,7 @@
 package cmd
 
 import (
+	"math"
 	"strings"
 
 	"github.com/nekorg/pawbar/internal/config"
@@ -101,9 +102,41 @@ func (l *barLoop) hitAt(col, row, xPixel int) (tui.Hit, bool, []int) {
 	return hit, ok, l.lay.GroupAncestors(colGroup)
 }
 
+// padPx is the padding applyBarSpacing put above and below the cells, in
+// device pixels
+func (l *barLoop) padPx() int {
+	if l.lastVertPad <= 0 {
+		return 0
+	}
+	return int(math.Round(l.lastVertPad / 0.75 * l.b.mon.Scale()))
+}
+
+// intoPadBand puts a report from that padding on the nearest row. kitty
+// counts the padding as outside the terminal, so a click on the screen edge
+// read as off the bar. it sends no motion from there at all.
+func intoPadBand(sz vaxis.Resize, pad, xPx int, row, yPx *int) bool {
+	if pad <= 0 || sz.Rows <= 0 || sz.YPixel <= 0 || xPx < 0 || xPx >= sz.XPixel {
+		return false
+	}
+	// a pixel of slack for kitty rounding the padding differently
+	pad++
+	switch {
+	case *yPx < 0 && *yPx >= -pad:
+		*row, *yPx = 0, 0
+	case *yPx >= sz.YPixel && *yPx < sz.YPixel+pad:
+		*row, *yPx = sz.Rows-1, sz.YPixel-1
+	default:
+		return false
+	}
+	return true
+}
+
 // scroll handles kitty's detailed scroll reports; without them a wheel
 // click arrives as a press and goes through mouse.
 func (l *barLoop) scroll(ev vaxis.Scroll) {
+	if ev.Outside && intoPadBand(l.vx.Size(), l.padPx(), ev.XPixel, &ev.Row, &ev.YPixel) {
+		ev.Outside = false
+	}
 	if ev.Outside {
 		return
 	}
