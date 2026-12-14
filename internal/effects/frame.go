@@ -417,8 +417,10 @@ type Entry struct {
 	HasHover   bool
 	HoverRect  [4]int
 	// Since is the time since State changed, or since the trigger
-	Since  time.Duration
-	Params Params
+	Since time.Duration
+	// Triggered is when the effect was last triggered, zero when never
+	Triggered time.Time
+	Params    Params
 	// Pointer entries answer the pointer, hover and press; when the strip
 	// is short they are the last to go
 	Pointer bool
@@ -455,9 +457,9 @@ const (
 )
 
 const (
-	format       = 4
+	format       = 5
 	fieldBytes   = 4
-	entryBytes   = 23
+	entryBytes   = 25
 	flagBgActive = 1
 	auxActive    = 1
 	auxHover     = 2
@@ -630,6 +632,7 @@ func encodeWith(
 	}
 
 	off := len(use) * entryBytes
+	now := time.Now()
 	for i, e := range use {
 		t := data[dataOff+i*entryBytes:]
 		shader.PutU16(t[0:], clampU16(e.X0))
@@ -637,6 +640,11 @@ func encodeWith(
 		t[4] = e.Params.id
 		t[5] = e.State
 		shader.PutU16(t[6:], clampU16(int(e.Since/time.Millisecond)))
+		trig := uint16(0xffff)
+		if !e.Triggered.IsZero() {
+			trig = clampU16(int(now.Sub(e.Triggered) / time.Millisecond))
+		}
+		shader.PutU16(t[23:], trig)
 		shader.PutU16(t[8:], uint16(dataOff+off))
 		slots := noSlots
 		if e.state != nil && e.slots >= 0 {

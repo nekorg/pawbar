@@ -49,11 +49,13 @@ var staticBuiltins = map[string]staticBuiltin{
 		},
 	},
 	"meter": {
-		sha256: "7c144fbb5cc0cf46d8a2b93fd9de724573fb47f39db17058af4e8fc97f51398b",
+		sha256: "9d103e206504739630ed50df89dd357736be1cf82e408c4f9253f816da27864f",
 		decl: Decl{
+			Linger: 3500,
 			Params: []Param{
 				{Name: "strength", Kind: Float, N: 1, Default: 0.15, Lo: 0, Hi: 1, Offset: 0},
 				{Name: "tint", Kind: Float, N: 4, Offset: 4},
+				{Name: "hold", Kind: Float, N: 1, Default: 1.5, Lo: 0, Hi: 3, Offset: 20},
 			},
 			State: []StateField{
 				{Name: "level", N: 1, Mode: Target, Half: 60, Default: 0, Lo: 0, Hi: 1, Slot: 0},

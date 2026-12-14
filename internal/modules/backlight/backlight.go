@@ -229,6 +229,9 @@ func (m *backlightModule) syncMeter() {
 		return
 	}
 	if pct := m.b.Pct(); pct != m.lastPct {
+		if m.lastPct >= 0 {
+			m.meter.Trigger()
+		}
 		m.lastPct = pct
 		m.meter.SetLevel(float64(pct) / 100)
 	}

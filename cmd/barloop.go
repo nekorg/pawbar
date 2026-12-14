@@ -474,12 +474,12 @@ func (l *barLoop) placeEffects() bool {
 				}
 				moving = true
 			}
-			moving = moving || d.Animated
+			moving = moving || d.Animated || lingering(d, inst.Start, now)
 			anim = anim || d.Animated
 			ent := effects.Entry{
 				X0: 0, X1: sz.XPixel, Y0: 0, Y1: 0,
 				State: bState, Hover: bhv, Press: bpr, Eased: true,
-				ClipID: bClip, Since: bSince, Params: inst.Params,
+				ClipID: bClip, Since: bSince, Triggered: inst.Start, Params: inst.Params,
 			}
 			if st == effects.StageBg || st == effects.StageBgPost {
 				hasBgEntry = true
@@ -519,7 +519,7 @@ func (l *barLoop) placeEffects() bool {
 				}
 				moving = true
 			}
-			moving = moving || d.Animated
+			moving = moving || d.Animated || lingering(d, inst.Start, now)
 			anim = anim || d.Animated
 			if d.UsesRects && !rectsComputed {
 				rectsComputed = true
@@ -536,7 +536,7 @@ func (l *barLoop) placeEffects() bool {
 				ClipID: gClip, FallbackClipID: barMaskClip,
 				HasActive: d.UsesRects && hasAct, ActiveRect: actRect,
 				HasHover: d.UsesRects && hasHov, HoverRect: hovRect,
-				Since: gSince, Params: inst.Params, Content: gs.Content,
+				Since: gSince, Triggered: inst.Start, Params: inst.Params, Content: gs.Content,
 			})
 		}
 	}
@@ -570,7 +570,7 @@ func (l *barLoop) placeEffects() bool {
 			}
 			moving = true
 		}
-		moving = moving || d.Animated
+		moving = moving || d.Animated || lingering(d, start, now)
 		anim = anim || d.Animated
 		x0 := r.C0*cw + r.InsetL
 		x1 := r.C1*cw - r.InsetR
@@ -604,7 +604,7 @@ func (l *barLoop) placeEffects() bool {
 			ClipID: clipFor(hitKey(r.Hit)), FallbackClipID: fallbackClipFor(r.Hit.Group),
 			HasActive: hasAct, ActiveRect: actRect,
 			HasHover: hasHov, HoverRect: hovRect,
-			Since: since, Params: p, Content: r.Content,
+			Since: since, Triggered: start, Params: p, Content: r.Content,
 		})
 	}
 	entries = append(entries, barFgEntries...)
@@ -675,6 +675,10 @@ func (l *barLoop) placeEffects() bool {
 	l.frames.startIfMoving()
 	l.syncTick(anim)
 	return false
+}
+
+func lingering(d *effects.Decl, start, now time.Time) bool {
+	return d.Linger > 0 && !start.IsZero() && now.Sub(start) < time.Duration(d.Linger)*time.Millisecond
 }
 
 // syncTick has kitty redraw every refresh while an [Animated] effect is on

@@ -102,6 +102,9 @@ type Decl struct {
 	// Trigger is how many ms a triggered effect shows for, 0 when it is not
 	// one; it needs frames for that long
 	Trigger int `json:"trigger,omitempty"`
+	// Linger is how many ms an effect keeps getting frames after a trigger,
+	// drawing as usual the rest of the time
+	Linger int `json:"linger,omitempty"`
 	// State is kept between frames, a slot per component
 	State []StateField `json:"state,omitempty"`
 	// Update is whether the effect changes its state itself, every frame
@@ -273,6 +276,12 @@ func parseDeclVars(params, st *reflVar, update, pixelsFn, maskFn bool) (Decl, er
 				return Decl{}, fmt.Errorf("Trigger takes a run in ms from 1 to %d", maxTrigger)
 			}
 			d.Trigger = ms
+		case "Linger":
+			var ms int
+			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &ms) != nil || ms < 1 || ms > maxTrigger {
+				return Decl{}, fmt.Errorf("Linger takes ms from 1 to %d", maxTrigger)
+			}
+			d.Linger = ms
 		case "Stage":
 			var st string
 			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &st) != nil {
@@ -295,6 +304,9 @@ func parseDeclVars(params, st *reflVar, update, pixelsFn, maskFn bool) (Decl, er
 	}
 	if d.Animated && d.Trigger > 0 {
 		return Decl{}, errors.New("an effect is Animated or Trigger, not both")
+	}
+	if d.Trigger > 0 && d.Linger > 0 {
+		return Decl{}, errors.New("an effect is Trigger or Linger, not both")
 	}
 	if d.Pixels && d.History > 0 {
 		return Decl{}, errors.New("an effect is History or Pixels, not both")
@@ -349,7 +361,7 @@ func parseState(d *Decl, st *reflVar) error {
 				return fmt.Errorf("Settle takes ms from 1 to %d", maxTrigger)
 			}
 			d.Settle = ms
-		case "Margin", "Animated", "Trigger", "History", "Pixels":
+		case "Margin", "Animated", "Trigger", "Linger", "History", "Pixels":
 			return fmt.Errorf("%s goes on Params", a.Name)
 		}
 	}

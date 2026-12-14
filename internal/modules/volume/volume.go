@@ -28,6 +28,8 @@ type volumeModule struct {
 	st        pulse.State
 	meter     *fx.MeterEffect
 	lastLevel float64
+	// connected is whether the last state was from a live server
+	connected bool
 }
 
 func (m *volumeModule) Init(ctx *module.Ctx[Options]) error {
@@ -79,9 +81,14 @@ func (m *volumeModule) apply(ctx *module.Ctx[Options], st pulse.State) {
 		level = min(max(s.Volume/100, 0), 1)
 	}
 	if level != m.lastLevel {
+		// the first level after start or a reconnect is no change
+		if m.lastLevel >= 0 && m.connected && st.Connected {
+			m.meter.Trigger()
+		}
 		m.lastLevel = level
 		m.meter.SetLevel(level)
 	}
+	m.connected = st.Connected
 }
 
 // OnState refreshes the cached options: state flips may re-resolve them.

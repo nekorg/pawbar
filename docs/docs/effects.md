@@ -183,7 +183,7 @@ or `meter: false`.
 | `glow` | on interactive hover | no | Soft underline along the bottom edge, sharper and brighter on press | `amount` (`1`, `0..1`) |
 | `ripple` | opt-in | yes | Material filled disc expanding from the click point across the unit | `strength` (`0.28`, `0..1`), `duration` (`0.38`, `0.1..2.0`), `tint` (foreground) |
 | `fade` | opt-in | yes | Crossfade when a module's text changes, sharp at rest | `strength` (`1`, `0..1`) |
-| `meter` | `volume`, `backlight` | no | Eased left-to-right fill shown while hovering | `strength` (`0.15`, `0..1`), `tint` (foreground) |
+| `meter` | `volume`, `backlight` | no | Eased left-to-right fill shown while hovering and for `hold` seconds after the level changes | `strength` (`0.15`, `0..1`), `tint` (foreground), `hold` (`1.5`, `0..3`, `0` for hover only) |
 | `spring` | `ws` (active) | yes | Spring pop from centre when switching workspaces | `amount` (`1`, `0..1`), `tint` (edge sample) |
 | `reveal.beam` | `fullscreen_reveal` | no | Twin glowing fronts racing outward from cursor X on reveal and collapsing inward on hide | `glow` (`1`, `0..3`), `tint` (`@accent`) |
 | `reveal.drop` | opt-in (`fullscreen_reveal`) | no | Liquid curtain unrolling downward from cursor X and lifting back on hide | `spread` (`0.45`, `0..0.8`), `tint` (`@accent`) |
@@ -249,6 +249,9 @@ Struct attributes on `Params`:
 - `[Animated]`: keep rendering frames continuously while the effect is visible.
 - `[Trigger(ms)]`: render for `ms` (`1..60000`) after a trigger, with `c.since`
   counting from it. Mutually exclusive with `[Animated]`.
+- `[Linger(ms)]`: draw as usual, and keep rendering for `ms` (`1..60000`) after
+  each trigger, for effects that react to `c.triggered`. Mutually exclusive
+  with `[Trigger(ms)]`.
 - `[History(ms)]`: keep a fading copy of the bar with half-life `ms`
   (`1..60000`), sampled via `c.history(p)`. Needs persist.
 - `[Pixels]`: keep per-pixel state inside `c.rect` plus margin, updated each
@@ -263,6 +266,7 @@ Struct attributes on `Params`:
 | `c.size` | `float2` | Panel content area in pixels |
 | `c.state` | `uint` | Bitmask: `HOVER` (`1u`) while hovered, `PRESS` (`2u`) while a non-scroll button is held |
 | `c.since` | `float` | Seconds since trigger or last state change, saturating at `65.535` |
+| `c.triggered` | `float` | Seconds since the last trigger, saturating at `65.535` (also when never triggered); hover and press leave it alone |
 | `c.mouse` | `float2` | Pointer position in content pixels (outside `c.size` when elsewhere) |
 | `c.fg`, `c.bg` | `float4` | Kitty foreground and background colors in linear RGB |
 | `c.time` | `float` | Elapsed seconds (wraps every hour) |

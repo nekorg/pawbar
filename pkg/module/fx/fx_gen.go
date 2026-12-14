@@ -116,6 +116,9 @@ func (e *MeterEffect) SetStrength(v float64) { e.fx.Set("strength", v) }
 // SetTint sets the tint colour.
 func (e *MeterEffect) SetTint(c module.Color) { e.fx.SetColor("tint", c) }
 
+// SetHold sets hold, 0 to 3, default 1.5.
+func (e *MeterEffect) SetHold(v float64) { e.fx.Set("hold", v) }
+
 // SetLevel eases the effect's level toward v, 0 to 1.
 func (e *MeterEffect) SetLevel(v float64) { e.fx.SetState("level", v) }
 

@@ -19,6 +19,8 @@
 // kitty draws only when something changes. an effect that moves on its own
 // says so: [Animated] gets frames while it is on screen, [Trigger(ms)] shows
 // for ms after each trigger from Go, with c.since counting from it.
+// [Linger(ms)] draws as usual and gets frames for ms after each trigger, for
+// effects that react to c.triggered.
 //
 // an effect can keep state between frames in a second struct, passed to
 // draw after Params:
@@ -64,6 +66,8 @@ public struct MarginAttribute { int px; };
 public struct AnimatedAttribute {};
 [__AttributeUsage(_AttributeTargets.Struct)]
 public struct TriggerAttribute { int ms; };
+[__AttributeUsage(_AttributeTargets.Struct)]
+public struct LingerAttribute { int ms; };
 // most bytes a Bulk takes, 256 when not given
 [__AttributeUsage(_AttributeTargets.Var)]
 public struct MaxAttribute { int n; };
@@ -126,6 +130,9 @@ public struct Ctx {
     // seconds since Trigger (for Trigger effects) or since state last changed
     // or Trigger (whichever is newer), saturating at 65.535
     public float since;
+    // seconds since Go last triggered the effect, saturating at 65.535, also
+    // when it never did. pointer changes leave it alone
+    public float triggered;
     // the pointer in content pixels, outside size when it is elsewhere
     public float2 mouse;
     // kitty's colours, linear rgb
@@ -199,8 +206,8 @@ public struct Ctx {
 
 // what follows is for the code pawbar generates, effects have no use for it
 
-static const uint FORMAT = 4u;
-static const uint ENTRY = 23u;
+static const uint FORMAT = 5u;
+static const uint ENTRY = 25u;
 // pawbar's fields, the store's follow
 static const uint FIELDS = 4u;
 static const uint FLAG_BG_ACTIVE = 1u;
@@ -305,7 +312,7 @@ pv1_unpremul(float4 c) {
     return c.a > 1e-6 ? float4(c.rgb / c.a, c.a) : float4(0.0);
 }
 
-// entry i of the module table: x0, x1, effect, state, since, params, slots, y0, y1, padL, padR, hover, press, clip_idx
+// entry i of the module table: x0, x1, effect, state, since, params, slots, y0, y1, padL, padR, hover, press, clip_idx, aux, triggered
 public Pv1Entry
 pv1_entry(Pv1Frame f, uint i) {
     uint base = (f.st.ok && f.st.pages > 0u) ? f.st.page_texels * 3u : 0u;
@@ -333,6 +340,7 @@ pv1_entry(Pv1Frame f, uint i) {
     e.c.has_hover = false;
     e.c.backdrop = float4(0.0);
     e.c.since = float(data_u16(f.s, f.t, f.d, o + 6u)) / 1000.0;
+    e.c.triggered = float(data_u16(f.s, f.t, f.d, o + 23u)) / 1000.0;
     float4 m = f.d.mouse_pos;
     e.c.mouse = float2(m.x * vp.x - f.s.origin.x, (1.0 - m.y) * vp.y);
     e.c.fg = f.d.foreground;
