@@ -25,6 +25,7 @@ complete entry and this page is for when you want more than "it works".
 | [`idleinhibitor`](#idleinhibitor) | keep the system awake |
 | [`locale`](#locale) | current locale |
 | [`mpris`](#mpris) | media player status |
+| [`net`](#net) | network throughput |
 | [`powerprofiles`](#powerprofiles) | power profile via power-profiles-daemon |
 | [`ram`](#ram) | memory usage |
 | [`sessioncontrols`](#sessioncontrols) | lock, logout, shutdown menu |
@@ -464,6 +465,68 @@ The base format (idle icon) shows when no player is active.
 |---|---|
 | `play-pause` | toggle playback on the active player (shipped: `left`) |
 | `raise` | bring the active player's UI to the front (shipped: `right`) |
+
+## `net`
+
+Network throughput, read from rtnetlink: one request a tick for the
+interface it watches, no `/proc` parsing. Route and link changes arrive
+as netlink events, so switching from wifi to ethernet, or a cable coming
+out, shows up at once rather than on the next tick.
+
+Shipped defaults:
+
+```yaml
+format: "↓{down} ↑{up}"
+tick: 1s
+interface: auto
+unit: auto
+use_si: false
+bits: false
+smoothing: 0
+states:
+  disconnected: { format: "↓- ↑-", dim: true }
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `interface` | `auto` | `auto`, `all`, a name (`wlan0`) or a glob (`wl*`, `en*`) |
+| `tick` | `1s` | refresh interval |
+| `unit` | `auto` | `auto` picks a unit per value; or a fixed one (`kB`, `MiB`, ...) |
+| `use_si` | `false` | decimal (kB, MB) instead of binary (KiB, MiB) |
+| `bits` | `false` | show bits (kb, Mb) instead of bytes |
+| `smoothing` | `0` | weight given to the previous reading, from `0` (off) up to but not including `1` |
+
+`auto` measures the interface the kernel would send internet traffic
+through, policy routing included, the way `ip route get 1.1.1.1` answers
+(nothing is sent). Under a VPN that is the tunnel. `all` sums every
+interface that is up except loopback; it counts a packet twice when it
+crosses a bridge or a container's veth, so a glob over the physical
+links is usually what you want.
+
+Rates divide by the time that actually passed between readings, so a late
+tick doesn't spike. A counter that goes backwards (a driver reset, a
+replugged adapter) reads as idle for one tick.
+
+| Placeholder | Description |
+|---|---|
+| `{down}` `{up}` `{total}` | scaled rates with their unit, like `363kB`: one decimal below 10, none above |
+| `{down_bps}` `{up_bps}` `{total_bps}` | raw rates in bytes per second, whatever `bits` says, for expressions and `when:` |
+| `{interface}` | measured interfaces, comma separated |
+| `{count}` | how many interfaces are measured |
+
+| State | Shipped styling | When |
+|---|---|---|
+| `disconnected` | `format: "↓- ↑-"`, dim | no measured interface is up, or nothing routes out |
+
+```yaml
+- net:
+    interface: "en*"
+    use_si: true
+    smoothing: 0.5
+    states:
+      busy: { when: "down_bps > 5e6", fg: "@warning" }
+    tooltip: { format: "{interface}" }
+```
 
 ## `powerprofiles`
 

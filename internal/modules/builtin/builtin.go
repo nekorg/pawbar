@@ -20,6 +20,7 @@ import (
 	_ "github.com/nekorg/pawbar/internal/modules/idleinhibitor"
 	_ "github.com/nekorg/pawbar/internal/modules/locale"
 	_ "github.com/nekorg/pawbar/internal/modules/mpris"
+	_ "github.com/nekorg/pawbar/internal/modules/net"
 	_ "github.com/nekorg/pawbar/internal/modules/powerprofiles"
 	_ "github.com/nekorg/pawbar/internal/modules/ram"
 	_ "github.com/nekorg/pawbar/internal/modules/sessioncontrols"

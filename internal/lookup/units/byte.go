@@ -8,6 +8,7 @@ package units
 
 import (
 	"fmt"
+	"strings"
 )
 
 const (
@@ -112,4 +113,9 @@ func ParseUnit(s string) (Unit, error) {
 	}
 
 	return u, nil
+}
+
+// BitName is u's name for bits: kB is kb, MiB is Mib.
+func BitName(u Unit) string {
+	return strings.TrimSuffix(u.Name, "B") + "b"
 }

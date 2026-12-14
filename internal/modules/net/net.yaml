@@ -1,0 +1,9 @@
+format: "↓{down} ↑{up}"
+tick: 1s
+interface: auto
+unit: auto
+use_si: false
+bits: false
+smoothing: 0
+states:
+  disconnected: { format: "↓- ↑-", dim: true }
