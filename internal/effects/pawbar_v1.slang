@@ -158,7 +158,7 @@ public struct Ctx {
     public float4 sample(float2 p) {
         float2 vp = float2(d.viewport_size_pixels);
         // keep off the strip row where katnip metadata sits
-        float qy = abs(p.y - s.origin.y) < 1.0 ? s.origin.y + 1.5 : p.y;
+        float qy = abs(p.y - s.origin.y - 0.5) < 1.0 ? s.origin.y + 1.5 : p.y;
         float2 q = float2(s.origin.x + p.x, qy);
         float4 fg_c = t.backbuffer.Sample(float2(q.x / vp.x, 1.0 - q.y / vp.y));
         if (bd_tex == 0u)
