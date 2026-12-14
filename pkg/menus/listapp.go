@@ -424,15 +424,17 @@ func listApp(s *Session) int {
 
 func drawMenuEffects(s *Session, theme wire.MenuTheme, fxc *effects.Instances, st *listState, padY int, lastHover *int, hoverSince *time.Time) bool {
 	if fxc.Set() == nil || len(theme.Effects) == 0 {
+		s.SetTick(false)
 		return s.DrawEffects(nil)
 	}
 	sz := s.Vx().Size()
 	if sz.XPixel <= 0 || sz.YPixel <= 0 || sz.Rows <= 0 {
+		s.SetTick(false)
 		return false
 	}
 
 	var entries []effects.Entry
-	moving := false
+	moving, anim := false, false
 	glowOff := false
 	var glowSpec *wire.MenuEffect
 
@@ -455,6 +457,7 @@ func drawMenuEffects(s *Session, theme wire.MenuTheme, fxc *effects.Instances, s
 		p := inst.Params
 		applyMenuEffectParams(p, me.Params)
 		moving = moving || p.Decl().Animated
+		anim = anim || p.Decl().Animated
 		entries = append(entries, effects.Entry{
 			X0: 0, X1: sz.XPixel,
 			Y0: 0, Y1: sz.YPixel,
@@ -489,6 +492,7 @@ func drawMenuEffects(s *Session, theme wire.MenuTheme, fxc *effects.Instances, s
 			})
 		}
 	}
+	s.SetTick(anim)
 	if s.DrawEffects(entries) {
 		moving = true
 	}

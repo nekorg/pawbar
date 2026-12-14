@@ -108,6 +108,9 @@ type barEffects struct {
 
 	backdropSynced bool
 	backdropOn     bool
+
+	// kitty is redrawing every refresh, see syncTick
+	tickOn bool
 }
 
 // use switches to set, loaded from dir. set may be nil: no effects.
@@ -124,6 +127,8 @@ func (e *barEffects) use(vx *vaxis.Vaxis, set *effects.Set, dir string, reveal c
 func (e *barEffects) resetCaches() {
 	e.static = effects.NewInstances(e.set)
 	e.backdropSynced = false
+	// a newly loaded pipeline starts with the tick off
+	e.tickOn = false
 }
 
 // evalStatic resolves specSet against the loaded effects, keeping each
@@ -431,6 +436,7 @@ func (l *barLoop) placeEffects() bool {
 	}
 	if step.skipRender {
 		l.frames.moving = false
+		l.syncTick(false)
 		return true
 	}
 	sz := l.vx.Size()
@@ -440,6 +446,7 @@ func (l *barLoop) placeEffects() bool {
 	}
 	var entries []effects.Entry
 	moving := ptr.step(now)
+	anim := false
 	unitClip := map[unitKey]uint32{}
 	nextClip := uint32(1)
 	clipFor := func(k unitKey) uint32 {
@@ -468,6 +475,7 @@ func (l *barLoop) placeEffects() bool {
 				moving = true
 			}
 			moving = moving || d.Animated
+			anim = anim || d.Animated
 			ent := effects.Entry{
 				X0: 0, X1: sz.XPixel, Y0: 0, Y1: 0,
 				State: bState, Hover: bhv, Press: bpr, Eased: true,
@@ -512,6 +520,7 @@ func (l *barLoop) placeEffects() bool {
 				moving = true
 			}
 			moving = moving || d.Animated
+			anim = anim || d.Animated
 			if d.UsesRects && !rectsComputed {
 				rectsComputed = true
 				ax0, ax1, okA := lay.GroupActiveSpanPx(gs.ID, cw)
@@ -562,6 +571,7 @@ func (l *barLoop) placeEffects() bool {
 			moving = true
 		}
 		moving = moving || d.Animated
+		anim = anim || d.Animated
 		x0 := r.C0*cw + r.InsetL
 		x1 := r.C1*cw - r.InsetR
 		if x1 < x0 {
@@ -659,10 +669,31 @@ func (l *barLoop) placeEffects() bool {
 	if l.revAnim.phase == revealHiddenBehindFS {
 		// one transparent frame behind fullscreen; do not tick while occluded
 		moving = false
+		anim = false
 	}
 	l.frames.moving = moving
 	l.frames.startIfMoving()
+	l.syncTick(anim)
 	return false
+}
+
+// syncTick has kitty redraw every refresh while an [Animated] effect is on
+// screen. its strip can stop changing, and then nothing else wakes kitty.
+func (l *barLoop) syncTick(on bool) {
+	fx := &l.fx
+	on = on && fx.set.Ticks()
+	if on == fx.tickOn {
+		return
+	}
+	ev := effects.TickOff
+	if on {
+		ev = effects.TickOn
+	}
+	// a failed event is not retried, that would be a warning every frame
+	fx.tickOn = on
+	if err := l.b.p.Event(ev); err != nil {
+		l.log.Warn().Msgf("shaders: %v", err)
+	}
 }
 
 // pointerLeft handles the pointer leaving the bar, by focus or by motion.
@@ -906,6 +937,8 @@ func (l *barLoop) kittyReloaded() {
 	applyBarSurface(l.b.p, l.cfg.Settings, l.fx.set.HasBg())
 	applyBarSpacing(l.b.p, l.b.mon.Scale(), l.cfg.Settings, l.vx.Size(), &l.lastVertPad)
 	l.fx.backdropSynced = false
+	// the reload turned the tick off with everything else
+	l.fx.tickOn = false
 	if l.fx.set != nil {
 		if err := l.b.p.Event(effects.Event); err != nil {
 			l.log.Warn().Msgf("shaders: %v", err)

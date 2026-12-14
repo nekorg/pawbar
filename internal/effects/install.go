@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"testing/fstest"
+	"time"
 
 	"github.com/nekorg/katnip/shader"
 )
@@ -27,18 +28,29 @@ import (
 const (
 	// Event turns the pipeline on for one panel, see katnip.Panel.Event.
 	Event = "pawbar-fx"
+	// TickOn and TickOff start and stop kitty redrawing a panel every
+	// refresh, for [Animated] effects whose strip data stops changing
+	TickOn  = "pawbar-tick"
+	TickOff = "pawbar-idle"
 
 	// bump when moduleSource changes what it generates, it voids cached checks
 	genVersion = 8
 
 	manifestFile = "effects.json"
-	manifestVer  = 5
+	manifestVer  = 6
 	// ids are a byte in the strip, 0 is no effect
 	maxEffects = 255
 )
 
 //go:embed pawbar_v1.slang
 var librarySource []byte
+
+//go:embed tick.slang
+var tickSource []byte
+
+// tickViewport keeps the tick pass to a corner of a, still a pixel or more
+// on the smallest tooltip: vulkan rejects an empty viewport
+var tickViewport = [4]float64{0, 0, 0.05, 0.1}
 
 //go:embed builtin/*.slang
 var builtinFiles embed.FS
@@ -155,13 +167,14 @@ func Install(o Options, list []Effect) (Result, error) {
 		}
 	}
 
-	slots, bulk, pixels, history := false, false, false, 0
+	slots, bulk, pixels, history, animated := false, false, false, 0, false
 	hasBg, hasBgPost := false, false
 	for _, l := range effects {
 		slots = slots || len(l.Decl.State) > 0
 		bulk = bulk || l.Decl.HasBulk()
 		pixels = pixels || l.Decl.Pixels
 		history = max(history, l.Decl.History)
+		animated = animated || l.Decl.Animated
 		switch l.Decl.EffectiveStage() {
 		case StageBg:
 			hasBg = true
@@ -190,6 +203,9 @@ func Install(o Options, list []Effect) (Result, error) {
 	if store {
 		textures = append(textures, "persist")
 	}
+	if animated && !slices.Contains(textures, "a") {
+		textures = append([]string{"a"}, textures...)
+	}
 
 	var groups []shader.Group
 	addGroup := func(output string, shaders ...string) {
@@ -216,6 +232,12 @@ func Install(o Options, list []Effect) (Result, error) {
 		addGroup("b", bgPostPass)
 	}
 	addGroup("", dispatcher)
+	if animated {
+		// the update pass, or nothing, overwrites what it leaves in a
+		files[ticker] = &fstest.MapFile{Data: tickSource}
+		tick := shader.Group{On: TickOn, Off: TickOff, Step: time.Millisecond, Output: "a", Viewport: tickViewport, Shaders: []string{ticker}}
+		groups = append([]shader.Group{tick}, groups...)
+	}
 
 	pl := shader.Pipeline{
 		Textures:    textures,
@@ -241,6 +263,7 @@ func Install(o Options, list []Effect) (Result, error) {
 	res.Set.slots = store && slots
 	res.Set.pages = store && bulk
 	res.Set.hasBg, res.Set.hasBgPost = needBg, hasBgPost
+	res.Set.ticks = animated
 	if err := res.Set.save(filepath.Join(o.Dir, manifestFile)); err != nil {
 		return res, err
 	}

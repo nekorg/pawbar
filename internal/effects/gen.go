@@ -38,6 +38,7 @@ const (
 	bgPostPass = "pawbar_fx_bg_post.slang"
 	dispatcher = "pawbar_fx.slang"
 	updater    = "pawbar_fx_update.slang"
+	ticker     = "pawbar_tick.slang"
 	paramsVar  = "pv1_params"
 	stateVar   = "pv1_state"
 	checkEntry = "pv1_check"

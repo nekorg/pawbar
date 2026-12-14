@@ -86,6 +86,8 @@ type Session struct {
 	passive bool
 	fx      *effects.Set
 	painter *effects.Painter
+	// kitty is redrawing this panel every refresh, see SetTick
+	tick bool
 	// clear says the panel's kitty opacity is already 0 for a shader
 	// backdrop; an rc round trip a frame would be wasted
 	clear atomic.Bool
@@ -150,6 +152,25 @@ func (s *Session) DrawEffects(entries []effects.Entry) bool {
 		return false
 	}
 	return s.painter.Draw(entries)
+}
+
+// SetTick has kitty redraw this panel every refresh while an [Animated]
+// effect is on it. its strip can stop changing, and then nothing else wakes
+// kitty.
+func (s *Session) SetTick(on bool) {
+	on = on && s.fx.Ticks()
+	if on == s.tick {
+		return
+	}
+	ev := effects.TickOff
+	if on {
+		ev = effects.TickOn
+	}
+	// a failed event is not retried, that would be a warning every frame
+	s.tick = on
+	if err := s.p.Event(ev); err != nil {
+		logging.Log.Warn().Msgf("menus: shader event: %v", err)
+	}
 }
 
 // SetBackdrop toggles per-pixel shader background alpha on this panel.
@@ -478,6 +499,8 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 
 		go s.hostLoop(vx, in)
 		code := app(s)
+		// the panel is parked for the next menu, which may not animate
+		s.SetTick(false)
 		s.finish()
 		if s.quit.Load() {
 			// Not a menu close: the host is going, so there is nothing to

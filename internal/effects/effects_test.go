@@ -649,3 +649,29 @@ float4 draw(float4 color, Ctx c, Params p) {
 		t.Fatalf("pipeline missing multi-pass groups:\n%s", pl)
 	}
 }
+
+func TestInstallTicksOnlyWithAnAnimatedEffect(t *testing.T) {
+	res, o := install(t, []Effect{{Name: "spinner", File: "spinner.slang", Source: []byte(spinner)}})
+	if len(res.Problems) != 0 {
+		t.Fatalf("problems: %v", res.Problems)
+	}
+	pl, _ := os.ReadFile(filepath.Join(o.Dir, "katnip.pipeline"))
+	// fg only, so a is there for the tick alone
+	tick := "textures a\nstartgroup\nanimation_step 1\nanimation_start user:" + TickOn + "\nanimation_stop user:" + TickOff + "\n" +
+		"viewport_pos 0 0\nviewport_size 0.05 0.1\noutput_texture a\nshaders " + ticker + "\nendgroup\n"
+	if !strings.HasPrefix(string(pl), tick) {
+		t.Fatalf("pipeline:\n%s\nwant it to start:\n%s", pl, tick)
+	}
+	if set, err := Load(o.Dir); err != nil || !set.Ticks() {
+		t.Fatalf("load: %v, ticks %v", err, set.Ticks())
+	}
+
+	res, o = install(t, []Effect{{Name: "ember", File: "ember.slang", Source: []byte(ember)}})
+	if len(res.Problems) != 0 {
+		t.Fatalf("problems: %v", res.Problems)
+	}
+	pl, _ = os.ReadFile(filepath.Join(o.Dir, "katnip.pipeline"))
+	if strings.Contains(string(pl), TickOn) || strings.Contains(string(pl), "textures") || res.Set.Ticks() {
+		t.Fatalf("a still pipeline ticks:\n%s", pl)
+	}
+}

@@ -459,14 +459,16 @@ func tooltipApp(s *Session) int {
 func drawTooltipEffects(s *Session, theme wire.MenuTheme, fxc *effects.Instances) bool {
 	if fxc.Set() == nil || len(theme.Effects) == 0 {
 		s.SetBackdrop(false, 1.0)
+		s.SetTick(false)
 		return s.DrawEffects(nil)
 	}
 	sz := s.Vx().Size()
 	if sz.XPixel <= 0 || sz.YPixel <= 0 {
+		s.SetTick(false)
 		return false
 	}
 	var entries []effects.Entry
-	moving := false
+	moving, anim := false, false
 	hasBg := false
 	for i := range theme.Effects {
 		me := &theme.Effects[i]
@@ -484,6 +486,7 @@ func drawTooltipEffects(s *Session, theme wire.MenuTheme, fxc *effects.Instances
 			hasBg = true
 		}
 		moving = moving || p.Decl().Animated
+		anim = anim || p.Decl().Animated
 		entries = append(entries, effects.Entry{
 			X0: 0, X1: sz.XPixel,
 			Y0: 0, Y1: 0,
@@ -496,6 +499,7 @@ func drawTooltipEffects(s *Session, theme wire.MenuTheme, fxc *effects.Instances
 	} else {
 		s.SetBackdrop(false, 1.0)
 	}
+	s.SetTick(anim)
 	if s.DrawEffects(entries) {
 		moving = true
 	}

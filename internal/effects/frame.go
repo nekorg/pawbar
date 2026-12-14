@@ -27,6 +27,8 @@ type Set struct {
 	// the pipeline has the update pass, and gives out slots or bulk pages
 	store, slots, pages bool
 	hasBg, hasBgPost    bool
+	// the pipeline has the tick group, see TickOn
+	ticks bool
 	// half life of the history image in ms, 0 for none
 	history int
 	// Theme resolves "@name" colours, srgb 0 to 1. Unresolved ones are
@@ -46,16 +48,17 @@ func newSet(effects []loaded, missing []string) *Set {
 }
 
 type manifest struct {
-	Version int             `json:"version"`
-	Effects []manifestEntry `json:"effects"`
-	LeftOut []string        `json:"left_out,omitempty"`
-	Persist bool            `json:"persist,omitempty"`
-	Store   bool            `json:"store,omitempty"`
-	Slots   bool            `json:"slots,omitempty"`
+	Version   int             `json:"version"`
+	Effects   []manifestEntry `json:"effects"`
+	LeftOut   []string        `json:"left_out,omitempty"`
+	Persist   bool            `json:"persist,omitempty"`
+	Store     bool            `json:"store,omitempty"`
+	Slots     bool            `json:"slots,omitempty"`
 	Pages     bool            `json:"pages,omitempty"`
 	History   int             `json:"history,omitempty"`
 	HasBg     bool            `json:"has_bg,omitempty"`
 	HasBgPost bool            `json:"has_bg_post,omitempty"`
+	Ticks     bool            `json:"ticks,omitempty"`
 }
 
 type manifestEntry struct {
@@ -67,6 +70,7 @@ func (s *Set) save(path string) error {
 	m := manifest{
 		Version: manifestVer, Persist: s.persist, Store: s.store, Slots: s.slots,
 		Pages: s.pages, History: s.history, HasBg: s.hasBg, HasBgPost: s.hasBgPost,
+		Ticks: s.ticks,
 	}
 	for name := range s.missing {
 		m.LeftOut = append(m.LeftOut, name)
@@ -116,8 +120,12 @@ func Load(dir string) (*Set, error) {
 	s := newSet(effects, m.LeftOut)
 	s.persist, s.store, s.slots, s.pages, s.history = m.Persist, m.Store, m.Slots, m.Pages, m.History
 	s.hasBg, s.hasBgPost = m.HasBg, m.HasBgPost
+	s.ticks = m.Ticks
 	return s, nil
 }
+
+// Ticks reports whether the pipeline has the tick group, see TickOn.
+func (s *Set) Ticks() bool { return s != nil && s.ticks }
 
 // HasBg reports whether the installed pipeline includes the backdrop pass.
 func (s *Set) HasBg() bool { return s != nil && s.hasBg }
@@ -409,7 +417,7 @@ type Entry struct {
 	HasHover   bool
 	HoverRect  [4]int
 	// Since is the time since State changed, or since the trigger
-	Since time.Duration
+	Since  time.Duration
 	Params Params
 	// Pointer entries answer the pointer, hover and press; when the strip
 	// is short they are the last to go
