@@ -7,6 +7,7 @@
 package menus
 
 import (
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -95,6 +96,7 @@ type Catchers struct {
 	onClick  func()
 	onStrip  func(output string, on bool, origin float64)
 	monitors func() ([]outputs.Monitor, error)
+	backoff  *Backoff
 
 	// seams for tests: open puts a catcher's panel up, drive runs it until
 	// it has to go
@@ -123,6 +125,13 @@ func NewCatchers(host *katnip.Host, onClick func()) *Catchers {
 		},
 		drive: runCatcher,
 	}
+}
+
+// SetBackoff holds catcher starts back on outputs whose panels keep failing.
+func (cs *Catchers) SetBackoff(bo *Backoff) {
+	cs.mu.Lock()
+	cs.backoff = bo
+	cs.mu.Unlock()
 }
 
 // SetEdge sets the bar edge ("top" or "bottom") where fullscreen reveal hover strips sit.
@@ -206,7 +215,7 @@ func (cs *Catchers) SetOutputs(names []string) {
 			continue
 		}
 		mon, ok := findMonitor(mons, name)
-		if !ok {
+		if !ok || !cs.backoff.allow(name) {
 			continue
 		}
 		cs.start(name, mon)
@@ -270,7 +279,8 @@ func (cs *Catchers) start(name string, mon outputs.Monitor) *catcher {
 		},
 		stripEdge: cs.stripEdge,
 	}
-	logging.Go("menus.catcher", func() { c.run(cs.open, cs.drive, mon, h, func() { cs.forget(name, c) }) })
+	bo := cs.backoff
+	logging.Go("menus.catcher", func() { c.run(cs.open, cs.drive, mon, h, bo, func() { cs.forget(name, c) }) })
 	return c
 }
 
@@ -353,6 +363,9 @@ func (cs *Catchers) recycleNow() {
 	}
 	cs.grown = false
 	for name, old := range cs.live {
+		if !cs.backoff.allow(name) {
+			continue
+		}
 		cs.retiring[old] = true
 		go cs.handover(name, old, cs.start(name, old.mon))
 	}
@@ -459,17 +472,29 @@ func (c *catcher) want(mode CatcherMode) {
 func (c *catcher) stop() { c.quitOnce.Do(func() { close(c.quit) }) }
 
 // run owns one catcher from open to close.
-func (c *catcher) run(open func(outputs.Monitor) (*katnip.Panel, error), drive func(*catcher, *katnip.Panel, catcherHooks), mon outputs.Monitor, h catcherHooks, gone func()) {
+func (c *catcher) run(open func(outputs.Monitor) (*katnip.Panel, error), drive func(*catcher, *katnip.Panel, catcherHooks), mon outputs.Monitor, h catcherHooks, bo *Backoff, gone func()) {
 	defer close(c.done)
 	defer gone()
 
 	p, err := open(mon)
 	if err != nil {
-		logging.Log.Warn().Msgf("menus: starting the catcher on %s: %v", mon.Name, err)
+		bo.failed(mon.Name, fmt.Errorf("starting the catcher: %w", err))
 		return
 	}
+	bo.started(mon.Name)
+	born := time.Now()
 	close(c.ready)
 	drive(c, p, h)
+	bo.ended(mon.Name, time.Since(born), !c.stopped())
+}
+
+func (c *catcher) stopped() bool {
+	select {
+	case <-c.quit:
+		return true
+	default:
+		return false
+	}
 }
 
 // runCatcher is a catcher: transparent, unfocusable, switching between

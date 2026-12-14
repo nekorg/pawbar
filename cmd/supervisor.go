@@ -310,6 +310,7 @@ func (s *supervisor) reloadSelection() bool {
 	s.cfgIssues = issues
 	if s.desk != nil {
 		s.desk.setBarEdge(f.Bar.Layout.Edge)
+		s.desk.backoff.Reset()
 	}
 	if !f.Bar.Shaders.Equal(s.shaderSettings) {
 		s.shaderSettings = f.Bar.Shaders

@@ -8,6 +8,7 @@ package menus
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -77,6 +78,16 @@ func (sp *spare) alive() bool {
 	}
 }
 
+// stopped reports whether pawbar asked the host to stop.
+func (sp *spare) stopped() bool {
+	select {
+	case <-sp.stop:
+		return true
+	default:
+		return false
+	}
+}
+
 // kill stops the host and returns once it is gone. A host that ignores the
 // stop loses its panel under it, which ends anything still drawing.
 func (sp *spare) kill() {
@@ -138,6 +149,8 @@ type Pool struct {
 	fxDir string
 	gen   uint64
 
+	backoff *Backoff
+
 	// seams for tests, which have neither a compositor nor a kitty
 	start    func(mon outputs.Monitor, fxDir string, gen uint64) (*spare, error)
 	monitors func() ([]outputs.Monitor, error)
@@ -157,6 +170,14 @@ func NewPool(host *katnip.Host, pool PoolSettings) *Pool {
 		return startSpare(host, mon, fxDir, gen)
 	}
 	return b
+}
+
+// SetBackoff holds background warming back on outputs whose panels keep
+// failing. a menu being opened still tries.
+func (b *Pool) SetBackoff(bo *Backoff) {
+	b.mu.Lock()
+	b.backoff = bo
+	b.mu.Unlock()
 }
 
 // SetShaders points new spares at a shader pipeline. Idle ones loaded the old
@@ -280,7 +301,7 @@ func (b *Pool) Acquire(output string) (*Conn, error) {
 	if sp == nil {
 		logging.Log.Debug().Msgf("menus: no warm spare for %s, opening one now", output)
 		var err error
-		if sp, err = b.warm(mon); err != nil {
+		if sp, err = b.warm(mon, "opening a menu"); err != nil {
 			return nil, err
 		}
 	}
@@ -396,6 +417,9 @@ func (b *Pool) rebalance() {
 
 	need := make(map[string]int, len(order))
 	for _, output := range order {
+		if !b.backoff.allow(output) {
+			continue
+		}
 		if n := b.want[output] - b.live(output); n > 0 {
 			need[output] = n
 			b.warming[output] += n
@@ -417,7 +441,7 @@ func (b *Pool) rebalance() {
 // warmOne opens a single spare and files it, unless the plan moved on while
 // it was starting; it can only ever open on its own output.
 func (b *Pool) warmOne(output string, mon outputs.Monitor) {
-	sp, err := b.warm(mon)
+	sp, err := b.warm(mon, "warming a spare")
 
 	b.mu.Lock()
 	b.warming[output]--
@@ -427,10 +451,7 @@ func (b *Pool) warmOne(output string, mon outputs.Monitor) {
 	}
 	b.mu.Unlock()
 
-	switch {
-	case err != nil:
-		logging.Log.Warn().Msgf("menus: warming a spare on %s: %v", output, err)
-	case !keep:
+	if err == nil && !keep {
 		sp.kill()
 	}
 }
@@ -476,20 +497,30 @@ func (b *Pool) priority() []string {
 	return append(order, rest...)
 }
 
-func (b *Pool) warm(mon outputs.Monitor) (*spare, error) {
+// warm starts a spare on mon, counting a failure against the output; what
+// says what it was for, in the log
+func (b *Pool) warm(mon outputs.Monitor, what string) (*spare, error) {
 	b.mu.Lock()
-	start, dir, gen := b.start, b.fxDir, b.gen
+	start, dir, gen, bo := b.start, b.fxDir, b.gen, b.backoff
 	b.mu.Unlock()
 	if start == nil {
 		return nil, errors.New("menus: nowhere to put a panel")
 	}
 	sp, err := start(mon, dir, gen)
 	if err != nil {
+		bo.failed(mon.Name, fmt.Errorf("%s: %w", what, err))
 		return nil, err
 	}
-	// a spare that dies idle (kitty went, say) is replaced
+	bo.started(mon.Name)
+	born := time.Now()
+	// a spare that dies idle (kitty went, say) is replaced. one lent out ends
+	// with its menu, that is no failure
 	go func() {
 		<-sp.done
+		b.mu.Lock()
+		_, leased := b.leased[sp]
+		b.mu.Unlock()
+		bo.ended(mon.Name, time.Since(born), !leased && !sp.stopped())
 		b.kick()
 	}()
 	return sp, nil

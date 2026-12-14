@@ -56,6 +56,7 @@ type desk struct {
 	log      zerolog.Logger
 	pool     *menus.Pool
 	catchers *menus.Catchers
+	backoff  *menus.Backoff
 
 	// test seams; default to catchers.SetMode and revealSafetyTimeout
 	setCatcherMode func(output string, mode menus.CatcherMode)
@@ -118,6 +119,9 @@ func newDesk(log zerolog.Logger, host *katnip.Host, pool menus.PoolSettings) *de
 		safetyTimeout: revealSafetyTimeout,
 	}
 	b.catchers = menus.NewCatchers(host, b.caught)
+	b.backoff = menus.NewBackoff(respawnBase, respawnMax, maxFails, steadyRun)
+	b.pool.SetBackoff(b.backoff)
+	b.catchers.SetBackoff(b.backoff)
 	b.catchers.SetStripHandler(b.stripHover)
 	b.setCatcherMode = b.catchers.SetMode
 	return b
@@ -655,6 +659,7 @@ func (b *desk) setOutputs(names []string) {
 	}
 	b.recomputeCatchersLocked()
 	b.mu.Unlock()
+	b.backoff.Keep(names)
 	b.pool.SetOutputs(names)
 	b.catchers.SetOutputs(names)
 }
