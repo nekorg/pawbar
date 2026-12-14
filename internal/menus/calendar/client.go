@@ -8,7 +8,7 @@ import (
 
 // Spec is the calendar menu: a custom-drawn month view.
 func Spec() menu.Spec {
-	return menu.Spec{Name: "calendar", Width: 21, Height: 8}
+	return menu.Spec{Name: "calendar", Width: 20, Height: 8}
 }
 
 func init() {
