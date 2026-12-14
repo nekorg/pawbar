@@ -63,7 +63,7 @@ var (
 		{TB, "TB"},
 		{GB, "GB"},
 		{MB, "MB"},
-		{KB, "KB"},
+		{KB, "kB"},
 		{Byte, "B"},
 	}
 )
@@ -75,7 +75,7 @@ var parseTable = map[string]Unit{
 	"gib": {GiB, "GiB"}, "gibibyte": {GiB, "GiB"}, "gibibytes": {GiB, "GiB"},
 	"tib": {TiB, "TiB"}, "tebibyte": {TiB, "TiB"}, "tebibytes": {TiB, "TiB"},
 
-	"kb": {KB, "KB"}, "kilobyte": {KB, "KB"}, "kilobytes": {KB, "KB"},
+	"kb": {KB, "kB"}, "kilobyte": {KB, "kB"}, "kilobytes": {KB, "kB"},
 	"mb": {MB, "MB"}, "megabyte": {MB, "MB"}, "megabytes": {MB, "MB"},
 	"gb": {GB, "GB"}, "gigabyte": {GB, "GB"}, "gigabytes": {GB, "GB"},
 	"tb": {TB, "TB"}, "terabyte": {TB, "TB"}, "terabytes": {TB, "TB"},
