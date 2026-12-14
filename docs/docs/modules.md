@@ -21,6 +21,7 @@ complete entry and this page is for when you want more than "it works".
 | [`cpu`](#cpu) | cpu usage |
 | [`custom`](#custom) | your own text, states and bindings |
 | [`disk`](#disk) | filesystem usage |
+| [`exec`](#exec) | output of a command |
 | [`gap`](#gap) | punctuation between modules |
 | [`idleinhibitor`](#idleinhibitor) | keep the system awake |
 | [`locale`](#locale) | current locale |
@@ -385,6 +386,94 @@ A handy detail toggle:
       detail: { format: "{icon} {used:.2f}/{total:.2f} {unit}" }
     on:
       left: { cycle: [detail] }
+```
+
+## `exec`
+
+Shows what a command prints. It runs on an interval, once, or as one
+long-lived process whose every line replaces the text.
+
+Shipped defaults:
+
+```yaml
+format: "{output}"
+tooltip: { format: "{tooltip}" }
+tick: 5s
+continuous: false
+timeout: 10s
+json: false
+states:
+  failed: { fg: "@urgent" }
+  empty: { format: "" }
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `command` | none, required | a string runs through `sh -c`, so pipes and `$()` work; a list (`[cat, /proc/loadavg]`) runs as is |
+| `tick` | `5s` | rerun interval; `0` runs once, then only on `refresh` and after resume |
+| `continuous` | `false` | keep one process running and show each line it prints |
+| `timeout` | `10s` | kill a run that takes longer; `0` for none. Ignored by `continuous` |
+| `json` | `false` | read each line as a JSON object |
+
+Note that `on: run:` splits a string on spaces and uses no shell;
+`command` does use one. Write a list when you don't want it.
+
+With `json: false`, `{output}` is the last non-empty line of stdout (in
+`continuous` mode, the latest line) and `{tooltip}` is empty. With
+`json: true` every field of the object is a placeholder, `{output}` is its
+`text`, and `text`, `alt`, `tooltip`, `class` and `percentage` default to
+empty (or 0) so a format can name them whatever the line carries. That is
+waybar's custom-module protocol, so its scripts work unchanged; restyle on
+a `class` with a [data state](/docs/configuration#data-states):
+
+```yaml
+- exec:
+    command: ~/.local/bin/updates.sh
+    tick: 30m
+    json: true
+    states:
+      many: { when: "class == 'many'", fg: "@warning" }
+```
+
+Runs never overlap: a tick that lands while the last run is still going is
+skipped. Each run gets its own process group, and stop, reload, `refresh`
+and `timeout` take the whole group down (SIGTERM, then SIGKILL two seconds
+later), background children included. Stdout is read up to 64 KiB a run
+(a line, in `continuous` mode); stderr goes to the log. A `continuous`
+command that exits is restarted after 1s, doubling up to 30s while it
+keeps dying young.
+
+A `continuous` script must flush each line: `python -u`, `stdbuf -oL`, or
+`fflush()` in awk. Otherwise its output sits in a buffer and the bar
+shows nothing.
+
+| Placeholder | Description |
+|---|---|
+| `{output}` | the line, or the JSON `text` |
+| `{tooltip}` | the JSON `tooltip`; empty otherwise, which hides the tooltip |
+| any JSON field | with `json: true` |
+
+| State | Shipped styling | When |
+|---|---|---|
+| `failed` | `fg: "@urgent"` | the last run exited non-zero, timed out, or printed a line that isn't a JSON object |
+| `empty` | `format: ""` (hidden) | the output is empty |
+
+| Verb | Description |
+|---|---|
+| `refresh` | run now; restarts a `continuous` command |
+
+```yaml
+- exec:
+    command: "uptime -p | sed 's/^up //'"
+    tick: 1m
+- exec:
+    command: [cat, /proc/loadavg]
+    format: "{sub(output, `^(\\S+ \\S+ \\S+).*`, '$1')}"
+    on:
+      left: refresh
+- exec:
+    command: "playerctl --follow metadata --format '{{ artist }} - {{ title }}'"
+    continuous: true
 ```
 
 ## `idleinhibitor`

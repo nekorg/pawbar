@@ -1,0 +1,9 @@
+format: "{output}"
+tooltip: { format: "{tooltip}" }
+tick: 5s
+continuous: false
+timeout: 10s
+json: false
+states:
+  failed: { fg: "@urgent" }
+  empty: { format: "" }

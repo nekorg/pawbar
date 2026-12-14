@@ -36,8 +36,13 @@ func TestBuiltinsRegistered(t *testing.T) {
 // entry, proving each shipped defaults yaml is clean: no unknown keys, bad
 // colors, broken formats, or bindings to undeclared verbs/states.
 func TestShippedDefaultsCompile(t *testing.T) {
+	// options a module deliberately ships without
+	required := map[string]string{"exec": `{command: "true"}`}
 	for _, name := range module.Names() {
 		src := fmt.Sprintf("right: [%s]\n", name)
+		if opts, ok := required[name]; ok {
+			src = fmt.Sprintf("right: [{%s: %s}]\n", name, opts)
+		}
 		f, issues := config.Load([]byte(src), name+".yaml")
 		bar, ci := config.Compile(f)
 		issues = append(issues, ci...)
