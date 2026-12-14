@@ -142,7 +142,7 @@ func (lay *Layout) shrinkSide(runs []run, budget int) bool {
 			if len(r.grid) > 0 {
 				ng := make([][]cell, len(r.grid))
 				for row := range r.grid {
-					ng[row] = lay.trimRowToWidth(r.grid[row], alloc[i], lay.useEllipsis)
+					ng[row] = lay.trimRowToWidth(r.grid[row], alloc[i], lay.useEllipsis && !blankRow(r.grid[row]))
 				}
 				r.grid = ng
 				r.cells = ng[0]
@@ -310,4 +310,14 @@ func (lay *Layout) waterfill(naturals, floors, weights []int, budget int) []int 
 		sum++
 	}
 	return alloc
+}
+
+// blankRow is a filler row of a multi-row run: nothing on it to elide
+func blankRow(cells []cell) bool {
+	for _, c := range cells {
+		if c.img != nil || c.txt != nil || c.c.Character != blankChar {
+			return false
+		}
+	}
+	return true
 }
