@@ -75,11 +75,7 @@ on the bar and menus. Use `bar.kitty.config: none` if they get in the way.
 Effects that keep frame-to-frame GPU state (`update()`, `[History]`, or
 `[Pixels]`) use kitty's persist texture. Older kitty versions sized that texture
 to the largest window ever created, so pawbar enables persist only on kitty
-newer than 0.51.1.
-
-If you run kitty built from master or a patched distro build that still reports
-0.51.1, set `PAWBAR_KITTY_PERSIST=on` in pawbar's environment to enable persist
-(or `PAWBAR_KITTY_PERSIST=0` to force it off).
+1.0 or newer.
 
 Without persist:
 

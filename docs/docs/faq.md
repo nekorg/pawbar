@@ -48,7 +48,7 @@ shader effects need three things:
 
 when one is missing pawbar says so in the log, in a notification, and in
 `pawbar config check`, then runs without effects. stateful effects
-(`ripple`, `spring`, `fade`) also want kitty newer than 0.51.1; see
+(`ripple`, `spring`, `fade`) also want kitty 1.0 or newer; see
 [persist support](/docs/effects#persist-support).
 
 ## my kitty.conf shaders are running on the bar

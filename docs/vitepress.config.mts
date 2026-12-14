@@ -33,6 +33,10 @@ export default defineConfig({
         link: '/docs/getting-started',
       },
       {
+        text: 'Compatibility',
+        link: '/docs/compatibility',
+      },
+      {
         text: 'Configuration',
         link: '/docs/configuration',
       },

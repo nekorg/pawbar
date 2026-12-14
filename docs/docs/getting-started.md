@@ -1,7 +1,7 @@
 ---
 next:
-  text: 'Configuration'
-  link: '/docs/configuration'
+  text: 'Compatibility'
+  link: '/docs/compatibility'
 ---
 # Getting started
 
@@ -15,8 +15,7 @@ but a couple of terminal escape codes came close.
 
 | what | version | needed for |
 |---|---|---|
-| kitty | 0.42.2+ | everything |
-| kitty | 0.49+ | [shader effects](/docs/effects) |
+| kitty | 0.42.2+ | everything, see [compatibility](/docs/compatibility) for what needs newer |
 | harfbuzz, freetype, fontconfig | any recent | text shaping |
 | go | 1.27.4+ | building |
 | cargo | any recent | building the svg renderer |
@@ -75,6 +74,8 @@ applies, and exits 1 if there were any.
 
 ## Where next
 
+- [Compatibility](/docs/compatibility): what runs where, and which kitty
+  you need.
 - [Configuration](/docs/configuration): the whole schema, styling, states
   and mouse bindings.
 - [Modules](/docs/modules): what each module offers.
