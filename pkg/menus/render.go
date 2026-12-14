@@ -72,11 +72,11 @@ func newListRenderer(win vaxis.Window, fg color.Color, theme wire.MenuTheme) *li
 }
 
 func (r *listRenderer) baseStyle() vaxis.Style {
-	return applyMenuStyle(vaxis.Style{}, r.theme.MenuStyle)
+	return ApplyStyle(vaxis.Style{}, r.theme.MenuStyle)
 }
 
-// applyMenuStyle layers m over st.
-func applyMenuStyle(st vaxis.Style, m wire.MenuStyle) vaxis.Style {
+// ApplyStyle layers m, a theme.menus style, over st.
+func ApplyStyle(st vaxis.Style, m wire.MenuStyle) vaxis.Style {
 	if m.HasBg {
 		st.Background = vaxis.HexColor(m.Bg)
 	}
@@ -147,29 +147,39 @@ func (r *listRenderer) drawSeparator(winRow int) {
 // itemStyle layers the item's state styles over the base, with fallbacks
 // for states the theme leaves unstyled.
 func (r *listRenderer) itemStyle(it *wire.Item, row int, st *listState) vaxis.Style {
-	t := r.theme
-	style := r.baseStyle()
 	if it.Disabled {
-		style = applyMenuStyle(style, t.Disabled)
-		if !t.Disabled.HasFg && t.Disabled.AttrMask == 0 {
-			style.Attribute |= vaxis.AttrDim
-		}
-		return style
+		return DisabledStyle(r.theme, r.baseStyle())
 	}
 	if row != st.row && row != st.openRow {
-		return style
+		return r.baseStyle()
 	}
 	// the row a submenu hangs from stays lit while the pointer is in it
-	style = applyMenuStyle(style, t.Hover)
-	pressed := row == st.row && st.mousePressed
+	return HoverStyle(r.theme, r.baseStyle(), row == st.row && st.mousePressed)
+}
+
+// HoverStyle is base under t's hover style, and its pressed one over that
+// when pressed. a theme with no background for it gets gray, or blue
+// pressed.
+func HoverStyle(t wire.MenuTheme, base vaxis.Style, pressed bool) vaxis.Style {
+	style := ApplyStyle(base, t.Hover)
 	if pressed {
-		style = applyMenuStyle(style, t.Pressed)
+		style = ApplyStyle(style, t.Pressed)
 	}
 	if !t.Hover.HasBg && !(pressed && t.Pressed.HasBg) {
 		style.Background = vaxis.ColorGray
 		if pressed {
 			style.Background = vaxis.ColorBlue
 		}
+	}
+	return style
+}
+
+// DisabledStyle is base under t's disabled style, dimmed when that sets
+// neither a foreground nor an attribute.
+func DisabledStyle(t wire.MenuTheme, base vaxis.Style) vaxis.Style {
+	style := ApplyStyle(base, t.Disabled)
+	if !t.Disabled.HasFg && t.Disabled.AttrMask == 0 {
+		style.Attribute |= vaxis.AttrDim
 	}
 	return style
 }
