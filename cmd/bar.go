@@ -112,6 +112,9 @@ func newBar(output string, log zerolog.Logger, app barShared, p *katnip.Panel, d
 		shaders:    b.shaders.put,
 	}
 	b.menus = menus.New(seat, b.mon)
+	if d.menusOff {
+		b.menus.Disable()
+	}
 	// closing menus can wait on their panels, and the desk calls with no lock
 	// held but expects not to be held up
 	seat.dismiss = func() { go b.menus.Dismiss() }

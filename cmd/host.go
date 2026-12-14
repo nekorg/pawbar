@@ -136,13 +136,24 @@ func clickInterval() time.Duration {
 // user: the overrides, else kitty.conf. negative is kitty's own pick, so
 // unset.
 func kittyClickInterval(k config.KittySettings) (time.Duration, bool) {
+	val := kittyOption(k, "click_interval")
+	secs, err := strconv.ParseFloat(val, 64)
+	if err != nil || secs < 0 {
+		return defaultClickInterval, false
+	}
+	return time.Duration(secs * float64(time.Second)), true
+}
+
+// kittyOption is what the instance gets for key: the overrides, else
+// kitty.conf
+func kittyOption(k config.KittySettings, key string) string {
 	var val string
 	if path := kittyConfigPath(k); path != "" {
 		if f, err := os.Open(path); err == nil {
 			sc := bufio.NewScanner(f)
 			for sc.Scan() {
-				key, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), " ")
-				if ok && key == "click_interval" {
+				name, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), " ")
+				if ok && name == key {
 					val = strings.TrimSpace(v)
 				}
 			}
@@ -150,17 +161,28 @@ func kittyClickInterval(k config.KittySettings) (time.Duration, bool) {
 		}
 	}
 	for _, o := range k.Overrides {
-		key, v, ok := strings.Cut(o, "=")
+		name, v, ok := strings.Cut(o, "=")
 		if !ok {
-			key, v, ok = strings.Cut(o, " ")
+			name, v, ok = strings.Cut(o, " ")
 		}
-		if ok && strings.TrimSpace(key) == "click_interval" {
+		if ok && strings.TrimSpace(name) == key {
 			val = strings.TrimSpace(v)
 		}
 	}
-	secs, err := strconv.ParseFloat(val, 64)
-	if err != nil || secs < 0 {
-		return defaultClickInterval, false
+	return val
+}
+
+// kittyOnX11 mirrors how kitty picks its backend: linux_display_server,
+// else wayland only when there is a wayland display to talk to
+func kittyOnX11(k config.KittySettings) bool {
+	switch kittyOption(k, "linux_display_server") {
+	case "x11":
+		return true
+	case "wayland":
+		return false
 	}
-	return time.Duration(secs * float64(time.Second)), true
+	if os.Getenv("KITTY_DISABLE_WAYLAND") != "" {
+		return true
+	}
+	return os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("WAYLAND_SOCKET") == ""
 }

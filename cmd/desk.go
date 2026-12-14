@@ -57,6 +57,9 @@ type desk struct {
 	pool     *menus.Pool
 	catchers *menus.Catchers
 	backoff  *menus.Backoff
+	// menusOff is set once at start: no menus and no catchers, only tooltips
+	// still get panels
+	menusOff bool
 
 	// test seams; default to catchers.SetMode and revealSafetyTimeout
 	setCatcherMode func(output string, mode menus.CatcherMode)
@@ -110,9 +113,10 @@ func (c *deskBar) Dismiss()     { c.d.dismiss(c) }
 // newDesk puts the pool and the catchers in host. persist says the shader
 // pipeline uses kitty's persist texture, which catchers that covered their
 // output keep at that size until recycled.
-func newDesk(log zerolog.Logger, host *katnip.Host, pool menus.PoolSettings) *desk {
+func newDesk(log zerolog.Logger, host *katnip.Host, pool menus.PoolSettings, menusOff bool) *desk {
 	b := &desk{
 		log:           log,
+		menusOff:      menusOff,
 		pool:          menus.NewPool(host, pool),
 		bars:          make(map[*deskBar]struct{}),
 		reveal:        make(map[string]*outputReveal),
@@ -661,7 +665,9 @@ func (b *desk) setOutputs(names []string) {
 	b.mu.Unlock()
 	b.backoff.Keep(names)
 	b.pool.SetOutputs(names)
-	b.catchers.SetOutputs(names)
+	if !b.menusOff {
+		b.catchers.SetOutputs(names)
+	}
 }
 
 func (b *desk) stop() {

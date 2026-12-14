@@ -51,9 +51,13 @@ type owner struct {
 
 // openRoot serializes menu switching. It returns the new root handle,
 // or nil when the request toggled the open menu closed (or was
-// debounced against a just-closed one).
+// debounced against a just-closed one, or menus are disabled).
 func (m *Menus) openRoot(o owner, name string, at menu.Anchor, wCells, hCells int, autoClose bool) (*Handle, error) {
 	m.CloseTooltip()
+	if m.disabled.Load() {
+		logging.Log.Debug().Msgf("menus: not opening %q, menus are disabled", name)
+		return nil, nil
+	}
 	m.mu.Lock()
 	cur := m.current
 	same := cur != nil && cur.owner == o

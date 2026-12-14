@@ -69,8 +69,13 @@ type Menus struct {
 	geo   barGeometry
 
 	pointerOn atomic.Bool
+	disabled  atomic.Bool
 	tt        tooltipMgr
 }
+
+// Disable turns menus off for good; opening one does nothing. tooltips are
+// not menus and keep working.
+func (m *Menus) Disable() { m.disabled.Store(true) }
 
 // New makes a bar's menus. mon is the bar's monitor, which menus are
 // clamped to.

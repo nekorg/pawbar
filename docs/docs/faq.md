@@ -65,6 +65,18 @@ set `bar.kitty.config: none`, menus get kitty's built-in defaults instead,
 which start faster and look like nothing you have ever configured. style
 them with [`theme.menus`](/docs/configuration#theme-menus).
 
+## menus do nothing on x11
+
+menus are disabled on x11 and pawbar says so in its log at startup. kitty
+can only open floating panels there when the window manager plays along:
+i3, bspwm and xmonad refuse them outright, and xfwm4 stacks every menu at
+the same spot. the bar, hover and scrolling still work, tooltips show
+wherever the window manager allows floating panels, clicks that would open
+a menu do nothing, and the fullscreen reveal strip is off.
+pawbar goes by kitty's own pick of backend, so `linux_display_server x11`
+in your `kitty.conf` counts too. follow
+[#24](https://github.com/nekorg/pawbar/issues/24) for progress.
+
 ## kitty crashes when a menu opens
 
 intel arrow lake gpu, mesa 26.3, a wlroots compositor (sway, river, ...)?

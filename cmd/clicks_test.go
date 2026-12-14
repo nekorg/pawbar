@@ -163,3 +163,34 @@ func TestKittyClickInterval(t *testing.T) {
 		t.Fatal("negative means kitty picks, which is unset")
 	}
 }
+
+func TestKittyOnX11(t *testing.T) {
+	conf := t.TempDir() + "/kitty.conf"
+	k := config.KittySettings{Config: conf}
+	t.Setenv("KITTY_DISABLE_WAYLAND", "")
+	t.Setenv("WAYLAND_SOCKET", "")
+	for _, c := range []struct {
+		wayland, conf string
+		want          bool
+	}{
+		{"wayland-1", "", false},
+		{"", "", true},
+		{"wayland-1", "linux_display_server x11\n", true},
+		{"", "linux_display_server wayland\n", false},
+		{"wayland-1", "linux_display_server auto\n", false},
+	} {
+		t.Setenv("WAYLAND_DISPLAY", c.wayland)
+		if err := os.WriteFile(conf, []byte(c.conf), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := kittyOnX11(k); got != c.want {
+			t.Errorf("WAYLAND_DISPLAY=%q kitty.conf %q: x11 %v, want %v", c.wayland, c.conf, got, c.want)
+		}
+	}
+	t.Setenv("KITTY_DISABLE_WAYLAND", "1")
+	t.Setenv("WAYLAND_DISPLAY", "wayland-1")
+	os.WriteFile(conf, nil, 0o644)
+	if !kittyOnX11(k) {
+		t.Error("KITTY_DISABLE_WAYLAND still picked wayland")
+	}
+}

@@ -213,7 +213,11 @@ func (s *supervisor) run() int {
 		return 1
 	}
 	s.host = host
-	s.desk = newDesk(s.log, host, s.menus)
+	x11 := kittyOnX11(s.kitty)
+	if x11 {
+		s.log.Error().Msg("menus: disabled, kitty is running on X11 where it cannot place menus reliably. clicks that open a menu do nothing, outside clicks and the fullscreen reveal strip are off too. tooltips still try. see https://pawbar.codelif.in/docs/faq#menus-do-nothing-on-x11")
+	}
+	s.desk = newDesk(s.log, host, s.menus, x11)
 	s.desk.setPersist(s.persist)
 	if s.pipelineDir != "" && s.shaders != nil {
 		s.desk.setShadersDir(s.pipelineDir)
