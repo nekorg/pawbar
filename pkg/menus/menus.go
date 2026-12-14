@@ -168,7 +168,9 @@ func (o opener) OpenListH(at menu.Anchor, l *menu.List) (menu.ListHandle, error)
 // openAndWait drives one custom menu's lifetime; it blocks until the menu
 // is gone, so callers run it off the module goroutine.
 func (m *Menus) openAndWait(o owner, at menu.Anchor, spec menu.Spec) {
-	h, err := m.openRoot(o, spec.Name, at, spec.Width, spec.Height, !spec.NoAutoClose)
+	t := m.currentTheme()
+	w, ht := spec.Width+2*max(t.PadX, 0), spec.Height+2*max(t.PadY, 0)
+	h, err := m.openRoot(o, spec.Name, at, w, ht, !spec.NoAutoClose)
 	if err != nil {
 		logging.Log.Error().Msgf("menus: opening %q: %v", spec.Name, err)
 		return

@@ -73,7 +73,8 @@ type List struct {
 type Spec struct {
 	// Name of the menu app registered with menus.Register.
 	Name string
-	// Size in cells.
+	// Size in cells, inside theme.menus padding: Session.Theme says how
+	// far in to draw.
 	Width, Height int
 	// Key subdivides the opening module for toggle purposes; leave
 	// empty when the module has a single menu.
