@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -35,11 +36,6 @@ type hitState struct {
 	hit   tui.Hit
 	ok    bool
 	group int
-}
-
-type staticFxInst struct {
-	p     effects.Params
-	start time.Time
 }
 
 // deadline is a timer that exists only while something waits on it.
@@ -107,8 +103,8 @@ type barEffects struct {
 	revFx effects.Params
 	revOn bool
 
-	barFx   map[string]*staticFxInst
-	groupFx map[int]map[string]*staticFxInst
+	// bar and group effects, keyed by group id, "" for the bar
+	static *effects.Instances
 
 	backdropSynced bool
 	backdropOn     bool
@@ -126,18 +122,17 @@ func (e *barEffects) use(vx *vaxis.Vaxis, set *effects.Set, dir string, reveal c
 
 // resetCaches drops per-effect state, for a config or pipeline change.
 func (e *barEffects) resetCaches() {
-	e.barFx = map[string]*staticFxInst{}
-	e.groupFx = map[int]map[string]*staticFxInst{}
+	e.static = effects.NewInstances(e.set)
 	e.backdropSynced = false
 }
 
 // evalStatic resolves specSet against the loaded effects, keeping each
-// instance's start time and state params across frames in cache.
-func (e *barEffects) evalStatic(cache map[string]*staticFxInst, specSet *module.Effects) []staticFxInst {
+// instance's start time and state params across frames under key.
+func (e *barEffects) evalStatic(key string, specSet *module.Effects) []effects.Instance {
 	if e.set == nil || specSet == nil {
 		return nil
 	}
-	out := make([]staticFxInst, 0, len(specSet.Order))
+	out := make([]effects.Instance, 0, len(specSet.Order))
 	for _, name := range specSet.Order {
 		if name == "glow" {
 			continue
@@ -146,28 +141,23 @@ func (e *barEffects) evalStatic(cache map[string]*staticFxInst, specSet *module.
 		if spec.Off {
 			continue
 		}
-		inst, ok := cache[name]
+		inst, _, ok := e.static.Get(key, name)
 		if !ok {
-			p, found := e.set.New(name)
-			if !found {
-				continue
-			}
-			inst = &staticFxInst{p: p, start: time.Now()}
-			cache[name] = inst
+			continue
 		}
 		for k, v := range spec.Params {
-			if module.IsStateParam(inst.p, k) {
-				_ = v.Apply(inst.p, k)
+			if module.IsStateParam(inst.Params, k) {
+				_ = v.Apply(inst.Params, k)
 			}
 		}
-		snap := inst.p.Snapshot()
+		snap := inst.Params.Snapshot()
 		for k, v := range spec.Params {
-			if module.IsStateParam(inst.p, k) {
+			if module.IsStateParam(inst.Params, k) {
 				continue
 			}
 			_ = v.Apply(snap, k)
 		}
-		out = append(out, staticFxInst{p: snap, start: inst.start})
+		out = append(out, effects.Instance{Params: snap, Start: inst.Start})
 	}
 	return out
 }
@@ -467,12 +457,12 @@ func (l *barLoop) placeEffects() bool {
 	if cfg.Settings.Effects != nil && sz.XPixel > 0 {
 		bClip := clipFor(barUnitKey())
 		bhv, bpr := ptr.easeBar()
-		for _, inst := range fx.evalStatic(fx.barFx, cfg.Settings.Effects) {
-			d := inst.p.Decl()
+		for _, inst := range fx.evalStatic("", cfg.Settings.Effects) {
+			d := inst.Params.Decl()
 			st := d.EffectiveStage()
-			bState, bSince := ptr.stateBar(inst.start, d.Trigger > 0, now)
+			bState, bSince := ptr.stateBar(inst.Start, d.Trigger > 0, now)
 			if d.Trigger > 0 {
-				if inst.start.IsZero() || bSince >= time.Duration(d.Trigger)*time.Millisecond {
+				if inst.Start.IsZero() || bSince >= time.Duration(d.Trigger)*time.Millisecond {
 					continue
 				}
 				moving = true
@@ -481,7 +471,7 @@ func (l *barLoop) placeEffects() bool {
 			ent := effects.Entry{
 				X0: 0, X1: sz.XPixel, Y0: 0, Y1: 0,
 				State: bState, Hover: bhv, Press: bpr, Eased: true,
-				ClipID: bClip, Since: bSince, Params: inst.p,
+				ClipID: bClip, Since: bSince, Params: inst.Params,
 			}
 			if st == effects.StageBg || st == effects.StageBgPost {
 				hasBgEntry = true
@@ -501,17 +491,12 @@ func (l *barLoop) placeEffects() bool {
 		if g == nil || g.Effects == nil {
 			continue
 		}
-		cache := fx.groupFx[gs.ID]
-		if cache == nil {
-			cache = map[string]*staticFxInst{}
-			fx.groupFx[gs.ID] = cache
-		}
 		gClip := clipFor(groupKey(gs.ID))
 		ghv, gpr := ptr.easeGroup(gs.ID)
 		var actRect, hovRect [4]int
 		var hasAct, hasHov, rectsComputed bool
-		for _, inst := range fx.evalStatic(cache, g.Effects) {
-			d := inst.p.Decl()
+		for _, inst := range fx.evalStatic(strconv.Itoa(gs.ID), g.Effects) {
+			d := inst.Params.Decl()
 			st := d.EffectiveStage()
 			if st == effects.StageBg || st == effects.StageBgPost {
 				hasBgEntry = true
@@ -519,9 +504,9 @@ func (l *barLoop) placeEffects() bool {
 					groupMaskClip[gs.ID] = gClip
 				}
 			}
-			gState, gSince := ptr.stateGroup(gs.ID, inst.start, d.Trigger > 0, now)
+			gState, gSince := ptr.stateGroup(gs.ID, inst.Start, d.Trigger > 0, now)
 			if d.Trigger > 0 {
-				if inst.start.IsZero() || gSince >= time.Duration(d.Trigger)*time.Millisecond {
+				if inst.Start.IsZero() || gSince >= time.Duration(d.Trigger)*time.Millisecond {
 					continue
 				}
 				moving = true
@@ -542,7 +527,7 @@ func (l *barLoop) placeEffects() bool {
 				ClipID: gClip, FallbackClipID: barMaskClip,
 				HasActive: d.UsesRects && hasAct, ActiveRect: actRect,
 				HasHover: d.UsesRects && hasHov, HoverRect: hovRect,
-				Since: gSince, Params: inst.p, Content: gs.Content,
+				Since: gSince, Params: inst.Params, Content: gs.Content,
 			})
 		}
 	}

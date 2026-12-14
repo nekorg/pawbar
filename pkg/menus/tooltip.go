@@ -346,6 +346,7 @@ func tooltipApp(s *Session) int {
 		hasData     bool
 		frameTicker *time.Ticker
 		frameTick   <-chan time.Time
+		fxc         = effects.NewInstances(s.Effects())
 	)
 	stopTicker := func() {
 		if frameTicker != nil {
@@ -405,7 +406,10 @@ func tooltipApp(s *Session) int {
 				}
 			}
 		}
-		moving := drawTooltipEffects(s, theme)
+		if fxc.Set() != s.Effects() {
+			fxc = effects.NewInstances(s.Effects())
+		}
+		moving := drawTooltipEffects(s, theme, fxc)
 		if moving && frameTicker == nil {
 			frameTicker = time.NewTicker(16 * time.Millisecond)
 			frameTick = frameTicker.C
@@ -452,9 +456,8 @@ func tooltipApp(s *Session) int {
 	}
 }
 
-func drawTooltipEffects(s *Session, theme wire.MenuTheme) bool {
-	fx := s.Effects()
-	if fx == nil || len(theme.Effects) == 0 {
+func drawTooltipEffects(s *Session, theme wire.MenuTheme, fxc *effects.Instances) bool {
+	if fxc.Set() == nil || len(theme.Effects) == 0 {
 		s.SetBackdrop(false, 1.0)
 		return s.DrawEffects(nil)
 	}
@@ -470,10 +473,11 @@ func drawTooltipEffects(s *Session, theme wire.MenuTheme) bool {
 		if me.Off || me.Name == "glow" {
 			continue
 		}
-		p, ok := fx.New(me.Name)
+		inst, _, ok := fxc.Get("", me.Name)
 		if !ok {
 			continue
 		}
+		p := inst.Params
 		applyMenuEffectParams(p, me.Params)
 		st := p.Decl().EffectiveStage()
 		if st == effects.StageBg || st == effects.StageBgPost {
@@ -487,7 +491,7 @@ func drawTooltipEffects(s *Session, theme wire.MenuTheme) bool {
 			Params: p,
 		})
 	}
-	if fx.HasBg() && hasBg {
+	if fxc.Set().HasBg() && hasBg {
 		s.SetBackdrop(true, 0.0)
 	} else {
 		s.SetBackdrop(false, 1.0)

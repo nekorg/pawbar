@@ -9,6 +9,7 @@ package module
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/nekorg/pawbar/internal/effects"
@@ -43,10 +44,10 @@ import (
 type Effect struct {
 	ctx  *CtxCore
 	name string
-	p    effects.Params
-	// the last Trigger; when the handle was made, for effects that are not
-	// triggered
-	start  time.Time
+	key  string
+	// nil while unbound. Start is the last Trigger; when the handle was
+	// made, for effects that are not triggered
+	inst   *effects.Instance
 	warned map[string]bool
 }
 
@@ -59,24 +60,33 @@ type effectHost interface {
 
 // Effect returns a handle on the named effect. Call it once, in Init.
 func (c *CtxCore) Effect(name string) *Effect {
-	fx := &Effect{ctx: c, name: name}
+	fx := &Effect{ctx: c, name: name, key: strconv.Itoa(len(c.effects))}
 	c.effects = append(c.effects, fx)
 	h, ok := c.host.(effectHost)
 	if !ok {
 		return fx
 	}
 	set := h.EffectSet()
-	if p, ok := set.New(name); ok {
-		fx.p = p
-		if p.Decl().Trigger == 0 {
-			fx.start = time.Now()
-		}
-		return fx
-	}
-	if !set.Missing(name) {
+	if !c.bind(set, fx) && !set.Missing(name) {
 		h.Fail(fmt.Sprintf("no effect %q", name))
 	}
 	return fx
+}
+
+// bind gives fx its instance from set, reporting whether set has the effect.
+func (c *CtxCore) bind(set *effects.Set, fx *Effect) bool {
+	if c.fxc == nil || c.fxc.Set() != set {
+		c.fxc = effects.NewInstances(set)
+	}
+	inst, _, ok := c.fxc.Get(fx.key, fx.name)
+	if !ok {
+		return false
+	}
+	if inst.Params.Decl().Trigger > 0 {
+		inst.Start = time.Time{}
+	}
+	fx.inst = inst
+	return true
 }
 
 // RebindEffects attaches unbound handles created before shaders became ready.
@@ -91,14 +101,10 @@ func (c *CtxCore) RebindEffects() {
 		return
 	}
 	for _, fx := range c.effects {
-		if fx.p.Decl() != nil {
+		if fx.inst != nil {
 			continue
 		}
-		if p, ok := set.New(fx.name); ok {
-			fx.p = p
-			if p.Decl().Trigger == 0 {
-				fx.start = time.Now()
-			}
+		if c.bind(set, fx) {
 			continue
 		}
 		if !set.Missing(fx.name) {
@@ -119,8 +125,8 @@ func (fx *Effect) fail(err error) {
 // Set changes a number parameter, one value per component; bools take 0
 // or 1. Values past the effect's Range are clamped.
 func (fx *Effect) Set(param string, v ...float64) {
-	if fx.p.Decl() != nil {
-		fx.fail(fx.p.Set(param, v...))
+	if fx.inst != nil {
+		fx.fail(fx.inst.Params.Set(param, v...))
 	}
 }
 
@@ -128,7 +134,7 @@ func (fx *Effect) Set(param string, v ...float64) {
 // the theme, if it did. Only rgb colours have a value to give the shader:
 // indexed and default ones leave the parameter alone.
 func (fx *Effect) SetColor(param string, c Color) {
-	if fx.p.Decl() == nil {
+	if fx.inst == nil {
 		return
 	}
 	rgb := c.Go().Params()
@@ -142,14 +148,14 @@ func (fx *Effect) SetColor(param string, c Color) {
 		}
 		return
 	}
-	fx.fail(fx.p.SetColor(param, float64(rgb[0])/255, float64(rgb[1])/255, float64(rgb[2])/255, 1))
+	fx.fail(fx.inst.Params.SetColor(param, float64(rgb[0])/255, float64(rgb[1])/255, float64(rgb[2])/255, 1))
 }
 
 // Bulk changes a Bulk parameter. Bytes past its Max are cut off, and when
 // the bar runs out of room for them, effects see an empty Bulk for a frame.
 func (fx *Effect) Bulk(param string, data []byte) {
-	if fx.p.Decl() != nil {
-		fx.fail(fx.p.SetBulk(param, data))
+	if fx.inst != nil {
+		fx.fail(fx.inst.Params.SetBulk(param, data))
 	}
 }
 
@@ -158,8 +164,8 @@ func (fx *Effect) Bulk(param string, data []byte) {
 // in the shader for as long as the module lives, every segment it marks
 // shares it.
 func (fx *Effect) SetState(field string, v ...float64) {
-	if fx.p.Decl() != nil {
-		if err := fx.p.SetState(field, v...); err != nil {
+	if fx.inst != nil {
+		if err := fx.inst.Params.SetState(field, v...); err != nil {
 			fx.fail(err)
 			return
 		}
@@ -171,8 +177,8 @@ func (fx *Effect) SetState(field string, v ...float64) {
 // declared time from now, and every effect's c.since resets to now (non-trigger
 // effects also reset c.since whenever their slot's HOVER or PRESS bits change).
 func (fx *Effect) Trigger() {
-	if fx.p.Decl() != nil {
-		fx.start = time.Now()
+	if fx.inst != nil {
+		fx.inst.Start = time.Now()
 		fx.ctx.Refresh()
 	}
 }
@@ -194,8 +200,8 @@ func Use(h EffectHandle) SegOpt {
 		fx = h.Handle()
 	}
 	return func(o *segOpts) {
-		if fx != nil && fx.p.Decl() != nil {
-			o.effects = append(o.effects, Applied{p: fx.p.Snapshot(), start: fx.start})
+		if fx != nil && fx.inst != nil {
+			o.effects = append(o.effects, Applied{p: fx.inst.Params.Snapshot(), start: fx.inst.Start})
 		}
 	}
 }

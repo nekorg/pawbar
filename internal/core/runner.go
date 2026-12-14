@@ -71,7 +71,7 @@ type runner struct {
 	statesDirty bool
 	brokenMsg   string
 	lastPanic   time.Time
-	cfgFx       map[string]*cfgEffect
+	cfgFx       *effects.Instances
 	fxWarned    map[string]bool
 	prevCfgFx   map[string]bool
 
@@ -82,11 +82,6 @@ type runner struct {
 	scrollMu     sync.Mutex
 	scrollQueued map[string]scrollAmount
 	scrollPosted bool
-}
-
-type cfgEffect struct {
-	p     effects.Params
-	start time.Time
 }
 
 func newRunner(eng *Engine, side Side, idx int, inst *config.Instance) *runner {
@@ -377,30 +372,25 @@ func (r *runner) warnEffect(key, format string, args ...any) {
 	r.eng.log.Warn().Str("module", r.in().Name).Msgf(format, args...)
 }
 
-func (r *runner) cfgEffect(name string, seen map[string]bool) *cfgEffect {
+func (r *runner) cfgEffect(name string, seen map[string]bool) *effects.Instance {
 	set := r.eng.effects.Load()
 	if set == nil {
 		return nil
 	}
 	seen[name] = true
-	if ce, ok := r.cfgFx[name]; ok {
-		if ce.p.Decl().Trigger > 0 && !r.prevCfgFx[name] {
-			ce.start = time.Now()
-		}
-		return ce
+	if r.cfgFx == nil || r.cfgFx.Set() != set {
+		r.cfgFx = effects.NewInstances(set)
 	}
-	p, ok := set.New(name)
+	ce, made, ok := r.cfgFx.Get("", name)
 	if !ok {
 		if !set.Missing(name) {
 			r.warnEffect("unknown:"+name, "effects: unknown effect %q", name)
 		}
 		return nil
 	}
-	if r.cfgFx == nil {
-		r.cfgFx = map[string]*cfgEffect{}
+	if !made && ce.Params.Decl().Trigger > 0 && !r.prevCfgFx[name] {
+		ce.Start = time.Now()
 	}
-	ce := &cfgEffect{p: p, start: time.Now()}
-	r.cfgFx[name] = ce
 	return ce
 }
 
@@ -446,22 +436,22 @@ func (r *runner) applyBlockEffects(fx *module.Effects, segFx []module.Applied, d
 		// apply writable state fields to persistent owner params before snapshot so
 		// sequence counters advance monotonically for target easing
 		for k, v := range spec.Params {
-			if module.IsStateParam(ce.p, k) {
-				if err := v.ApplyWithData(ce.p, k, data); err != nil {
+			if module.IsStateParam(ce.Params, k) {
+				if err := v.ApplyWithData(ce.Params, k, data); err != nil {
 					r.warnEffect(name+"."+k, "effects: %s.%s: %v", name, k, err)
 				}
 			}
 		}
-		snap := ce.p.Snapshot()
+		snap := ce.Params.Snapshot()
 		for k, v := range spec.Params {
-			if module.IsStateParam(ce.p, k) {
+			if module.IsStateParam(ce.Params, k) {
 				continue
 			}
 			if err := v.ApplyWithData(snap, k, data); err != nil {
 				r.warnEffect(name+"."+k, "effects: %s.%s: %v", name, k, err)
 			}
 		}
-		out = append(out, module.ApplyParams(snap, ce.start))
+		out = append(out, module.ApplyParams(snap, ce.Start))
 	}
 	return out
 }

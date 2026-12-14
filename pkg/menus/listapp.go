@@ -266,6 +266,7 @@ func listApp(s *Session) int {
 		frameTick   <-chan time.Time
 		hoverSince  time.Time
 		lastHover   = -1
+		fxc         = effects.NewInstances(s.Effects())
 	)
 	stopTicker := func() {
 		if frameTicker != nil {
@@ -288,7 +289,10 @@ func listApp(s *Session) int {
 
 	draw := func() {
 		r.draw(st)
-		moving := drawMenuEffects(s, theme, st, padY, &lastHover, &hoverSince)
+		if fxc.Set() != s.Effects() {
+			fxc = effects.NewInstances(s.Effects())
+		}
+		moving := drawMenuEffects(s, theme, fxc, st, padY, &lastHover, &hoverSince)
 		if moving && frameTicker == nil {
 			frameTicker = time.NewTicker(16 * time.Millisecond)
 			frameTick = frameTicker.C
@@ -418,9 +422,8 @@ func listApp(s *Session) int {
 	}
 }
 
-func drawMenuEffects(s *Session, theme wire.MenuTheme, st *listState, padY int, lastHover *int, hoverSince *time.Time) bool {
-	fx := s.Effects()
-	if fx == nil || len(theme.Effects) == 0 {
+func drawMenuEffects(s *Session, theme wire.MenuTheme, fxc *effects.Instances, st *listState, padY int, lastHover *int, hoverSince *time.Time) bool {
+	if fxc.Set() == nil || len(theme.Effects) == 0 {
 		return s.DrawEffects(nil)
 	}
 	sz := s.Vx().Size()
@@ -445,10 +448,11 @@ func drawMenuEffects(s *Session, theme wire.MenuTheme, st *listState, padY int, 
 		if me.Off {
 			continue
 		}
-		p, ok := fx.New(me.Name)
+		inst, _, ok := fxc.Get("", me.Name)
 		if !ok {
 			continue
 		}
+		p := inst.Params
 		applyMenuEffectParams(p, me.Params)
 		moving = moving || p.Decl().Animated
 		entries = append(entries, effects.Entry{
@@ -463,7 +467,8 @@ func drawMenuEffects(s *Session, theme wire.MenuTheme, st *listState, padY int, 
 		*hoverSince = time.Now()
 	}
 	if !glowOff && glowSpec != nil && st.selectable(st.row) {
-		if p, ok := fx.New("glow"); ok {
+		if inst, _, ok := fxc.Get("", "glow"); ok {
+			p := inst.Params
 			applyMenuEffectParams(p, glowSpec.Params)
 			rowH := sz.YPixel / sz.Rows
 			y0 := (st.row + padY) * rowH

@@ -9,6 +9,7 @@ package module
 import (
 	"fmt"
 
+	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/pkg/menus/menu"
 )
 
@@ -63,6 +64,7 @@ type CtxCore struct {
 	opts     any
 	verbs    map[string]func(VerbArgs) error
 	effects  []*Effect
+	fxc      *effects.Instances
 	declared map[string]bool
 	teardown []func()
 }

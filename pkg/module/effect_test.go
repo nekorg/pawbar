@@ -96,7 +96,7 @@ func TestUseTakesTheValuesOfThatRender(t *testing.T) {
 	h := &fxHost{set: testEffects(t)}
 	c := NewCtxCore(h, nil)
 	pulse, flash := c.Effect("pulse"), c.Effect("flash")
-	if pulse.start.IsZero() || !flash.start.IsZero() {
+	if pulse.inst.Start.IsZero() || !flash.inst.Start.IsZero() {
 		t.Fatal("only trigger effects start untriggered")
 	}
 	w := NewWriterCore(func([]string, P) Resolved { return Resolved{} })
@@ -105,21 +105,21 @@ func TestUseTakesTheValuesOfThatRender(t *testing.T) {
 	pulse.Set("speed", 2)
 	w.Raw("b", Use(pulse))
 	segs := w.Segments()
-	if segs[0].Effects[0].Same(segs[1].Effects[0]) || segs[0].Effects[0].Params().Equal(pulse.p) {
+	if segs[0].Effects[0].Same(segs[1].Effects[0]) || segs[0].Effects[0].Params().Equal(pulse.inst.Params) {
 		t.Fatal("a later Set reached a segment already rendered")
 	}
 	flash.Trigger()
-	if flash.start.IsZero() || h.refreshes != 1 {
+	if flash.inst.Start.IsZero() || h.refreshes != 1 {
 		t.Fatal("Trigger did not start the run or ask for a render")
 	}
-	s1 := Segment{Content: Text{S: "x"}, Effects: []Applied{{p: flash.p.Snapshot(), start: flash.start}}}
+	s1 := Segment{Content: Text{S: "x"}, Effects: []Applied{{p: flash.inst.Params.Snapshot(), start: flash.inst.Start}}}
 	s2 := s1
-	s2.Effects = []Applied{{p: flash.p.Snapshot(), start: flash.start}}
+	s2.Effects = []Applied{{p: flash.inst.Params.Snapshot(), start: flash.inst.Start}}
 	if !s1.Equal(s2) {
 		t.Fatal("same effect, same values, segments differ")
 	}
 	flash.Bulk("data", []byte{1, 2, 3})
-	s2.Effects = []Applied{{p: flash.p.Snapshot(), start: flash.start}}
+	s2.Effects = []Applied{{p: flash.inst.Params.Snapshot(), start: flash.inst.Start}}
 	if s1.Equal(s2) {
 		t.Fatal("new bulk did not change the segment")
 	}

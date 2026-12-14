@@ -63,8 +63,8 @@ func (t *EffectTable) Apply(m EffectMsg) error {
 		if err != nil {
 			return fmt.Errorf("effect wire: %s: %w", k, err)
 		}
-		if fx.p.Decl() != nil {
-			fx.fail(fx.p.SetColor(k, r, g, b, a))
+		if fx.inst != nil {
+			fx.fail(fx.inst.Params.SetColor(k, r, g, b, a))
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(m.Bulk)) {
