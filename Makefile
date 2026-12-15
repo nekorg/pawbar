@@ -4,8 +4,16 @@ TAGS ?= kittyonly,netgo
 PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
 CONFIG ?= $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/pawbar/pawbar.yaml
+# packagers building without .git set VERSION themselves
+VERSION ?= $(shell git describe --tags --always 2>/dev/null)
+LDFLAGS ?=
+GO_LDFLAGS = -X github.com/nekorg/pawbar/cmd.version=$(VERSION) $(LDFLAGS)
+ARCH := $(shell uname -m)
+DIST := pawbar-$(VERSION)-linux-$(ARCH)
+TAG ?= $(shell git describe --tags --abbrev=0 2>/dev/null)
+SIGNKEY ?= 808E666A17023046!
 
-.PHONY: all pawbar resvg hold test test-race install uninstall init-config clean
+.PHONY: all pawbar resvg hold test test-race dist sign-release install uninstall init-config clean
 
 all: pawbar
 
@@ -31,13 +39,37 @@ $(HOLD): native/hold/hold.c
 # or go build happily keeps the stale one
 pawbar: resvg hold
 	@if [ $(RESVG) -nt pawbar ] || [ $(HOLD) -nt pawbar ]; then rm -f pawbar; fi
-	CGO_LDFLAGS="$(CURDIR)/$(RESVG)" go build -tags '$(TAGS)' -o pawbar .
+	CGO_LDFLAGS="$(CURDIR)/$(RESVG)" go build -tags '$(TAGS)' -ldflags '$(GO_LDFLAGS)' -o pawbar .
 
 test: resvg hold
 	CGO_LDFLAGS="$(CURDIR)/$(RESVG)" go test ./...
 
 test-race: resvg hold
 	CGO_LDFLAGS="$(CURDIR)/$(RESVG)" go test -race ./...
+
+# release assets in dist/: a tarball and a bare binary for this machine's
+# arch, stripped, built against go.mod alone (a local go.work is ignored)
+dist:
+	GOWORK=off $(MAKE) pawbar LDFLAGS="-s -w"
+	rm -rf dist && mkdir -p dist/stage/$(DIST)
+	cp pawbar LICENSE README.md dist/stage/$(DIST)/
+	cp docs/examples/pawbar.yaml dist/stage/$(DIST)/
+	tar -C dist/stage --owner=0 --group=0 --numeric-owner -czf dist/$(DIST).tar.gz $(DIST)
+	cp pawbar dist/$(DIST)
+	rm -rf dist/stage
+	cd dist && sha256sum $(DIST) $(DIST).tar.gz > SHA256SUMS
+
+# sign a draft release's checksums with your key, after checking the assets
+# against them and against their build attestations
+sign-release:
+	@if [ -z "$(TAG)" ]; then echo "no tag; run make sign-release TAG=vX.Y.Z" >&2; exit 1; fi
+	rm -rf dist/sign && mkdir -p dist/sign
+	gh release download $(TAG) -D dist/sign
+	cd dist/sign && sha256sum -c SHA256SUMS
+	repo=$$(gh repo view --json nameWithOwner -q .nameWithOwner); \
+	for f in dist/sign/pawbar-*; do gh attestation verify "$$f" --repo "$$repo" >/dev/null || exit 1; done
+	gpg -u "$(SIGNKEY)" --armor --detach-sign -o dist/sign/SHA256SUMS.asc dist/sign/SHA256SUMS
+	gh release upload $(TAG) dist/sign/SHA256SUMS.asc --clobber
 
 # no pawbar prerequisite: sudo make install should never run cargo/go as root
 install:
@@ -57,5 +89,5 @@ init-config:
 	fi
 
 clean:
-	rm -f pawbar $(HOLD)
+	rm -rf pawbar $(HOLD) dist
 	cargo clean --manifest-path native/resvg/Cargo.toml

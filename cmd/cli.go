@@ -13,15 +13,17 @@ import (
 
 // cli is pawbar's command line. A bare `pawbar` is `pawbar run`.
 type cli struct {
-	Config       string      `help:"config file path (default $XDG_CONFIG_HOME/pawbar/pawbar.yaml)" env:"PAWBAR_CONFIG" placeholder:"PATH"`
-	LogLevel     string      `help:"log level: trace, debug, info, warn or error" env:"PAWBAR_LOG_LEVEL" enum:"trace,debug,info,warn,error" default:"info"`
-	KittyCmd     string      `help:"kitty binary to use, overriding bar.kitty.command" env:"PAWBAR_KITTY_CMD" hidden:""`
-	KittyPersist persistMode `help:"force kitty persist texture support: auto, on or off" env:"PAWBAR_KITTY_PERSIST" hidden:"" placeholder:"auto|on|off"`
+	Config       string           `help:"config file path (default $XDG_CONFIG_HOME/pawbar/pawbar.yaml)" env:"PAWBAR_CONFIG" placeholder:"PATH"`
+	LogLevel     string           `help:"log level: trace, debug, info, warn or error" env:"PAWBAR_LOG_LEVEL" enum:"trace,debug,info,warn,error" default:"info"`
+	KittyCmd     string           `help:"kitty binary to use, overriding bar.kitty.command" env:"PAWBAR_KITTY_CMD" hidden:""`
+	KittyPersist persistMode      `help:"force kitty persist texture support: auto, on or off" env:"PAWBAR_KITTY_PERSIST" hidden:"" placeholder:"auto|on|off"`
+	Version      kong.VersionFlag `help:"print the version and exit"`
 
-	Run       runCmd     `cmd:"" default:"withargs" help:"Run the bar (what a bare pawbar does)."`
-	ConfigCmd configCmd  `cmd:"" name:"config" help:"Check and inspect the config."`
-	Dev       devCmd     `cmd:"" help:"Preview and screenshot tooling."`
-	Shaders   shadersCmd `cmd:"" help:"Shader effect tooling."`
+	Run        runCmd     `cmd:"" default:"withargs" help:"Run the bar (what a bare pawbar does)."`
+	ConfigCmd  configCmd  `cmd:"" name:"config" help:"Check and inspect the config."`
+	Dev        devCmd     `cmd:"" help:"Preview and screenshot tooling."`
+	Shaders    shadersCmd `cmd:"" help:"Shader effect tooling."`
+	VersionCmd versionCmd `cmd:"" name:"version" help:"Print the version, the kitty in use and what it supports."`
 }
 
 type runCmd struct {
@@ -96,6 +98,7 @@ func newParser(c *cli, stdout, stderr io.Writer) *kong.Kong {
 		kong.Name("pawbar"),
 		kong.Description("A status bar where every surface is a kitty window."),
 		kong.Writers(stdout, stderr),
+		kong.Vars{"version": readStamp().String()},
 		kong.ConfigureHelp(kong.HelpOptions{Compact: true}),
 		kong.Exit(func(code int) { panic(kongExit(code)) }),
 	)
