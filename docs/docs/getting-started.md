@@ -42,9 +42,6 @@ sudo install pawbar /usr/local/bin/
 mkdir -p ~/.config/pawbar && cp -n pawbar.yaml ~/.config/pawbar/   # skips if you have one
 ```
 
-A bare `pawbar-$V-linux-$A` binary sits beside each tarball if you'd
-rather skip the unpacking.
-
 #### Verifying
 
 Checksums, the checksums signed with the maintainer's key, and a build

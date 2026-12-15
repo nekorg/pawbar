@@ -47,17 +47,16 @@ test: resvg hold
 test-race: resvg hold
 	CGO_LDFLAGS="$(CURDIR)/$(RESVG)" go test -race ./...
 
-# release assets in dist/: a tarball and a bare binary for this machine's
-# arch, stripped, built against go.mod alone (a local go.work is ignored)
+# release tarball in dist/ for this machine's arch, stripped, built against
+# go.mod alone (a local go.work is ignored)
 dist:
 	GOWORK=off $(MAKE) pawbar LDFLAGS="-s -w"
 	rm -rf dist && mkdir -p dist/stage/$(DIST)
 	cp pawbar LICENSE README.md dist/stage/$(DIST)/
 	cp docs/examples/pawbar.yaml dist/stage/$(DIST)/
 	tar -C dist/stage --owner=0 --group=0 --numeric-owner -czf dist/$(DIST).tar.gz $(DIST)
-	cp pawbar dist/$(DIST)
 	rm -rf dist/stage
-	cd dist && sha256sum $(DIST) $(DIST).tar.gz > SHA256SUMS
+	cd dist && sha256sum $(DIST).tar.gz > SHA256SUMS
 
 # sign a draft release's checksums with your key, after checking the assets
 # against them and against their build attestations
