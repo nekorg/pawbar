@@ -6,6 +6,11 @@ on:
       - main
     paths:
       - "docs/**"
+  release:
+    types: [published]
+  # catches a publish whose deploy failed
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -35,6 +40,8 @@ jobs:
 
       - name: Build docs
         run: npm run build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         working-directory: docs
 
       - name: Deploy docs

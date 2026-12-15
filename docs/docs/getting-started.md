@@ -16,10 +16,8 @@ but a couple of terminal escape codes came close.
 | what | version | needed for |
 |---|---|---|
 | kitty | 0.42.2+ | everything, see [compatibility](/docs/compatibility) for what needs newer |
+| glibc | 2.35+ | the prebuilt binaries |
 | harfbuzz, freetype, fontconfig | any recent | text shaping |
-| go | 1.27.4+ | building |
-| cargo | any recent | building the svg renderer |
-| make, a C compiler | any | building |
 | `slangc` | any recent | shader effects (optional) |
 | `i2c-dev` | | DDC brightness on external monitors (optional, see [`backlight`](/docs/modules#permissions)) |
 
@@ -29,6 +27,45 @@ pulseaudio for `volume`, and so on. A module whose daemon is missing shows
 an error chip and the rest of the bar carries on.
 
 ## Install
+
+### Prebuilt
+
+Every release ships binaries for x86_64 and aarch64, built against glibc
+2.35. That is Ubuntu 22.04, Debian 12 and anything newer, the same floor
+kitty's own binaries set, so if kitty runs, pawbar runs.
+
+```sh
+V=%PAWBAR_VERSION% A=$(uname -m)
+curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar-$V-linux-$A.tar.gz
+tar xf pawbar-$V-linux-$A.tar.gz && cd pawbar-$V-linux-$A
+sudo install pawbar /usr/local/bin/
+mkdir -p ~/.config/pawbar && cp -n pawbar.yaml ~/.config/pawbar/   # skips if you have one
+```
+
+A bare `pawbar-$V-linux-$A` binary sits beside each tarball if you'd
+rather skip the unpacking.
+
+#### Verifying
+
+Checksums, the checksums signed with the maintainer's key, and a build
+attestation tying each file to the CI run that made it:
+
+```sh
+curl -L --remote-name-all https://github.com/nekorg/pawbar/releases/download/$V/SHA256SUMS{,.asc}
+sha256sum -c --ignore-missing SHA256SUMS
+gpg --locate-keys harsh@codelif.in
+gpg --verify SHA256SUMS.asc SHA256SUMS
+gh attestation verify pawbar-$V-linux-$A.tar.gz --repo nekorg/pawbar
+```
+
+The key is `E676 2761 4BDD A9C0 1076  F211 F558 B2A2 512E 1295`. No WKD where
+you are? `curl -s https://github.com/codelif.gpg | gpg --import`, or
+`gpg --keyserver hkps://keys.openpgp.org --recv-keys E67627614BDDA9C01076F211F558B2A2512E1295`.
+
+### From source
+
+Building needs go 1.27.4+, cargo for the svg renderer, make and a C
+compiler.
 
 ```sh
 git clone --recurse-submodules https://github.com/nekorg/pawbar.git

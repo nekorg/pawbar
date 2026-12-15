@@ -1,6 +1,24 @@
 import { defineConfig } from 'vitepress'
 import pawbar from 'vitepress-theme-pawbar/config'
 
+// the install snippet names the newest published release; a deploy without
+// one fails rather than ship a download link that 404s
+async function latestRelease(): Promise<string> {
+  const headers: Record<string, string> = { accept: 'application/vnd.github+json' }
+  if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`
+  try {
+    const r = await fetch('https://api.github.com/repos/nekorg/pawbar/releases/latest', { headers })
+    if (!r.ok) throw new Error(`github said ${r.status}`)
+    return (await r.json()).tag_name
+  } catch (e) {
+    if (process.env.GITHUB_ACTIONS) throw new Error(`no published pawbar release: ${e}`)
+    console.warn(`pawbar docs: no published release (${e}), using vX.Y.Z`)
+    return 'vX.Y.Z'
+  }
+}
+
+const version = await latestRelease()
+
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
   extends: pawbar,
@@ -8,6 +26,13 @@ export default defineConfig({
   description: "Kat vibes for your desktop",
   srcExclude: ['**/README.md'],
   cleanUrls: true,
+  markdown: {
+    config(md) {
+      md.core.ruler.before('normalize', 'pawbar-version', (state) => {
+        state.src = state.src.replaceAll('%PAWBAR_VERSION%', version)
+      })
+    },
+  },
   vite: {
     server: {
       host: true,

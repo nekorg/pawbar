@@ -43,15 +43,23 @@ save it and the bar reloads. the rest is in the
 
 ### requirements
 
-* (build) go 1.27.4+, make, a C compiler, cargo. yes there's rust in here. no i won't
-  apologize.
 * (runtime) kitty 0.42.2+, 0.49+ for shaders
 * (runtime) harfbuzz, freetype, fontconfig. if you don't have these, how are you
   reading this
 * (optional) `slangc` for shaders, `i2c-dev` for DDC brightness, and whatever
   daemon your modules poke (upower, networkmanager, bluez, pipewire, ...)
 
+### prebuilt
+
+x86_64 and aarch64 binaries for glibc 2.35+ live on the
+[releases page](https://github.com/nekorg/pawbar/releases/latest), next to
+checksums, a signature and build attestations. grab the tarball for your
+arch, put `pawbar` on your PATH and copy `pawbar.yaml` to `~/.config/pawbar/`.
+
 ### build
+
+needs go 1.27.4+, make, a C compiler, cargo. yes there's rust in here. no i
+won't apologize.
 
 ```sh
 git clone --recurse-submodules https://github.com/nekorg/pawbar.git
