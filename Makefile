@@ -34,7 +34,7 @@ hold: $(HOLD)
 
 $(HOLD): native/hold/hold.c
 	$(HOLD_CC) $(HOLD_CFLAGS) -Wall -Wextra -o $@ $<
-	$(HOLD_OBJCOPY) -R .comment -R .note.gnu.property -R .note.GNU-stack $@
+	$(HOLD_OBJCOPY) -R .comment -R .note.GNU-stack $@
 
 # go doesn't track what's inside the archive, so drop a binary older than it
 # or go build happily keeps the stale one

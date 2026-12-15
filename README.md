@@ -67,7 +67,7 @@ arch, put `pawbar` on your PATH and copy `pawbar.yaml` to `~/.config/pawbar/`.
 
 ### build
 
-needs go 1.27.4+, make, a C compiler, cargo. yes there's rust in here. no i
+needs go 1.25.6+, make, a C compiler, cargo. yes there's rust in here. no i
 won't apologize.
 
 ```sh

@@ -34,6 +34,10 @@ Every commit on main and every release is built in CI and pushed to
 `nekorg.cachix.org`. Without the cache, Nix compiles pawbar itself: Go,
 Rust and some C, a few minutes on a decent machine.
 
+The cache only holds builds against the flake's own nixpkgs. Point
+`pawbar.inputs.nixpkgs.follows` at yours and Nix builds pawbar locally,
+which needs Go 1.25.6 or newer in that nixpkgs.
+
 `nix run` asks once whether to trust the cache the flake suggests; say yes
 if your user is trusted. For a system flake, `nixConfig` from inputs is
 ignored, so add it yourself:
@@ -55,10 +59,6 @@ nix.settings = {
   };
 }
 ```
-
-Don't add `pawbar.inputs.nixpkgs.follows = "nixpkgs"`. pawbar needs Go
-1.27.4, which stable nixpkgs doesn't have, and building against your
-nixpkgs instead of the pinned one means no cache hits either.
 
 ### Package and overlay
 

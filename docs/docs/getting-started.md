@@ -83,7 +83,7 @@ you are? `curl -s https://github.com/codelif.gpg | gpg --import`, or
 
 ### From source
 
-Building needs go 1.27.4+, cargo for the svg renderer, make and a C
+Building needs go 1.25.6+, cargo for the svg renderer, make and a C
 compiler.
 
 ```sh
