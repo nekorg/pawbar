@@ -40,11 +40,19 @@ func Parse(data []byte) (ast.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(f.Docs) == 0 || f.Docs[0].Body == nil {
+	// go-yaml hands a %YAML or %TAG directive over as a document of its own
+	docs := f.Docs
+	for len(docs) > 0 {
+		if _, ok := docs[0].Body.(*ast.DirectiveNode); !ok {
+			break
+		}
+		docs = docs[1:]
+	}
+	if len(docs) == 0 || docs[0].Body == nil {
 		return nil, nil
 	}
 	r := resolver{anchors: map[string]ast.Node{}}
-	return r.node(f.Docs[0].Body), nil
+	return r.node(docs[0].Body), nil
 }
 
 type resolver struct{ anchors map[string]ast.Node }

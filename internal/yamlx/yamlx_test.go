@@ -43,6 +43,16 @@ func TestParseResolvesAndMerges(t *testing.T) {
 	}
 }
 
+func TestParseSkipsDirectives(t *testing.T) {
+	root, err := Parse([]byte("%YAML 1.1\n---\na: 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !IsMap(root) || Text(Sub(root, "a")) != "1" {
+		t.Fatalf("got %v", root)
+	}
+}
+
 func TestMessageDropsExcerpt(t *testing.T) {
 	var p pair
 	err := Unmarshal([]byte("a: nope\n"), &p)
