@@ -14,7 +14,7 @@ DIST := pawbar-$(VERSION)-linux-$(ARCH)
 TAG ?= $(shell git describe --tags --abbrev=0 2>/dev/null)
 SIGNKEY ?= 808E666A17023046!
 
-.PHONY: all pawbar resvg hold test test-race dist sign-release aur install uninstall init-config clean
+.PHONY: all pawbar resvg hold test test-race dist sign-release aur bump install uninstall init-config clean
 
 all: pawbar
 
@@ -98,6 +98,13 @@ aur:
 		git -C $$d commit -q -S"$(SIGNKEY)" -m "chore: update to $$ver"; \
 		echo "staged $$d, push with: git -C $$d push origin master"; \
 	done
+
+# set VERSION, which the nix flake reads, before tagging TAG; the release
+# workflow refuses a tag that doesn't match it
+bump:
+	@case "$(TAG)" in v[0-9]*) ;; *) echo "run make bump TAG=vX.Y.Z" >&2; exit 1;; esac
+	@if [ "$(origin TAG)" != "command line" ]; then echo "run make bump TAG=vX.Y.Z" >&2; exit 1; fi
+	echo $(TAG) > VERSION
 
 # no pawbar prerequisite: sudo make install should never run cargo/go as root
 install:

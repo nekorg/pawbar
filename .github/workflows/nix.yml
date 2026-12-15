@@ -1,0 +1,65 @@
+name: Nix
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Check pawxis pin
+        run: |
+          sub=$(git rev-parse HEAD:vaxis)
+          pin=$(jq -r .nodes.pawxis.locked.rev flake.lock)
+          if [ "$sub" != "$pin" ]; then
+            echo "::error::the vaxis submodule is at $sub but flake.nix pins pawxis at $pin, put $sub in the pawxis url and run nix flake lock"
+            exit 1
+          fi
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: experimental-features = nix-command flakes
+
+      # prs only pull, forks don't get the token anyway
+      - name: Cachix
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: nekorg
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: ${{ github.event_name == 'pull_request' }}
+
+      # a stale gomod2nix.toml fails here
+      - name: Build
+        run: nix build -L .#default
+
+      - name: Check
+        run: nix flake check -L

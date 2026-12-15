@@ -1,0 +1,138 @@
+schema = 3
+
+[mod]
+  [mod.'github.com/Wifx/gonetworkmanager/v3']
+    version = 'v3.2.0'
+    hash = 'sha256-R+aKcH58Op2nM61eV3HeYNI3ol39ig+waI7BP8wK7l8='
+
+  [mod.'github.com/alecthomas/kong']
+    version = 'v1.17.0'
+    hash = 'sha256-Zg4sV6l0CoQpXX8IVEx2EXoBHQDxYPFt43QRm+9DJ8U='
+
+  [mod.'github.com/anatol/uevent.go']
+    version = 'v1.0.1'
+    hash = 'sha256-bV/ASKZt9Dmx2DGZUuxtTeQDsOeJRvn2PVhboupdv+Q='
+
+  [mod.'github.com/codelif/outputs']
+    version = 'v0.1.0'
+    hash = 'sha256-ABiyeH6f5PV0kTehPpNLpceDcs8JALB5LqNiSLpGEH8='
+
+  [mod.'github.com/codelif/pulseaudio']
+    version = 'v1.2.0'
+    hash = 'sha256-F+8JUqRS9p7++v3PNSTtvU9/HXEY7WDF+vUwgZDTHSQ='
+
+  [mod.'github.com/codelif/xdgicons']
+    version = 'v0.4.0'
+    hash = 'sha256-2NsShcSYSh6bHI+MqGeKZuX4HM/iQKmY3Zi9uKG6gTg='
+
+  [mod.'github.com/ebitengine/purego']
+    version = 'v0.11.3'
+    hash = 'sha256-FDfG5LsmbWrrZ6FDu6HmAcmGsmSCYnWKId9JOWLD4ks='
+
+  [mod.'github.com/expr-lang/expr']
+    version = 'v1.18.2'
+    hash = 'sha256-HL+2cDDl3U0ymLw5nPjj9sjlZnIDclBEWHnF6WwN9Eg='
+
+  [mod.'github.com/fsnotify/fsnotify']
+    version = 'v1.10.1'
+    hash = 'sha256-6LBLgsh4nKkMpgRKVsYFEaGDSU1fncBcWVSjKBdfgjU='
+
+  [mod.'github.com/fxamacker/cbor/v2']
+    version = 'v2.8.0'
+    hash = 'sha256-MtDvt2sYpMqTu92vMnh7ZIvdHW8I79nhasZNPOacpaU='
+
+  [mod.'github.com/go-ole/go-ole']
+    version = 'v1.2.6'
+    hash = 'sha256-+oxitLeJxYF19Z6g+6CgmCHJ1Y5D8raMi2Cb3M6nXCs='
+
+  [mod.'github.com/go-text/typesetting']
+    version = 'v0.3.5'
+    hash = 'sha256-sftokwRceI8TBT2XWPHtYh1brxxG9l2SmV6wopXxGLM='
+
+  [mod.'github.com/goccy/go-yaml']
+    version = 'v1.19.2'
+    hash = 'sha256-pkqkwtziwXoWlTOxJsPFdMc7Mj0mSC3Ll/xUmYAYcYE='
+
+  [mod.'github.com/godbus/dbus/v5']
+    version = 'v5.1.0'
+    hash = 'sha256-xOCMJpQK3KTmHTPn/CdqI4j0eENCtMmJDgAIoYqYOEY='
+
+  [mod.'github.com/itchyny/timefmt-go']
+    version = 'v0.1.6'
+    hash = 'sha256-josUsZPskD6OHJ2EFRURdsmySjMp5zAnnQPyYHN8qlE='
+
+  [mod.'github.com/jezek/xgb']
+    version = 'v1.3.0'
+    hash = 'sha256-WIVukZ5ph7pRSvzkgGVclDjSPclOA+nwv32aWyfhtAs='
+
+  [mod.'github.com/lufia/plan9stats']
+    version = 'v0.0.0-20211012122336-39d0f177ccd0'
+    hash = 'sha256-thb+rkDx5IeWMgw5/5jgu5gZ+6RjJAUXeMgSkJHhRlA='
+
+  [mod.'github.com/mattn/go-colorable']
+    version = 'v0.1.14'
+    hash = 'sha256-JC60PjKj7MvhZmUHTZ9p372FV72I9Mxvli3fivTbxuA='
+
+  [mod.'github.com/mattn/go-isatty']
+    version = 'v0.0.20'
+    hash = 'sha256-qhw9hWtU5wnyFyuMbKx+7RB8ckQaFQ8D+8GKPkN3HHQ='
+
+  [mod.'github.com/nekorg/katnip']
+    version = 'v0.13.0'
+    hash = 'sha256-R3h0xC6XewM/zAYgujnncKSsRCwmtFspfPrYJFsYbQo='
+
+  [mod.'github.com/power-devops/perfstat']
+    version = 'v0.0.0-20210106213030-5aafc221ea8c'
+    hash = 'sha256-ywykDYuqcMt0TvZOz1l9Z6Z2JMTYQw8cP2fT8AtpmX4='
+
+  [mod.'github.com/rockorager/go-uucode']
+    version = 'v1.2.2'
+    hash = 'sha256-/5NwnE7q7128Otj6oW7nWTX9Wn+9BidTlPJD83wH7SQ='
+
+  [mod.'github.com/rs/zerolog']
+    version = 'v1.35.1'
+    hash = 'sha256-JMry/37tnOV0ZUCeWRsduxb3WehvbLxUUZfF2l+Cz/s='
+
+  [mod.'github.com/shirou/gopsutil/v3']
+    version = 'v3.24.5'
+    hash = 'sha256-tc+t1u7gf5A+Bd956dYeM8pGbxs9ezQHqKAKfLQLpuQ='
+
+  [mod.'github.com/shoenig/go-m1cpu']
+    version = 'v0.1.6'
+    hash = 'sha256-hT+JP30BBllsXosK/lo89HV/uxxPLsUyO3dRaDiLnCg='
+
+  [mod.'github.com/stretchr/testify']
+    version = 'v1.12.1'
+    hash = 'sha256-9MTDdVjZMh1MJ5EH3HmAFrm24YqZayeMBgKwtaURZCc='
+
+  [mod.'github.com/tklauser/go-sysconf']
+    version = 'v0.3.12'
+    hash = 'sha256-91VBZNb3L2TZkEETF1AE4wnraLoGxKeofUbC5ZiWVHk='
+
+  [mod.'github.com/tklauser/numcpus']
+    version = 'v0.6.1'
+    hash = 'sha256-8eFcw4YI0w6+GPhU5xMMQjiio94q/O5PpNO3QsvXve0='
+
+  [mod.'github.com/x448/float16']
+    version = 'v0.8.4'
+    hash = 'sha256-VKzMTMS9pIB/cwe17xPftCSK9Mf4Y6EuBEJlB4by5mE='
+
+  [mod.'github.com/yusufpapurcu/wmi']
+    version = 'v1.2.4'
+    hash = 'sha256-N+YDBjOW59YOsZ2lRBVtFsEEi48KhNQRb63/0ZSU3bA='
+
+  [mod.'golang.org/x/image']
+    version = 'v0.23.0'
+    hash = 'sha256-6bqCdzSZE8oQWRIJszgVvy4MTmh5MDNRRdpIAD9mo3Y='
+
+  [mod.'golang.org/x/sys']
+    version = 'v0.33.0'
+    hash = 'sha256-wlOzIOUgAiGAtdzhW/KPl/yUVSH/lvFZfs5XOuJ9LOQ='
+
+  [mod.'golang.org/x/term']
+    version = 'v0.10.0'
+    hash = 'sha256-Dv+8IL1S15xpXCFMH+4XYQT81kiXTJUaEalHrO3yS6U='
+
+  [mod.'gopkg.in/ini.v1']
+    version = 'v1.67.0'
+    hash = 'sha256-V10ahGNGT+NLRdKUyRg1dos5RxLBXBk1xutcnquc/+4='

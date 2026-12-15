@@ -18,26 +18,65 @@
         "type": "github"
       }
     },
-    "nixpkgs": {
+    "gomod2nix": {
+      "inputs": {
+        "flake-utils": "flake-utils",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
       "locked": {
-        "lastModified": 1795911899,
-        "narHash": "sha256-OKvZpNQnLc24N/vuklyiHDYmFT4ZQRb5b3Rovh1/Hkg=",
-        "owner": "nixos",
-        "repo": "nixpkgs",
-        "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+        "lastModified": 1797206615,
+        "narHash": "sha256-9YiamQtv8Fy+1CRtN7hVOm0/cZCfFMU0BNJvswCHv9g=",
+        "owner": "nix-community",
+        "repo": "gomod2nix",
+        "rev": "6df2d275f3b204b528f41ae9679b30e08e183a70",
         "type": "github"
       },
       "original": {
-        "owner": "nixos",
+        "owner": "nix-community",
+        "repo": "gomod2nix",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796840808,
+        "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
         "ref": "nixos-unstable",
         "repo": "nixpkgs",
         "type": "github"
       }
     },
+    "pawxis": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797299109,
+        "narHash": "sha256-rrx1u75MlbQdDJ3WTQ+w48/WbHktQjBaTI4t8urFab8=",
+        "owner": "nekorg",
+        "repo": "pawxis",
+        "rev": "44001b85dc9f86d7fa48549675d957a8ec3a9584",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nekorg",
+        "repo": "pawxis",
+        "rev": "44001b85dc9f86d7fa48549675d957a8ec3a9584",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
-        "flake-utils": "flake-utils",
-        "nixpkgs": "nixpkgs"
+        "gomod2nix": "gomod2nix",
+        "nixpkgs": "nixpkgs",
+        "pawxis": "pawxis"
       }
     },
     "systems": {

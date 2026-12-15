@@ -1,55 +1,74 @@
 {
-  description = "A kitten-panel based desktop panel for your desktop";
+  description = "Status bar made of kitty windows";
 
   inputs = {
-    self.submodules = true;
-    nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
-    flake-utils.url = "github:numtide/flake-utils";
+    # the vaxis submodule: github: fetches leave submodules empty, so it comes
+    # in as an input pinned to the same commit (ci checks they agree)
+    pawxis = {
+      url = "github:nekorg/pawxis/44001b85dc9f86d7fa48549675d957a8ec3a9584";
+      flake = false;
+    };
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    gomod2nix = {
+      url = "github:nix-community/gomod2nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
     {
+      self,
       nixpkgs,
-      flake-utils,
-      ...
+      gomod2nix,
+      pawxis,
     }:
-    flake-utils.lib.eachDefaultSystem (
-      system:
-      let
-        pkgs = import nixpkgs {
+    let
+      inherit (nixpkgs) lib;
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
+      version = lib.trim (builtins.readFile ./VERSION);
+      rev = self.shortRev or self.dirtyShortRev or "unknown";
+      overlay = final: _: {
+        pawbar = final.callPackage ./nix/package.nix {
+          src = self;
+          inherit pawxis version rev;
+        };
+      };
+      pkgsFor =
+        system:
+        import nixpkgs {
           inherit system;
-        };
-        resvg = pkgs.rustPlatform.buildRustPackage {
-          pname = "pawbar-resvg";
-          version = "0.1.0";
-          src = ./native/resvg;
-          cargoLock.lockFile = ./native/resvg/Cargo.lock;
-          doCheck = false;
-          # the stock install hook only picks up binaries and shared libs
-          installPhase = ''
-            runHook preInstall
-            install -Dm644 target/*/release/libpawbar_resvg.a -t $out/lib
-            runHook postInstall
-          '';
-        };
-      in
-      {
-        packages.default = pkgs.buildGoModule (finalAttrs: {
-          pname = "pawbar";
-          version = "0-unstable-2025-08-31";
-          src = ./.;
-          subPackages = [ "." ];
-          # pawbar only ever runs inside a kitty it spawned itself, so the
-          # terminal compatibility layer in vaxis is dead weight
-          # netgo: pure go resolver, pawbar does no dns and libresolv goes away
-          tags = [
-            "kittyonly"
-            "netgo"
+          overlays = [
+            gomod2nix.overlays.default
+            overlay
           ];
-          vendorHash = "sha256-n/sw3sq7nKAnIQNIMlcUryKvAFNSZW19rZPhYkAYNOQ=";
-          # through the env, not a #cgo line: see internal/svg
-          env.CGO_LDFLAGS = "${resvg}/lib/libpawbar_resvg.a";
-        });
-      }
-    );
+        };
+      eachSystem = f: lib.genAttrs systems (system: f (pkgsFor system));
+    in
+    {
+      packages = eachSystem (pkgs: {
+        pawbar = pkgs.pawbar;
+        default = pkgs.pawbar;
+      });
+
+      overlays.default = lib.composeManyExtensions [
+        gomod2nix.overlays.default
+        overlay
+      ];
+
+      homeModules.default = import ./nix/hm-module.nix self;
+      nixosModules.default = import ./nix/nixos-module.nix self;
+
+      devShells = eachSystem (pkgs: {
+        default = pkgs.mkShell {
+          inputsFrom = [ pkgs.pawbar ];
+          packages = [
+            pkgs.gomod2nix
+            pkgs.shader-slang
+          ];
+        };
+      });
+    };
 }
