@@ -58,6 +58,12 @@ on the AUR: `pawbar` builds from source, `pawbar-bin` is the prebuilt tarball.
 `nix run github:nekorg/pawbar`, and there are NixOS and home-manager modules. see
 [the nix docs](https://pawbar.codelif.in/docs/nix).
 
+### deb, rpm
+
+signed `.deb` and `.rpm` packages sit on the
+[releases page](https://github.com/nekorg/pawbar/releases/latest) next to the
+tarballs.
+
 ### prebuilt
 
 x86_64 and aarch64 binaries for glibc 2.35+ live on the

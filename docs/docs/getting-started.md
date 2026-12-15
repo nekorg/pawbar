@@ -50,6 +50,36 @@ The flake also has an overlay, a NixOS module and a home-manager module
 that writes your config and starts the bar with your session. kitty isn't
 included. All of it, plus the binary cache, is on the [Nix page](/docs/nix).
 
+### Debian, Ubuntu, Fedora, openSUSE
+
+Every release has a `.deb` and an `.rpm` around the prebuilt binary, for
+x86_64 and aarch64, glibc 2.35 and up.
+
+```sh
+V=%PAWBAR_VERSION%
+# debian, ubuntu
+curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar_${V#v}-1_$(dpkg --print-architecture).deb
+sudo apt install ./pawbar_${V#v}-1_*.deb
+# fedora, opensuse (zypper install there)
+curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar-${V#v}-1.$(uname -m).rpm
+sudo dnf install ./pawbar-${V#v}-1.*.rpm
+```
+
+kitty is only suggested: Debian 13 and Ubuntu before 26.04 ship one older
+than 0.42.2, so get kitty from [its site](https://sw.kovidgoyal.net/kitty/binary/)
+there. The packages are signed with the maintainer's key. For the `.rpm`:
+
+```sh
+gpg --locate-keys harsh@codelif.in
+gpg --export --armor E67627614BDDA9C01076F211F558B2A2512E1295 > pawbar.asc
+sudo rpm --import pawbar.asc
+rpm -K pawbar-${V#v}-1.*.rpm   # digests signatures OK
+```
+
+The `.deb` carries a debsigs signature, which `debsig-verify` checks once it
+has a policy for signing subkey `808E666A17023046`; see `debsig-verify(1)`.
+Both are also in `SHA256SUMS`, see [verifying](#verifying).
+
 ### Prebuilt
 
 Every release ships binaries for x86_64 and aarch64, built against glibc
