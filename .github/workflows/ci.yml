@@ -54,8 +54,5 @@ jobs:
       - name: go vet
         run: go vet -tags kittyonly,netgo ./...
 
-      - name: Test
-        run: make test
-
       - name: Test with race detector
         run: make test-race

@@ -8,6 +8,7 @@ package menus
 
 import (
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,27 +17,45 @@ import (
 	"github.com/nekorg/katnip"
 )
 
-func testBackoff(limit int) (*Backoff, *time.Time) {
-	now := time.Unix(1000, 0)
+// fakeClock is read from the pool's goroutines while the test moves it
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) add(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+func testBackoff(limit int) (*Backoff, *fakeClock) {
+	clk := &fakeClock{t: time.Unix(1000, 0)}
 	b := NewBackoff(time.Second, 4*time.Second, limit, time.Minute)
-	b.now = func() time.Time { return now }
-	return b, &now
+	b.now = clk.now
+	return b, clk
 }
 
 var errRefused = errors.New("refused")
 
 func TestBackoffWaitsLonger(t *testing.T) {
-	b, now := testBackoff(10)
+	b, clk := testBackoff(10)
 	for _, wait := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 4 * time.Second} {
 		b.failed("DP-1", errRefused)
 		if b.allow("DP-1") {
 			t.Fatalf("allowed right after a failure, wait %v", wait)
 		}
-		*now = now.Add(wait - time.Millisecond)
+		clk.add(wait - time.Millisecond)
 		if b.allow("DP-1") {
 			t.Fatalf("allowed before %v", wait)
 		}
-		*now = now.Add(time.Millisecond)
+		clk.add(time.Millisecond)
 		if !b.allow("DP-1") {
 			t.Fatalf("still held after %v", wait)
 		}
@@ -47,21 +66,21 @@ func TestBackoffWaitsLonger(t *testing.T) {
 }
 
 func TestBackoffOneTickCountsOnce(t *testing.T) {
-	b, now := testBackoff(10)
+	b, clk := testBackoff(10)
 	for range 3 {
 		b.failed("DP-1", errRefused)
 	}
-	*now = now.Add(time.Second)
+	clk.add(time.Second)
 	if !b.allow("DP-1") {
 		t.Fatal("three failures in one go waited past the first step")
 	}
 }
 
 func TestBackoffGivesUpUntilAPanelComesUp(t *testing.T) {
-	b, now := testBackoff(3)
+	b, clk := testBackoff(3)
 	for range 3 {
 		b.failed("DP-1", errRefused)
-		*now = now.Add(time.Hour)
+		clk.add(time.Hour)
 	}
 	if b.allow("DP-1") {
 		t.Fatal("still starting panels after the limit")
@@ -119,7 +138,7 @@ func TestPoolBacksOffAFailingKitty(t *testing.T) {
 		return nil, errRefused
 	}
 	b.monitors = func() ([]outputs.Monitor, error) { return testMonitors[:1], nil }
-	bo, now := testBackoff(10)
+	bo, clk := testBackoff(10)
 	b.SetBackoff(bo)
 	t.Cleanup(b.Close)
 
@@ -133,7 +152,7 @@ func TestPoolBacksOffAFailingKitty(t *testing.T) {
 	if n := starts.Load(); n != first {
 		t.Fatalf("warmed %d more times while backed off", n-first)
 	}
-	*now = now.Add(time.Second)
+	clk.add(time.Second)
 	b.SetOutputs([]string{"DP-1"})
 	waitFor(t, "retry once the wait is over", func() bool { return starts.Load() > first })
 	if _, err := b.Acquire("DP-1"); err == nil {
@@ -150,7 +169,7 @@ func TestCatchersBackOffAFailingKitty(t *testing.T) {
 	}
 	cs.drive = func(c *catcher, _ *katnip.Panel, _ catcherHooks) { <-c.quit }
 	cs.monitors = func() ([]outputs.Monitor, error) { return testMonitors[:1], nil }
-	bo, now := testBackoff(10)
+	bo, clk := testBackoff(10)
 	cs.SetBackoff(bo)
 	t.Cleanup(cs.Close)
 
@@ -164,7 +183,7 @@ func TestCatchersBackOffAFailingKitty(t *testing.T) {
 	if n := opens.Load(); n != 1 {
 		t.Fatalf("opened %d catchers while backed off, want 1", n)
 	}
-	*now = now.Add(time.Second)
+	clk.add(time.Second)
 	ticks()
 	if n := opens.Load(); n != 2 {
 		t.Fatalf("opened %d catchers after the wait, want 2", n)
