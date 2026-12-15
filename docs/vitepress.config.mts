@@ -58,6 +58,10 @@ export default defineConfig({
         link: '/docs/getting-started',
       },
       {
+        text: 'Nix',
+        link: '/docs/nix',
+      },
+      {
         text: 'Compatibility',
         link: '/docs/compatibility',
       },

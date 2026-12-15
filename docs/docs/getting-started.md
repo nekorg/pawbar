@@ -28,6 +28,28 @@ an error chip and the rest of the bar carries on.
 
 ## Install
 
+### Arch Linux
+
+Two packages on the AUR: `pawbar` builds the release from its signed tag,
+`pawbar-bin` takes the prebuilt tarball and checks its signature.
+
+```sh
+yay -S pawbar   # or pawbar-bin
+```
+
+The daemons modules talk to, and `slangc` for effects, are optional
+dependencies; pacman lists them after the install.
+
+### Nix
+
+```sh
+nix run github:nekorg/pawbar
+```
+
+The flake also has an overlay, a NixOS module and a home-manager module
+that writes your config and starts the bar with your session. kitty isn't
+included. All of it, plus the binary cache, is on the [Nix page](/docs/nix).
+
 ### Prebuilt
 
 Every release ships binaries for x86_64 and aarch64, built against glibc

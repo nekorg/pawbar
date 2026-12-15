@@ -49,6 +49,15 @@ save it and the bar reloads. the rest is in the
 * (optional) `slangc` for shaders, `i2c-dev` for DDC brightness, and whatever
   daemon your modules poke (upower, networkmanager, bluez, pipewire, ...)
 
+### arch
+
+on the AUR: `pawbar` builds from source, `pawbar-bin` is the prebuilt tarball.
+
+### nix
+
+`nix run github:nekorg/pawbar`, and there are NixOS and home-manager modules. see
+[the nix docs](https://pawbar.codelif.in/docs/nix).
+
 ### prebuilt
 
 x86_64 and aarch64 binaries for glibc 2.35+ live on the
