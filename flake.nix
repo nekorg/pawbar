@@ -1,6 +1,11 @@
 {
   description = "Status bar made of kitty windows";
 
+  nixConfig = {
+    extra-substituters = [ "https://nekorg.cachix.org" ];
+    extra-trusted-public-keys = [ "nekorg.cachix.org-1:NwvZ37gVje3uvbdAXdK5w/G6Jx60wiX5iBLpdAyLo7g=" ];
+  };
+
   inputs = {
     # the vaxis submodule: github: fetches leave submodules empty, so it comes
     # in as an input pinned to the same commit (ci checks they agree)
