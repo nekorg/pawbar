@@ -1,5 +1,5 @@
 Name:           pawbar
-Version:        0.1.1
+Version:        0.1.2
 Release:        1%{?dist}
 Summary:        Status bar made of kitty windows
 License:        BSD-3-Clause
