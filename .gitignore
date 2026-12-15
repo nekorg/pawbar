@@ -275,3 +275,6 @@ native/resvg/target
 
 # built by make hold, embedded by internal/hold
 internal/hold/pawbar-hold
+
+# make aur regenerates these
+packaging/aur/*/.SRCINFO
