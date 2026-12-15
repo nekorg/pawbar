@@ -11,7 +11,12 @@ func TestIconIsInkCentered(t *testing.T) {
 	done := make(chan struct{}, 1)
 	sh := New(Options{
 		FontSize: 12,
-		Notify:   func() { select { case done <- struct{}{}: default: } },
+		Notify: func() {
+			select {
+			case done <- struct{}{}:
+			default:
+			}
+		},
 	})
 	sh.SetCellSize(9, 24)
 	// trigger async fontset load

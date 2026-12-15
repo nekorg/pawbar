@@ -256,7 +256,7 @@ func (s *Session) park() {
 	drainEvents(s.vx)
 
 	if c, r := s.vx.Window().Size(); c != warmCols || r != warmRows {
-		s.p.Resize(warmCols, warmRows)
+		_ = s.p.Resize(warmCols, warmRows)
 		if ev, ok := awaitResize(s.vx, s.p, s.quitCh, warmCols, warmRows, mapWait); ok {
 			s.vx.Resize(ev)
 		}
@@ -338,10 +338,10 @@ func (s *Session) place(cols, rows int) (int, int, wire.Geometry, bool) {
 }
 
 func (s *Session) applyMove(x, y int, geo wire.Geometry, cols, rows int) {
-	s.p.Move(x, y)
+	_ = s.p.Move(x, y)
 	geo.PanelX, geo.PanelY = x, y
 	s.setGeometry(geo)
-	s.Send(wire.Msg{Type: wire.MsgResized, Cols: cols, Rows: rows, Geo: &geo})
+	_ = s.Send(wire.Msg{Type: wire.MsgResized, Cols: cols, Rows: rows, Geo: &geo})
 }
 
 // Resize grows or shrinks the panel to cols x rows, re-placing it first if
@@ -350,12 +350,12 @@ func (s *Session) applyMove(x, y int, geo wire.Geometry, cols, rows int) {
 func (s *Session) Resize(cols, rows int) {
 	x, y, geo, moved := s.place(cols, rows)
 	if moved {
-		s.p.Move(x, y)
+		_ = s.p.Move(x, y)
 		geo.PanelX, geo.PanelY = x, y
 		s.setGeometry(geo)
 	}
-	s.p.Resize(cols, rows)
-	s.Send(wire.Msg{Type: wire.MsgResized, Cols: cols, Rows: rows, Geo: &geo})
+	_ = s.p.Resize(cols, rows)
+	_ = s.Send(wire.Msg{Type: wire.MsgResized, Cols: cols, Rows: rows, Geo: &geo})
 }
 
 // Reposition re-places the panel without resizing it. The root menu is
@@ -482,7 +482,7 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 		// right size, since no resize event would fire to wait for.
 		if open.Cols > 0 && open.Rows > 0 {
 			if c, r := vx.Window().Size(); c != open.Cols || r != open.Rows {
-				p.Resize(open.Cols, open.Rows)
+				_ = p.Resize(open.Cols, open.Rows)
 				if ev, ok := awaitResize(vx, p, quit, open.Cols, open.Rows, resizeWait); ok {
 					vx.Resize(ev) // update vaxis size before the app draws
 					s.setSize(ev.Cols, ev.Rows, ev.XPixel, ev.YPixel)
@@ -539,14 +539,14 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 				}
 			case vaxis.FocusIn:
 				focused = true
-				s.Send(wire.Msg{Type: wire.MsgFocusGained})
+				_ = s.Send(wire.Msg{Type: wire.MsgFocusGained})
 				continue
 			case vaxis.FocusOut:
 				// Only report after a real focus: compositors can emit a
 				// spurious FocusOut at map time, which would otherwise
 				// close the menu as it opens.
 				if focused {
-					s.Send(wire.Msg{Type: wire.MsgFocusLost})
+					_ = s.Send(wire.Msg{Type: wire.MsgFocusLost})
 				}
 				continue
 			case vaxis.QuitEvent:
@@ -571,7 +571,7 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 				s.setGeometry(*m.Geo)
 				if m.Type == wire.MsgUpdate && s.revealed.Load() &&
 					(m.Geo.PanelX != oldGeo.PanelX || m.Geo.PanelY != oldGeo.PanelY) {
-					s.p.Move(m.Geo.PanelX, m.Geo.PanelY)
+					_ = s.p.Move(m.Geo.PanelX, m.Geo.PanelY)
 				}
 			}
 			if m.Theme != nil && m.Type == wire.MsgUpdate {
@@ -585,7 +585,7 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 				// the menu app never sees it. A panel still off-screen needs
 				// no move — its reveal reads the geometry just stored.
 				if m.Geo != nil && s.revealed.Load() {
-					s.p.Move(m.Geo.PanelX, m.Geo.PanelY)
+					_ = s.p.Move(m.Geo.PanelX, m.Geo.PanelY)
 				}
 				continue
 			}

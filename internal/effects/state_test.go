@@ -186,7 +186,7 @@ func TestSlotsGiveOutAndMirror(t *testing.T) {
 	}
 	// a target set eases: the block carries the target and frames are
 	// wanted until it lands
-	p.SetState("v", 1)
+	_ = p.SetState("v", 1)
 	base, until = s.fill(p.Snapshot(), b, now, true)
 	if base != 0 || f32at(b, 0) != 1 || binary.BigEndian.Uint16(b[4:]) == first {
 		t.Fatalf("set: block % x", b)
@@ -199,7 +199,7 @@ func TestSlotsGiveOutAndMirror(t *testing.T) {
 	off.reset(0)
 	r, _ := set.New("m")
 	off.fill(r.Snapshot(), b, now, false)
-	r.SetState("v", 1)
+	_ = r.SetState("v", 1)
 	off.fill(r.Snapshot(), b, now, false)
 	if base, _ := off.fill(r.Snapshot(), b, now.Add(100*time.Millisecond), false); base != -1 || math.Abs(f32at(b, 0)-0.5) > 1e-6 {
 		t.Fatalf("emulated: base %d value %v", base, f32at(b, 0))

@@ -80,7 +80,7 @@ func (m *idleModule) inhibitIdle() error {
 	obj := m.bus.Object(portalBusName, dbus.ObjectPath(portalObjectPath))
 	call := obj.Call(ifaceInhibit+".Inhibit", 0, "", uint32(flagIdle), map[string]dbus.Variant{})
 	if call.Err != nil {
-		return fmt.Errorf("Inhibit call failed: %w", call.Err)
+		return fmt.Errorf("inhibit call failed: %w", call.Err)
 	}
 	var handle dbus.ObjectPath
 	if err := call.Store(&handle); err != nil {

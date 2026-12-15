@@ -427,7 +427,7 @@ func (c *listCtrl) run(h *Handle, lvl int32) {
 			}
 			c.attach(e, child, sh)
 			geo := sh.Geometry()
-			sh.Send(wire.Msg{Type: wire.MsgUpdate, Items: wi, Geo: &geo})
+			_ = sh.Send(wire.Msg{Type: wire.MsgUpdate, Items: wi, Geo: &geo})
 			go c.run(sh, child)
 
 		case wire.MsgSubmenuCancel:

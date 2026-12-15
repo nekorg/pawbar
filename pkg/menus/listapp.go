@@ -247,7 +247,7 @@ func listApp(s *Session) int {
 	padX := max(theme.PadX, 0)
 	padY := max(theme.PadY, 0)
 
-	st.send = func(m wire.Msg) { s.Send(m) }
+	st.send = func(m wire.Msg) { _ = s.Send(m) }
 	// The submenu request carries this panel's measured cell metrics so the
 	// bar places the submenu against real row positions, not estimates.
 	st.req = func(id int32, row int) wire.Msg {
@@ -363,26 +363,26 @@ func listApp(s *Session) int {
 				if ev.EventType != vaxis.EventPress {
 					continue
 				}
-				switch {
-				case ev.Keycode == vaxis.KeyUp || ev.Keycode == 'k':
+				switch ev.Keycode {
+				case vaxis.KeyUp, 'k':
 					st.navigate(-1)
 					st.closeSub() // keys are deliberate; no grace
 					st.hover()
 					draw()
-				case ev.Keycode == vaxis.KeyDown || ev.Keycode == 'j':
+				case vaxis.KeyDown, 'j':
 					st.navigate(+1)
 					st.closeSub()
 					st.hover()
 					draw()
-				case ev.Keycode == vaxis.KeyEnter:
+				case vaxis.KeyEnter:
 					if st.selectable(st.row) {
 						st.send(wire.Msg{Type: wire.MsgClicked, ItemID: st.items[st.row].ID})
 					}
-				case ev.Keycode == vaxis.KeyRight:
+				case vaxis.KeyRight:
 					if it := st.current(); it != nil && it.HasSubmenu && !it.Disabled {
 						st.openSub(it.ID, st.row)
 					}
-				case ev.Keycode == vaxis.KeyLeft:
+				case vaxis.KeyLeft:
 					return 0
 				}
 			}

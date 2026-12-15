@@ -27,7 +27,7 @@ func watchResume(ctx context.Context) <-chan ResumeEvent {
 			logging.Log.Warn().Msgf("resume watch disabled: system bus: %v", err)
 			return
 		}
-		defer bus.Close()
+		defer func() { _ = bus.Close() }()
 
 		logindOpts := []dbus.MatchOption{
 			dbus.WithMatchSender("org.freedesktop.login1"),

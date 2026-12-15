@@ -49,7 +49,7 @@ func (m *batteryModule) Init(ctx *module.Ctx[Options]) error {
 
 func (m *batteryModule) Stop(*module.Ctx[Options]) {
 	if m.conn != nil {
-		m.conn.Close()
+		_ = m.conn.Close()
 	}
 }
 

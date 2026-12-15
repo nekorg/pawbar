@@ -87,7 +87,7 @@ func (s *Set) save(path string) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	_, writeErr := tmp.Write(b)
 	closeErr := tmp.Close()
 	if writeErr != nil {
@@ -937,7 +937,7 @@ func (p *Painter) Draw(entries []Entry) bool {
 	p.pages.sweep()
 	if p.store != nil {
 		_, active := p.store.Next(now)
-		p.store.Encode(now, p.enc.Fields()[fieldBytes:], p.enc.Data())
+		_ = p.store.Encode(now, p.enc.Fields()[fieldBytes:], p.enc.Data())
 		if active {
 			if t := now.Add(2 * frame); t.After(p.until) {
 				p.until = t

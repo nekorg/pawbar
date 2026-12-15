@@ -56,7 +56,7 @@ func Items(st pulse.State, availableOnly bool, set func(name string) error) []me
 			Label:   fmt.Sprintf("%s%s   %3d%%", s.Label, pad, int(math.Round(s.Volume))),
 			Toggle:  menu.ToggleRadio,
 			Checked: s.Name == st.Default,
-			OnClick: func() { set(name) },
+			OnClick: func() { _ = set(name) },
 		})
 	}
 	return items

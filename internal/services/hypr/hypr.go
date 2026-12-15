@@ -49,7 +49,7 @@ func (h *Service) Start() error {
 	}
 
 	if os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") == "" {
-		return fmt.Errorf("Hyprland is not running.")
+		return fmt.Errorf("Hyprland is not running")
 	}
 
 	h.callbacks = make(map[string][]chan<- HyprEvent)
@@ -121,7 +121,7 @@ func (h *Service) run() {
 		go func() {
 			select {
 			case <-h.stop:
-				sock.Close()
+				_ = sock.Close()
 			case <-watchDone:
 			}
 		}()
@@ -134,7 +134,7 @@ func (h *Service) run() {
 			h.dispatch(NewHyprEvent(scanner.Text()))
 		}
 		close(watchDone)
-		sock.Close()
+		_ = sock.Close()
 
 		select {
 		case <-h.stop:
@@ -190,8 +190,8 @@ func request(command string, v any) error {
 	if err != nil {
 		return fmt.Errorf("dial: %w", err)
 	}
-	defer sock.Close()
-	sock.SetDeadline(time.Now().Add(requestTimeout))
+	defer func() { _ = sock.Close() }()
+	_ = sock.SetDeadline(time.Now().Add(requestTimeout))
 
 	if _, err := sock.Write([]byte(command)); err != nil {
 		return fmt.Errorf("write %q: %w", command, err)

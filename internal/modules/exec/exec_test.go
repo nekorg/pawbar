@@ -109,7 +109,7 @@ func TestTimeoutKillsGroup(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	for syscall.Kill(pid, 0) == nil {
 		if time.Now().After(deadline) {
-			syscall.Kill(pid, syscall.SIGKILL)
+			_ = syscall.Kill(pid, syscall.SIGKILL)
 			t.Fatalf("child %d outlived the timeout", pid)
 		}
 		time.Sleep(10 * time.Millisecond)

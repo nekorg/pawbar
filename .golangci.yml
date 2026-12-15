@@ -1,0 +1,21 @@
+version: "2"
+
+run:
+  build-tags: [kittyonly, netgo]
+
+linters:
+  exclusions:
+    rules:
+      # slang attribute names, spelled the way effects write them
+      - path: internal/effects/decl\.go
+        linters: [staticcheck]
+        text: "ST1005"
+      # the fixture is an unexported field on purpose
+      - path: pkg/module/define_test\.go
+        linters: [unused]
+        text: "field x is unused"
+      # proper noun
+      - path: internal/services/hypr/hypr\.go
+        linters: [staticcheck]
+        text: "ST1005"
+        source: "Hyprland is not running"

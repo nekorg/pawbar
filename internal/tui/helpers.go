@@ -67,7 +67,7 @@ func (lay *Layout) buildBlocks() []block {
 }
 
 func blankCellFrom(src cell) cell {
-	st := vaxis.Style{Background: src.c.Style.Background}
+	st := vaxis.Style{Background: src.c.Background}
 	return cell{
 		c:        vaxis.Cell{Character: blankChar, Style: st},
 		hit:      src.hit,

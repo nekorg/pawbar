@@ -64,7 +64,7 @@ func (m *ppModule) Init(ctx *module.Ctx[module.None]) error {
 
 	rule := "type='signal',sender='" + ppIface + "',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'"
 	if call := conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, rule); call.Err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return fmt.Errorf("add match rule: %w", call.Err)
 	}
 	ch := make(chan *dbus.Signal, 10)
@@ -72,7 +72,7 @@ func (m *ppModule) Init(ctx *module.Ctx[module.None]) error {
 
 	profile, err := m.getProfile()
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return err
 	}
 	m.setProfileState(ctx, profile)
@@ -122,7 +122,7 @@ func (m *ppModule) menu(a module.VerbArgs) error {
 
 func (m *ppModule) Stop(ctx *module.Ctx[module.None]) {
 	if m.conn != nil {
-		m.conn.Close()
+		_ = m.conn.Close()
 	}
 }
 

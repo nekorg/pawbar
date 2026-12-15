@@ -13,7 +13,7 @@ import (
 func gridRowString(lay *Layout, row, n int) string {
 	out := make([]byte, 0, n)
 	for i := range n {
-		g := lay.state[row][i].c.Character.Grapheme
+		g := lay.state[row][i].c.Grapheme
 		if g == "" {
 			g = " "
 		}

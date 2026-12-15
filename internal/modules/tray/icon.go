@@ -84,7 +84,7 @@ func pixmapHash(img image.Image) string {
 		h.Write(nrgba.Pix)
 	}
 	b := img.Bounds()
-	fmt.Fprintf(h, "%dx%d", b.Dx(), b.Dy())
+	_, _ = fmt.Fprintf(h, "%dx%d", b.Dx(), b.Dy())
 	return fmt.Sprintf("%x", h.Sum64())
 }
 
@@ -147,7 +147,7 @@ func loadIcon(path, name string, c color.Color) (image.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	switch ext {
 	case ".svg":

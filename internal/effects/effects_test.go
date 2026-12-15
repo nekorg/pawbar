@@ -73,7 +73,7 @@ func TestParamsDefaultsAndSet(t *testing.T) {
 		t.Fatalf("colour: %v", err)
 	}
 	g, _ := s.New("glow")
-	g.Set("amount", 3)
+	_ = g.Set("amount", 3)
 	if f32(g.b, 0) != 1 {
 		t.Fatal("Range did not clamp")
 	}
@@ -90,7 +90,7 @@ func TestEncodeTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	g, _ := s.New("glow")
-	g.Set("amount", 0.5)
+	_ = g.Set("amount", 0.5)
 	m, _ := s.New("mix")
 	n := encode(enc, []Entry{
 		{X0: 10, X1: 50, Y0: 4, Y1: 24, PadL: 6, PadR: 8, State: Hover, Since: 1500 * time.Millisecond, Params: g},
@@ -408,7 +408,7 @@ func TestBulkSnapshotAndTheme(t *testing.T) {
 		t.Fatalf("Max did not cut: %v %v", err, p.bulk[0])
 	}
 	snap := p.Snapshot()
-	p.SetBulk("levels", []byte{9})
+	_ = p.SetBulk("levels", []byte{9})
 	if string(snap.bulk[0]) != "\x01\x02\x03\x04" || snap.Equal(p) {
 		t.Fatal("a snapshot shares bulk with what it was taken from")
 	}
@@ -418,7 +418,7 @@ func TestBulkSnapshotAndTheme(t *testing.T) {
 		t.Fatal("snapshots do not follow the theme, or old ones changed")
 	}
 	// a colour set from code stops following
-	p.SetColor("tint", 0, 0, 1, 1)
+	_ = p.SetColor("tint", 0, 0, 1, 1)
 	accent = 1
 	if f32(p.Snapshot().b, 4) != 0 {
 		t.Fatal("a set colour went back to the theme")
@@ -427,7 +427,7 @@ func TestBulkSnapshotAndTheme(t *testing.T) {
 	if !q.Equal(p.Snapshot()) {
 		t.Fatal("two snapshots of the same values differ")
 	}
-	q.SetBulk("levels", []byte{9, 9})
+	_ = q.SetBulk("levels", []byte{9, 9})
 	if q.Equal(p) {
 		t.Fatal("different bulk compares equal")
 	}
@@ -436,8 +436,8 @@ func TestBulkSnapshotAndTheme(t *testing.T) {
 func TestEncodeBulk(t *testing.T) {
 	s := bulkSet()
 	m, _ := s.New("meter")
-	m.SetBulk("levels", []byte{10, 20, 30})
-	m.SetColor("tint", 1, 1, 1, 1)
+	_ = m.SetBulk("levels", []byte{10, 20, 30})
+	_ = m.SetColor("tint", 1, 1, 1, 1)
 	g, _ := s.New("glow")
 	enc, _ := shader.NewEncoder(make([]byte, 100*3), fieldBytes)
 	if n := encode(enc, []Entry{{X0: 1, X1: 9, Params: m}, {Params: g}}); n != 2 {
@@ -464,7 +464,7 @@ func TestEncodeBulk(t *testing.T) {
 func TestEncodeDropOrder(t *testing.T) {
 	s := bulkSet()
 	m, _ := s.New("meter")
-	m.SetBulk("levels", []byte{1, 2, 3, 4})
+	_ = m.SetBulk("levels", []byte{1, 2, 3, 4})
 	g, _ := s.New("glow")
 	at := func(d []byte, i int) uint16 { return binary.BigEndian.Uint16(d[i*entryBytes:]) }
 	for _, tc := range []struct {

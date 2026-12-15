@@ -501,7 +501,7 @@ func (c *catcher) stopped() bool {
 // parked, a thin edge hover strip, and full-output click capture. It returns
 // once the catcher is stopped or its panel is gone, with the panel closed.
 func runCatcher(c *catcher, p *katnip.Panel, h catcherHooks) {
-	defer p.Close()
+	defer func() { _ = p.Close() }()
 	mon := c.mon
 
 	vx, err := vaxis.New(vaxis.Options{
@@ -518,7 +518,7 @@ func runCatcher(c *catcher, p *katnip.Panel, h catcherHooks) {
 	defer vx.Close()
 
 	// the instance is opaque; this window alone goes see-through
-	p.SetOpacity(0)
+	_ = p.SetOpacity(0)
 	// one frame so vaxis hides the cursor, which would otherwise sit at the
 	// top left of an invisible window
 	vx.Window().Clear()
@@ -548,7 +548,7 @@ func runCatcher(c *catcher, p *katnip.Panel, h catcherHooks) {
 			logging.Log.Warn().Msgf("menus: the catcher on %s is gone", mon.Name)
 			return
 		case <-c.redo:
-			p.SetOpacity(0)
+			_ = p.SetOpacity(0)
 		case ev := <-vx.Events():
 			switch ev := ev.(type) {
 			case vaxis.Resize:
@@ -561,7 +561,7 @@ func runCatcher(c *catcher, p *katnip.Panel, h catcherHooks) {
 				// once kitty learns the full output width, shrink to 1px
 				if pendingShrink && mode == wire.MsgStrip && ev.Cols > 1 {
 					cancelShrink()
-					p.Configure(katnip.WithPixelSize(0, 1))
+					_ = p.Configure(katnip.WithPixelSize(0, 1))
 				}
 			case vaxis.FocusOut:
 				if mode == wire.MsgStrip && hovered {
@@ -575,12 +575,13 @@ func runCatcher(c *catcher, p *katnip.Panel, h catcherHooks) {
 						h.click()
 					}
 				case wire.MsgStrip:
-					if ev.EventType == vaxis.EventLeave {
+					switch ev.EventType {
+					case vaxis.EventLeave:
 						if hovered {
 							hovered = false
 							h.strip(false, 0)
 						}
-					} else if ev.EventType == vaxis.EventMotion || ev.EventType == vaxis.EventPress {
+					case vaxis.EventMotion, vaxis.EventPress:
 						if !hovered {
 							hovered = true
 							origin := 0.5
@@ -597,7 +598,7 @@ func runCatcher(c *catcher, p *katnip.Panel, h catcherHooks) {
 		case <-shrinkCh:
 			if pendingShrink && mode == wire.MsgStrip {
 				cancelShrink()
-				p.Configure(katnip.WithPixelSize(0, 1))
+				_ = p.Configure(katnip.WithPixelSize(0, 1))
 			}
 		case m := <-c.state:
 			cancelShrink()
@@ -643,7 +644,7 @@ func DismissButton(b vaxis.MouseButton) bool {
 // off the bar: the compositor moves it clear of other surfaces' zones, and
 // kitty would pick -1 for a centre panel otherwise.
 func coverOutput(p *katnip.Panel, layer katnip.Layer) {
-	p.Configure(
+	_ = p.Configure(
 		katnip.WithEdge(katnip.EdgeCenter),
 		katnip.WithLayer(layer),
 		katnip.WithMargins(0, 0, 0, 0),
@@ -652,7 +653,7 @@ func coverOutput(p *katnip.Panel, layer katnip.Layer) {
 }
 
 func parkCatcher(p *katnip.Panel, mon outputs.Monitor, layer katnip.Layer) {
-	p.Configure(
+	_ = p.Configure(
 		katnip.WithEdge(katnip.EdgeNone),
 		katnip.WithLayer(layer),
 		katnip.WithPosition(parkX(mon), 0),
@@ -668,7 +669,7 @@ func stripCatcher(p *katnip.Panel, edge string, size katnip.Option) {
 	if edge == "bottom" {
 		e = katnip.EdgeBottom
 	}
-	p.Configure(
+	_ = p.Configure(
 		katnip.WithEdge(e),
 		katnip.WithLayer(katnip.LayerOverlay),
 		size,

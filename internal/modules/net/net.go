@@ -58,14 +58,14 @@ func (m *netModule) Init(ctx *module.Ctx[Options]) error {
 		return err
 	}
 	m.nl = nl
-	ctx.OnTeardown(func() { nl.Close() })
+	ctx.OnTeardown(func() { _ = nl.Close() })
 
 	events := make(chan struct{}, 1)
 	w, err := watch(events)
 	if err != nil {
 		return err
 	}
-	ctx.OnTeardown(func() { w.Close() })
+	ctx.OnTeardown(func() { _ = w.Close() })
 	wake := func() {
 		m.woke.Store(true)
 		select {

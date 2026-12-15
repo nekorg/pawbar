@@ -116,13 +116,13 @@ func ConnectUPower() (*dbus.Conn, <-chan *dbus.Signal, error) {
 	device, err := GetDisplayDevice(conn)
 	if err != nil {
 		logging.Log.Warn().Msgf("battery: error getting display device props: %v", err)
-		conn.Close()
+		_ = conn.Close()
 		return nil, nil, err
 	}
 
 	if !IsValidSource(device) {
 		logging.Log.Debug().Msgf("battery: no valid power source found")
-		conn.Close()
+		_ = conn.Close()
 		return nil, nil, fmt.Errorf("no valid power source found")
 	}
 
@@ -134,7 +134,7 @@ func ConnectUPower() (*dbus.Conn, <-chan *dbus.Signal, error) {
 		dbus.WithMatchObjectPath(UP_DISPLAY_DEVICE_PATH),
 	); err != nil {
 		logging.Log.Warn().Msgf("battery: error matching signal: %v", err)
-		conn.Close()
+		_ = conn.Close()
 		return nil, nil, err
 	}
 
@@ -172,7 +172,7 @@ func GetDisplayDevice(conn *dbus.Conn) (UPowerDevice, error) {
 
 func UnmarshalVardict(vardict map[string]dbus.Variant, out interface{}) error {
 	val := reflect.ValueOf(out)
-	if val.Kind() != reflect.Ptr || val.Elem().Kind() != reflect.Struct {
+	if val.Kind() != reflect.Pointer || val.Elem().Kind() != reflect.Struct {
 		return errors.New("output must be a pointer to a struct")
 	}
 
@@ -226,6 +226,6 @@ func HandleSignal(sig *dbus.Signal, device *UPowerDevice) {
 		logging.Log.Warn().Msgf("battery: upower: invalid signal")
 		return
 	}
-	UnmarshalVardict(vardict, device)
+	_ = UnmarshalVardict(vardict, device)
 	logging.Log.Debug().Msgf("battery: upower: signal: %v", sig.Name)
 }

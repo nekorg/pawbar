@@ -69,7 +69,7 @@ var ServiceAvailable = sync.OnceValue(func() bool {
 	if err != nil {
 		return false
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	var names []string
 	call := conn.BusObject().Call("org.freedesktop.DBus.ListActivatableNames", 0)
@@ -97,14 +97,14 @@ func openDBusTransport(d Display) (transport, error) {
 	t := &dbusTransport{conn: conn, obj: conn.Object(ddcServiceName, ddcServicePath), edid: edid}
 
 	if !ServiceAvailable() {
-		conn.Close()
+		_ = conn.Close()
 		return nil, fmt.Errorf("%s is not installed", ddcServiceName)
 	}
 	// The service being present does not mean it can see this display —
 	// it may not have i2c access, or the monitor may not answer. One read
 	// settles it before we commit.
 	if _, _, err := t.Get(VCPLuminance); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, fmt.Errorf("display not usable via ddcutil-service: %w", err)
 	}
 	return t, nil

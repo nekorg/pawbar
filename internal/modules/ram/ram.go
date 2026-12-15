@@ -30,7 +30,7 @@ func readMeminfo() (memStat, error) {
 	if err != nil {
 		return memStat{}, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	var total, avail uint64
 	scanner := bufio.NewScanner(f)

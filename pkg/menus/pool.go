@@ -99,7 +99,7 @@ func (sp *spare) kill() {
 	}
 	logging.Log.Warn().Msg("menus: panel host ignored stop, closing its panel")
 	if sp.panel != nil {
-		sp.panel.Close()
+		_ = sp.panel.Close()
 	}
 	select {
 	case <-sp.done:

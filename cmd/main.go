@@ -34,7 +34,7 @@ func supervise(flagSel *config.OutputSel, exitWithoutMonitors, strict bool) int 
 		fmt.Fprintf(os.Stderr, "\none pawbar puts a bar on every monitor; stop that one first\n(%v)\n", err)
 		return 1
 	}
-	defer lock.Close()
+	defer func() { _ = lock.Close() }()
 
 	log := logging.Setup(os.Stderr, logLevel)
 

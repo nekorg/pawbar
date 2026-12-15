@@ -291,7 +291,7 @@ func (t *tree) replaceBelow(h *Handle) {
 		child.geo = geo
 		child.geoMu.Unlock()
 
-		child.Send(wire.Msg{Type: wire.MsgPlace, Geo: &geo})
+		_ = child.Send(wire.Msg{Type: wire.MsgPlace, Geo: &geo})
 	}
 }
 
@@ -459,7 +459,7 @@ func (h *Handle) Geometry() wire.Geometry {
 // armed on a timer: releasing without the warm flag tells the owner to kill
 // it, which ends the wire and gets here the other way.
 func (h *Handle) shutdown() {
-	h.Send(wire.Msg{Type: wire.MsgClose})
+	_ = h.Send(wire.Msg{Type: wire.MsgClose})
 	h.timerMu.Lock()
 	if h.closing == nil {
 		h.closing = time.AfterFunc(parkWait, func() { h.conn.Release(false) })

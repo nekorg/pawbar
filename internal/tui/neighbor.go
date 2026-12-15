@@ -30,7 +30,7 @@ func neighborDir(c vaxis.Color) int {
 // cell sits in, so a group's first child sees what is outside the group.
 func (lay *Layout) resolveNeighbors(row []cell) {
 	if !slices.ContainsFunc(row, func(c cell) bool {
-		return isNeighbor(c.c.Style.Foreground) || isNeighbor(c.c.Style.Background)
+		return isNeighbor(c.c.Foreground) || isNeighbor(c.c.Background)
 	}) {
 		return
 	}
@@ -39,12 +39,12 @@ func (lay *Layout) resolveNeighbors(row []cell) {
 	for moved := true; moved; {
 		moved = false
 		for i := range row {
-			bg := row[i].c.Style.Background
+			bg := row[i].c.Background
 			if !isNeighbor(bg) {
 				continue
 			}
 			if col := neighborBg(row, i, neighborDir(bg)); !isNeighbor(col) {
-				row[i].c.Style.Background = col
+				row[i].c.Background = col
 				moved = true
 			}
 		}
@@ -94,7 +94,7 @@ func neighborBg(row []cell, i, dir int) vaxis.Color {
 		if !c.hasMod && slices.Contains(ancestors, c.hit.Group) {
 			continue
 		}
-		return c.c.Style.Background
+		return c.c.Background
 	}
 	return 0
 }

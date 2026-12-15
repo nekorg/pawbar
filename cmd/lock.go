@@ -32,11 +32,11 @@ func acquireLock() (*os.File, int, error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		pid := readLockPid(f)
-		f.Close()
+		_ = f.Close()
 		return nil, pid, fmt.Errorf("another pawbar holds %s", path)
 	}
 	if err := f.Truncate(0); err == nil {
-		fmt.Fprintf(f, "%d\n", os.Getpid())
+		_, _ = fmt.Fprintf(f, "%d\n", os.Getpid())
 	}
 	return f, 0, nil
 }

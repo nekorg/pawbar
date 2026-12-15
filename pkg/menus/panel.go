@@ -157,7 +157,7 @@ func startSpare(host *katnip.Host, mon outputs.Monitor, fxDir string, gen uint64
 	}()
 	logging.Go("menus.host", func() {
 		defer close(sp.done)
-		defer p.Close()
+		defer func() { _ = p.Close() }()
 		runHost(p, mon, fxDir, sp.in, sp.out, quit)
 	})
 	if !sp.awaitReady() {

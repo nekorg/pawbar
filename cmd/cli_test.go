@@ -75,8 +75,8 @@ func TestCLIExitCodes(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good.yaml")
 	bad := filepath.Join(dir, "bad.yaml")
-	os.WriteFile(good, []byte("left: []\n"), 0o644)
-	os.WriteFile(bad, []byte("bar:\n  nope: 1\n"), 0o644)
+	_ = os.WriteFile(good, []byte("left: []\n"), 0o644)
+	_ = os.WriteFile(bad, []byte("bar:\n  nope: 1\n"), 0o644)
 	if code := run([]string{"config", "check", "--config", good}, io.Discard, io.Discard); code != 0 {
 		t.Errorf("good config: code %d", code)
 	}

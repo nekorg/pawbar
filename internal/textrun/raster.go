@@ -53,7 +53,7 @@ func (s *fontset) iconMask(face *fontlib.Face, gid uint32, cells, rows int) *ima
 	inkH := float64(y1-y0) * scale
 	if maxW := float64(w - 2); maxW > 0 && inkW > maxW {
 		scale *= maxW / inkW
-		inkW, inkH = float64(x1-x0)*scale, float64(y1-y0)*scale
+		inkH = float64(y1-y0) * scale
 	}
 	// keep single-row icon sizing even when vertically centered across rows
 	if maxH := float64(s.cellH - 2); maxH > 0 && inkH > maxH {

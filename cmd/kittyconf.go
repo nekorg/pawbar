@@ -66,7 +66,7 @@ func (c *kittyConf) parseFile(p string) {
 	if err != nil {
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if !slices.Contains(c.files, p) {
 		c.files = append(c.files, p)
 	}
@@ -168,7 +168,7 @@ func globFrom(base, pattern string) []string {
 	}
 	pat := strings.Split(filepath.ToSlash(pattern), "/")
 	var out []string
-	filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}

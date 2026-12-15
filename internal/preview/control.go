@@ -87,7 +87,7 @@ func (s *ControlServer) serve() {
 }
 
 func (s *ControlServer) handleConn(conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	sc := bufio.NewScanner(conn)
 	enc := json.NewEncoder(conn)
 	for sc.Scan() {

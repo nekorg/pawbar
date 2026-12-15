@@ -165,7 +165,7 @@ func HoverStyle(t wire.MenuTheme, base vaxis.Style, pressed bool) vaxis.Style {
 	if pressed {
 		style = ApplyStyle(style, t.Pressed)
 	}
-	if !t.Hover.HasBg && !(pressed && t.Pressed.HasBg) {
+	if !t.Hover.HasBg && (!pressed || !t.Pressed.HasBg) {
 		style.Background = vaxis.ColorGray
 		if pressed {
 			style.Background = vaxis.ColorBlue
@@ -336,7 +336,7 @@ func loadIcon(path, name string, c color.Color) (image.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("error opening file %s: %w", path, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	switch ext {
 	case ".svg":

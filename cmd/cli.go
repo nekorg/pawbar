@@ -115,7 +115,7 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	}()
 	ctx, err := k.Parse(args)
 	if err != nil {
-		fmt.Fprintf(stderr, "pawbar: %v\nsee pawbar --help\n", err)
+		_, _ = fmt.Fprintf(stderr, "pawbar: %v\nsee pawbar --help\n", err)
 		return 2
 	}
 
@@ -132,7 +132,7 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	case errors.As(err, &st):
 		return int(st)
 	default:
-		fmt.Fprintf(stderr, "pawbar: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "pawbar: %v\n", err)
 		return 1
 	}
 }

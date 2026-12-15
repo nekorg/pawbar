@@ -85,7 +85,7 @@ func (p *watcherProps) set(name string, v any) {
 	defer p.mu.Unlock()
 	p.vals[name] = v
 	if p.emit[name] {
-		p.conn.Emit(pathWatcher, ifaceProps+".PropertiesChanged",
+		_ = p.conn.Emit(pathWatcher, ifaceProps+".PropertiesChanged",
 			ifaceWatcher, map[string]dbus.Variant{name: dbus.MakeVariant(v)}, []string{})
 	}
 }

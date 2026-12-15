@@ -141,10 +141,10 @@ float4 draw(float4 color, Ctx c, Params p) {
 func TestMain(m *testing.M) {
 	if dir := os.Getenv(childEnv); dir != "" {
 		if f, err := os.Create(filepath.Join(dir, "child.log")); err == nil {
-			syscall.Dup2(int(f.Fd()), 2)
+			_ = syscall.Dup2(int(f.Fd()), 2)
 		}
 		if err := child(dir); err != nil {
-			os.WriteFile(filepath.Join(dir, "child.err"), []byte(err.Error()), 0o644)
+			_ = os.WriteFile(filepath.Join(dir, "child.err"), []byte(err.Error()), 0o644)
 			os.Exit(1)
 		}
 		os.Exit(0)
@@ -178,14 +178,14 @@ func child(dir string) error {
 	bigbulk, _ := set.New("bigbulk")
 	pxtest, _ := set.New("pxtest")
 	if bars.decl != nil {
-		bars.SetColor("tint", 1, 0, 0, 1)
-		bars.SetBulk("levels", barsBytes)
+		_ = bars.SetColor("tint", 1, 0, 0, 1)
+		_ = bars.SetBulk("levels", barsBytes)
 	}
 	if bigbulk.decl != nil {
 		big := make([]byte, 7000)
 		big[6000] = 255
 		big[6200] = 255
-		bigbulk.SetBulk("data", big)
+		_ = bigbulk.SetBulk("data", big)
 	}
 	last := ""
 	for {
@@ -210,12 +210,12 @@ func child(dir string) error {
 		case "level":
 			if fresh {
 				v, _ := strconv.ParseFloat(arg, 64)
-				level.SetState("v", v)
+				_ = level.SetState("v", v)
 			}
 			fx = append(fx, Entry{X0: 0, X1: 800, Params: level.Snapshot()})
 		case "count":
 			if fresh && arg != "0" {
-				counter.SetState("kick", 1)
+				_ = counter.SetState("kick", 1)
 			}
 			fx = append(fx, Entry{X0: 0, X1: 800, Params: counter.Snapshot()})
 		case "trail":
@@ -252,9 +252,9 @@ func (h *kharness) start(name string, args ...string) {
 		h.t.Fatal(err)
 	}
 	h.t.Cleanup(func() {
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-		cmd.Wait()
-		log.Close()
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		_ = cmd.Wait()
+		_ = log.Close()
 	})
 }
 
@@ -270,14 +270,14 @@ func (h *kharness) shot(name string) image.Image {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	img, err := png.Decode(f)
 	if err != nil {
 		h.t.Fatal(err)
 	}
 	if d := os.Getenv("PAWBAR_FX_SHOTS"); d != "" {
 		b, _ := os.ReadFile(path)
-		os.WriteFile(filepath.Join(d, name+".png"), b, 0o644)
+		_ = os.WriteFile(filepath.Join(d, name+".png"), b, 0o644)
 	}
 	return img
 }
@@ -288,7 +288,7 @@ func (h *kharness) childLog() string {
 }
 
 func (h *kharness) send(cmd string) {
-	os.WriteFile(filepath.Join(h.dir, "cmd"), []byte(cmd), 0o644)
+	_ = os.WriteFile(filepath.Join(h.dir, "cmd"), []byte(cmd), 0o644)
 	time.Sleep(400 * time.Millisecond)
 	if b, err := os.ReadFile(filepath.Join(h.dir, "child.err")); err == nil {
 		h.t.Fatalf("child: %s\n%s", b, h.childLog())
@@ -318,7 +318,7 @@ func startPanel(t *testing.T, list []Effect, persist bool) *kharness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(rt) })
+	t.Cleanup(func() { _ = os.RemoveAll(rt) })
 	h := &kharness{t: t, dir: t.TempDir()}
 	h.env = []string{
 		"HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH"),
@@ -326,7 +326,7 @@ func startPanel(t *testing.T, list []Effect, persist bool) *kharness {
 		"XDG_CACHE_HOME=" + filepath.Join(h.dir, "cache"), "KITTY_CONFIG_DIRECTORY=" + filepath.Join(h.dir, "conf"),
 	}
 	conf := filepath.Join(h.dir, "sway.conf")
-	os.WriteFile(conf, []byte("output HEADLESS-1 resolution 1920x1080\ndefault_border none\ndefault_floating_border none\n"+
+	_ = os.WriteFile(conf, []byte("output HEADLESS-1 resolution 1920x1080\ndefault_border none\ndefault_floating_border none\n"+
 		"for_window [app_id=\""+appID+"\"] floating enable, resize set 1920 42, move position 0 0\n"), 0o644)
 	h.start("sway", "-c", conf)
 	for i := 0; ; i++ {

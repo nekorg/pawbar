@@ -31,7 +31,7 @@ func Menu() *menu.List {
 			{Glyph: "󰤄", Label: "Suspend", OnClick: call(suspend)},
 			{Glyph: "󰍃", Label: "Logout", OnClick: call(terminateSession)},
 		},
-		OnClose: func() { conn.Close() },
+		OnClose: func() { _ = conn.Close() },
 	}
 }
 

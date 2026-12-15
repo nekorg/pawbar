@@ -91,8 +91,8 @@ func kittyScreenshot(sock, match string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach kitty: %w", err)
 	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	if _, err := conn.Write(append(append(append([]byte{}, rcPrefix...), body...), rcSuffix...)); err != nil {
 		return nil, err
 	}

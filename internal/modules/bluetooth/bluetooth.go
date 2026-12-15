@@ -61,7 +61,7 @@ func (m *bluetoothModule) Init(ctx *module.Ctx[module.None]) error {
 
 func (m *bluetoothModule) Stop(ctx *module.Ctx[module.None]) {
 	if m.conn != nil {
-		m.conn.Close()
+		_ = m.conn.Close()
 	}
 }
 

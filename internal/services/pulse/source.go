@@ -55,7 +55,7 @@ func (p *PulseService) Sinks() module.Source[State] {
 		}
 		wake := func() {
 			// Resync after suspend: volume may have changed while asleep.
-			p.Resync()
+			_ = p.Resync()
 			emit(p.State())
 		}
 		return module.ConnFuncs{StopFn: stop, WakeFn: wake}, nil

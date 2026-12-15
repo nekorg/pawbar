@@ -70,15 +70,15 @@ func Builtins() []Effect {
 // kitty and slangc binaries.
 func InputHash(list []Effect, omitted []string) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%d\x00%d\x00%s\x00", genVersion, manifestVer, shader.LibKey())
-	fmt.Fprintf(h, "%d\x00", len(librarySource))
+	_, _ = fmt.Fprintf(h, "%d\x00%d\x00%s\x00", genVersion, manifestVer, shader.LibKey())
+	_, _ = fmt.Fprintf(h, "%d\x00", len(librarySource))
 	h.Write(librarySource)
 	for _, e := range list {
-		fmt.Fprintf(h, "%s\x00%s\x00%d\x00", e.Name, e.File, len(e.Source))
+		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%d\x00", e.Name, e.File, len(e.Source))
 		h.Write(e.Source)
 	}
 	for _, name := range omitted {
-		fmt.Fprintf(h, "\x00omitted:%s", name)
+		_, _ = fmt.Fprintf(h, "\x00omitted:%s", name)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -323,7 +323,7 @@ type cached struct {
 func checkCachePath(c *shader.Checker, cache string, e Effect) string {
 	h := sha256.New()
 	h.Write(c.Key())
-	fmt.Fprintf(h, "%d\x00", genVersion)
+	_, _ = fmt.Fprintf(h, "%d\x00", genVersion)
 	h.Write([]byte(stubSource(e)))
 	return filepath.Join(cache, "check", hex.EncodeToString(h.Sum(nil))+".json")
 }
@@ -331,7 +331,7 @@ func checkCachePath(c *shader.Checker, cache string, e Effect) string {
 func modCachePath(c *shader.Checker, cache string, modSrc []byte) string {
 	h := sha256.New()
 	h.Write(c.Key())
-	fmt.Fprintf(h, "%d\x00", genVersion)
+	_, _ = fmt.Fprintf(h, "%d\x00", genVersion)
 	h.Write(modSrc)
 	return filepath.Join(cache, "mod", hex.EncodeToString(h.Sum(nil))+".slang-module")
 }
@@ -361,16 +361,16 @@ func writeFileAtomic(path string, data []byte) {
 	}
 	tmpName := tmp.Name()
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
 		return
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
+		_ = os.Remove(tmpName)
 		return
 	}
 	if err := os.Rename(tmpName, path); err != nil {
-		os.Remove(tmpName)
+		_ = os.Remove(tmpName)
 	}
 }
 
@@ -541,9 +541,10 @@ func batchLink(c *shader.Checker, candidates []prepared) error {
 	for i, cand := range candidates {
 		effects[i] = cand.loaded
 		st := cand.Decl.EffectiveStage()
-		if st == StageBg {
+		switch st {
+		case StageBg:
 			hasBg = true
-		} else if st == StageBgPost {
+		case StageBgPost:
 			hasBgPost = true
 		}
 		history = max(history, cand.Decl.History)

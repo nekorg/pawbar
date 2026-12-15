@@ -121,7 +121,7 @@ func (b *sysfsBackend) setViaLogind(raw int) error {
 	if err != nil {
 		return fmt.Errorf("system bus: %w", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	// The "auto" alias resolves to the caller's own session, which beats
 	// reading XDG_SESSION_ID: that is unset in plenty of session setups.
@@ -174,7 +174,7 @@ func udevSource() module.Source[struct{}] {
 				}
 			}
 		}()
-		return module.ConnFuncs{StopFn: func() { f.Close() }}, nil
+		return module.ConnFuncs{StopFn: func() { _ = f.Close() }}, nil
 	})
 }
 
@@ -189,7 +189,7 @@ func openUevent() (*os.File, error) {
 		return nil, fmt.Errorf("uevent socket: %w", err)
 	}
 	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK, Groups: 1}); err != nil {
-		unix.Close(fd)
+		_ = unix.Close(fd)
 		return nil, fmt.Errorf("uevent bind: %w", err)
 	}
 	return os.NewFile(uintptr(fd), "uevent"), nil

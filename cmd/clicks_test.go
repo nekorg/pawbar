@@ -189,7 +189,7 @@ func TestKittyOnX11(t *testing.T) {
 	}
 	t.Setenv("KITTY_DISABLE_WAYLAND", "1")
 	t.Setenv("WAYLAND_DISPLAY", "wayland-1")
-	os.WriteFile(conf, nil, 0o644)
+	_ = os.WriteFile(conf, nil, 0o644)
 	if !kittyOnX11(k) {
 		t.Error("KITTY_DISABLE_WAYLAND still picked wayland")
 	}

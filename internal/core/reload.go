@@ -56,7 +56,7 @@ func WatchFiles(done <-chan struct{}, paths []string, log zerolog.Logger) (<-cha
 	}
 	for _, p := range paths {
 		if err := track(p); err != nil {
-			w.Close()
+			_ = w.Close()
 			return nil, err
 		}
 	}
@@ -64,7 +64,7 @@ func WatchFiles(done <-chan struct{}, paths []string, log zerolog.Logger) (<-cha
 	out := make(chan struct{}, 1)
 
 	go func() {
-		defer w.Close()
+		defer func() { _ = w.Close() }()
 		var timer *time.Timer
 		var timerC <-chan time.Time
 		for {

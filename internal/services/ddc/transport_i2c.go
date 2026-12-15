@@ -59,19 +59,19 @@ func openI2CTransport(d Display) (transport, error) {
 		// already claims 0x37. Forcing is safe here: we are speaking the
 		// same protocol it would.
 		if !errors.Is(err, unix.EBUSY) {
-			unix.Close(fd)
+			_ = unix.Close(fd)
 			return nil, fmt.Errorf("%s: select DDC address: %w", path, err)
 		}
 		logging.Log.Debug().Msgf("ddc: %s: 0x%02x claimed by a kernel driver; forcing", path, ddcAddr)
 		if err := unix.IoctlSetInt(fd, i2cSlaveForce, ddcAddr); err != nil {
-			unix.Close(fd)
+			_ = unix.Close(fd)
 			return nil, fmt.Errorf("%s: force DDC address: %w", path, err)
 		}
 	}
 
 	t := &i2cTransport{fd: fd, bus: d.I2CBus}
 	if _, _, err := t.Get(VCPLuminance); err != nil {
-		t.Close()
+		_ = t.Close()
 		return nil, fmt.Errorf("%s: no DDC/CI display: %w", path, err)
 	}
 	return t, nil

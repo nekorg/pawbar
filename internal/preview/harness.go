@@ -97,7 +97,7 @@ func StartSession(opts SessionOptions) (*Session, error) {
 	}
 	workDir, err := os.MkdirTemp("", "pawbar-preview-")
 	if err != nil {
-		os.RemoveAll(rtDir)
+		_ = os.RemoveAll(rtDir)
 		return nil, err
 	}
 
@@ -267,14 +267,14 @@ func (s *Session) Capture(spec ShotSpec) (image.Image, error) {
 
 	ctlSock := filepath.Join(s.rtDir, fmt.Sprintf("ctl-%d.sock", time.Now().UnixNano()))
 	_ = os.Remove(ctlSock)
-	defer os.Remove(ctlSock)
+	defer func() { _ = os.Remove(ctlSock) }()
 
 	logPath := filepath.Join(s.workDir, fmt.Sprintf("pawbar-%d.log", time.Now().UnixNano()))
 	logFile, err := os.Create(logPath)
 	if err != nil {
 		return nil, err
 	}
-	defer logFile.Close()
+	defer func() { _ = logFile.Close() }()
 
 	args := []string{"--config", cfgAbs, "--output", "HEADLESS-1", "--exit-without-monitors"}
 	cmd := exec.Command(s.binPath, args...)
@@ -360,7 +360,7 @@ func (s *Session) Capture(spec ShotSpec) (image.Image, error) {
 	}
 
 	shotPath := filepath.Join(s.workDir, fmt.Sprintf("shot-%d.png", time.Now().UnixNano()))
-	defer os.Remove(shotPath)
+	defer func() { _ = os.Remove(shotPath) }()
 
 	grimArgs := []string{}
 	if !spec.Full {
@@ -453,7 +453,7 @@ func SavePNG(path string, img image.Image) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return png.Encode(f, img)
 }
 

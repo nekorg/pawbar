@@ -48,7 +48,7 @@ type slot struct {
 func cellsText(cells []cell) string {
 	var b strings.Builder
 	for _, c := range cells {
-		b.WriteString(c.c.Character.Grapheme)
+		b.WriteString(c.c.Grapheme)
 	}
 	return b.String()
 }

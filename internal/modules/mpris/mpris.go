@@ -119,7 +119,7 @@ func (m *mprisModule) raise(module.VerbArgs) error {
 		return nil
 	}
 	if call := obj.Call(playerIface+".Raise", 0); call.Err != nil {
-		return fmt.Errorf("Raise on %s: %w", player, call.Err)
+		return fmt.Errorf("raise on %s: %w", player, call.Err)
 	}
 	return nil
 }
@@ -139,7 +139,7 @@ func (m *mprisModule) resolvePlayer() (dbus.BusObject, string, error) {
 
 func (m *mprisModule) Stop(ctx *module.Ctx[module.None]) {
 	if m.conn != nil {
-		m.conn.Close()
+		_ = m.conn.Close()
 	}
 }
 

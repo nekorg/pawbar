@@ -23,7 +23,7 @@ doesn't run anyway. Maybe someday.</small>
 | | bar | menus, tooltips | `ws`, `window` | fullscreen reveal | tested |
 |---|---|---|---|---|---|
 | Hyprland | yes | yes | yes | follows fullscreen windows | yes |
-| sway | yes | yes | yes | follows fullscreen windows | no |
+| sway | yes | yes | yes | follows fullscreen windows | yes |
 | niri, river, labwc, Xfce | yes | yes | no | pointer only | no |
 | KDE Plasma (Wayland) | mostly | yes | no | pointer only | no |
 | GNOME (Wayland) | no | no | no | no | no |

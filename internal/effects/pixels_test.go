@@ -115,11 +115,11 @@ func TestPixelsDeclRejects(t *testing.T) {
 	draw := "float4 draw(float4 color, Ctx c, Params p) { return color; }\n"
 	pxfn := "float4 pixels(float4 prev, Ctx c, Params p) { return prev; }\n"
 	cases := map[string]string{
-		"Pixels needs a pixels":     "[Pixels] [Animated] struct Params { float a; };\n" + draw,
-		"pixels needs [Pixels]":     "[Animated] struct Params { float a; };\n" + pxfn + draw,
-		"History or Pixels":         "[Pixels] [History(50)] [Animated] struct Params { float a; };\n" + pxfn + draw,
-		"Pixels needs [Animated]":   "[Pixels] struct Params { float a; };\n" + pxfn + draw,
-		"Pixels goes on Params":     "struct Params { float a; };\n[Pixels] struct State { float x; };\nfloat4 draw(float4 color, Ctx c, Params p, State s) { return color; }\n",
+		"Pixels needs a pixels":   "[Pixels] [Animated] struct Params { float a; };\n" + draw,
+		"pixels needs [Pixels]":   "[Animated] struct Params { float a; };\n" + pxfn + draw,
+		"History or Pixels":       "[Pixels] [History(50)] [Animated] struct Params { float a; };\n" + pxfn + draw,
+		"Pixels needs [Animated]": "[Pixels] struct Params { float a; };\n" + pxfn + draw,
+		"Pixels goes on Params":   "struct Params { float a; };\n[Pixels] struct State { float x; };\nfloat4 draw(float4 color, Ctx c, Params p, State s) { return color; }\n",
 	}
 	var list []Effect
 	names := map[string]string{}

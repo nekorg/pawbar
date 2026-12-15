@@ -312,7 +312,7 @@ func (w *worker) run() {
 	var t transport
 	defer func() {
 		if t != nil {
-			t.Close()
+			_ = t.Close()
 		}
 	}()
 	t = w.open()
@@ -358,7 +358,7 @@ func (w *worker) open() transport {
 
 	cur, max, err := t.Get(VCPLuminance)
 	if err != nil {
-		t.Close()
+		_ = t.Close()
 		w.probeFailed("unusable", err)
 		return nil
 	}

@@ -31,7 +31,7 @@ var (
 	notify          = func(summary, body string) {
 		cmd := exec.Command("notify-send", "-a", "pawbar", summary, body)
 		if cmd.Start() == nil {
-			go cmd.Wait()
+			go func() { _ = cmd.Wait() }()
 		}
 	}
 )
@@ -132,12 +132,12 @@ func saveShaderStamp(cacheDir string, st shaderStamp) {
 	}
 	name := tmp.Name()
 	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		os.Remove(name)
+		_ = tmp.Close()
+		_ = os.Remove(name)
 		return
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(name)
+		_ = os.Remove(name)
 		return
 	}
 	_ = os.Rename(name, filepath.Join(cacheDir, startupStampFile))
@@ -487,12 +487,12 @@ func watchEffects(done <-chan struct{}, dir string, log zerolog.Logger) <-chan s
 		return nil
 	}
 	if err := w.Add(dir); err != nil {
-		w.Close()
+		_ = w.Close()
 		return nil
 	}
 	out := make(chan struct{}, 1)
 	go func() {
-		defer w.Close()
+		defer func() { _ = w.Close() }()
 		var timer *time.Timer
 		var timerC <-chan time.Time
 		for {

@@ -18,7 +18,7 @@ func TestLinksSeesLoopback(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	defer nl.Close()
+	defer func() { _ = nl.Close() }()
 	all, err := nl.links(0)
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func TestRouteToLoopback(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	defer nl.Close()
+	defer func() { _ = nl.Close() }()
 	idx, err := nl.routeIface([]byte{127, 0, 0, 1})
 	if err != nil {
 		t.Fatal(err)

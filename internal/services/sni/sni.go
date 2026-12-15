@@ -302,10 +302,10 @@ func (s *Service) Stop() error {
 
 	// Unregister our host name
 	if s.hostName != "" {
-		s.conn.ReleaseName(s.hostName)
+		_, _ = s.conn.ReleaseName(s.hostName)
 	}
 
-	s.conn.Close()
+	_ = s.conn.Close()
 	s.running = false
 	return nil
 }
@@ -383,7 +383,7 @@ func (s *Service) attemptWatcherTakeover() {
 	// Export watcher interface
 	if err := s.exportWatcher(); err != nil {
 		logging.Log.Warn().Msgf("sni: failed to export watcher interface: %v", err)
-		s.conn.ReleaseName(nameWatcher)
+		_, _ = s.conn.ReleaseName(nameWatcher)
 		s.mu.Lock()
 		s.owned = false
 		s.mu.Unlock()
@@ -452,7 +452,7 @@ func (w *watcherServer) RegisterStatusNotifierItem(sender dbus.Sender, service s
 
 	// Emit signal with the full key
 	key := bus + path
-	w.s.conn.Emit(pathWatcher, sigItemRegistered, key)
+	_ = w.s.conn.Emit(pathWatcher, sigItemRegistered, key)
 
 	return nil
 }
@@ -468,7 +468,7 @@ func (w *watcherServer) RegisterStatusNotifierHost(sender dbus.Sender, service s
 	w.s.props.set("IsStatusNotifierHostRegistered", w.s.isAnyHostRegistered())
 
 	// Emit signal
-	w.s.conn.Emit(pathWatcher, sigHostRegistered)
+	_ = w.s.conn.Emit(pathWatcher, sigHostRegistered)
 
 	return nil
 }
@@ -614,7 +614,7 @@ func (s *Service) registerHost() error {
 	if s.props != nil {
 		s.props.set("IsStatusNotifierHostRegistered", s.isAnyHostRegistered())
 	}
-	s.conn.Emit(pathWatcher, sigHostRegistered)
+	_ = s.conn.Emit(pathWatcher, sigHostRegistered)
 
 	return nil
 }
@@ -729,7 +729,7 @@ func (s *Service) removeByPath(path dbus.ObjectPath) {
 
 		// Emit unregistered signal if we're the watcher
 		if s.owned {
-			s.conn.Emit(pathWatcher, sigItemUnregistered, key)
+			_ = s.conn.Emit(pathWatcher, sigItemUnregistered, key)
 		}
 
 		s.emit(Event{Kind: ItemRemoved, ID: key, Item: *it})
@@ -797,7 +797,7 @@ func (s *Service) purgeByBus(bus string) {
 
 		// Emit unregistered signal if we're the watcher
 		if s.owned {
-			s.conn.Emit(pathWatcher, sigItemUnregistered, key)
+			_ = s.conn.Emit(pathWatcher, sigItemUnregistered, key)
 		}
 
 		s.emit(Event{Kind: ItemRemoved, ID: key, Item: *it})

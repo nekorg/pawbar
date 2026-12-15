@@ -66,7 +66,7 @@ func run(ctx context.Context, argv []string, stream bool, emit func(event), logf
 		mu.Lock()
 		defer mu.Unlock()
 		if !reaped {
-			syscall.Kill(-pgid, sig)
+			_ = syscall.Kill(-pgid, sig)
 		}
 	}
 	stop := make(chan struct{})
@@ -94,7 +94,7 @@ func run(ctx context.Context, argv []string, stream bool, emit func(event), logf
 		for sc.Scan() {
 			logf("stderr: %.300s", sc.Text())
 		}
-		io.Copy(io.Discard, stderr)
+		_, _ = io.Copy(io.Discard, stderr)
 	}()
 
 	var last string
@@ -113,7 +113,7 @@ func run(ctx context.Context, argv []string, stream bool, emit func(event), logf
 	}
 	// past the cap, or a line too long: keep the pipe drained so the
 	// command doesn't block on write
-	io.Copy(io.Discard, stdout)
+	_, _ = io.Copy(io.Discard, stdout)
 	wg.Wait()
 
 	err = cmd.Wait()

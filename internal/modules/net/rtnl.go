@@ -37,7 +37,7 @@ func openRtnl() (*rtnl, error) {
 		return nil, fmt.Errorf("netlink socket: %w", err)
 	}
 	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
-		unix.Close(fd)
+		_ = unix.Close(fd)
 		return nil, fmt.Errorf("netlink bind: %w", err)
 	}
 	return &rtnl{fd: fd, buf: make([]byte, 1<<16)}, nil
@@ -205,7 +205,7 @@ func watch(changed chan<- struct{}) (*os.File, error) {
 	}
 	groups := uint32(unix.RTMGRP_LINK | unix.RTMGRP_IPV4_ROUTE | unix.RTMGRP_IPV6_ROUTE)
 	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK, Groups: groups}); err != nil {
-		unix.Close(fd)
+		_ = unix.Close(fd)
 		return nil, fmt.Errorf("netlink bind: %w", err)
 	}
 	f := os.NewFile(uintptr(fd), "rtnetlink")

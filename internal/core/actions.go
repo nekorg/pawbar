@@ -92,7 +92,7 @@ func (e *Engine) runAction(r *runner, a module.Action, region string, x, y int) 
 				return
 			}
 			// Reap the child; fire-and-forget leaves a zombie per click.
-			cmd.Wait()
+			_ = cmd.Wait()
 		})
 
 	case a.Notify != "":
@@ -103,7 +103,7 @@ func (e *Engine) runAction(r *runner, a module.Action, region string, x, y int) 
 				e.log.Error().Str("module", r.in().Name).Msgf("notify: %v", err)
 				return
 			}
-			cmd.Wait()
+			_ = cmd.Wait()
 		})
 
 	case a.Set != "":

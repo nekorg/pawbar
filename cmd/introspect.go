@@ -43,7 +43,7 @@ func printDefaults(names []string) int {
 			fmt.Printf("# %s ships no defaults\n", name)
 			continue
 		}
-		os.Stdout.Write(def.Defaults)
+		_, _ = os.Stdout.Write(def.Defaults)
 	}
 	return code
 }
@@ -93,7 +93,7 @@ func dumpResolved(output string) int {
 				fmt.Fprintf(os.Stderr, "%s: %v\n", inst.Name, err)
 				continue
 			}
-			os.Stdout.Write(b)
+			_, _ = os.Stdout.Write(b)
 			fmt.Println()
 		}
 	}

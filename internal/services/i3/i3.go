@@ -136,7 +136,7 @@ func (i *Service) Start() error {
 	}
 
 	if os.Getenv("I3SOCK") == "" && os.Getenv("SWAYSOCK") == "" {
-		return fmt.Errorf("i3 or sway is not running.")
+		return fmt.Errorf("i3 or sway is not running")
 	}
 
 	i.callbacks = make(map[string][]chan<- interface{})
@@ -298,7 +298,7 @@ func (i *Service) listen(first *bool) error {
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	// Unblock the blocking reads when the service stops.
 	watchDone := make(chan struct{})
@@ -306,7 +306,7 @@ func (i *Service) listen(first *bool) error {
 	go func() {
 		select {
 		case <-i.stop:
-			conn.Close()
+			_ = conn.Close()
 		case <-watchDone:
 		}
 	}()
@@ -403,8 +403,8 @@ func roundTrip(msgType uint32, payload []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 
 	if err := sendI3Message(conn, msgType, payload); err != nil {
 		return nil, err
@@ -516,10 +516,10 @@ func describeWindow(path []*I3Node) WindowInfo {
 		}
 	}
 	for i, n := range path {
-		switch {
-		case n.Type == "workspace":
+		switch n.Type {
+		case "workspace":
 			w.Workspace = n.Name
-		case n.Type == "floating_con":
+		case "floating_con":
 			w.Floating = true
 		}
 		if i == len(path)-2 && (n.Layout == "tabbed" || n.Layout == "stacked") {

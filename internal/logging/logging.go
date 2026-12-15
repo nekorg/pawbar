@@ -65,7 +65,7 @@ func openLogFile() *os.File {
 		return nil
 	}
 	if st, err := os.Stat(path); err == nil && st.Size() > maxLogSize {
-		os.Rename(path, path+".old")
+		_ = os.Rename(path, path+".old")
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {

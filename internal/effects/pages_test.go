@@ -142,11 +142,11 @@ func TestEncodeSpillsBulkToStore(t *testing.T) {
 	}
 	big, _ := s.New("m")
 	bigData := bytes.Repeat([]byte{0xab}, 500)
-	big.SetBulk("b", bigData)
+	_ = big.SetBulk("b", bigData)
 
 	tiny, _ := s.New("m")
 	tinyData := []byte{1, 2, 3, 4}
-	tiny.SetBulk("b", tinyData)
+	_ = tiny.SetBulk("b", tinyData)
 
 	dataOff := st.PageBytes()
 	n := encodeWith(enc, []Entry{{X0: 0, X1: 50, Params: big}, {X0: 50, X1: 100, Params: tiny}}, dataOff,

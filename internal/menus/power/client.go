@@ -13,7 +13,7 @@ func Menu(active string, set func(profile string) error) *menu.List {
 			Label:   label,
 			Toggle:  menu.ToggleRadio,
 			Checked: active == profile,
-			OnClick: func() { set(profile) },
+			OnClick: func() { _ = set(profile) },
 		}
 	}
 	return &menu.List{

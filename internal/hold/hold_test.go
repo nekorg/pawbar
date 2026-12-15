@@ -37,14 +37,14 @@ func TestImageRuns(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer cmd.Process.Kill()
+	defer func() { _ = cmd.Process.Kill() }()
 	time.Sleep(50 * time.Millisecond)
 	comm, err := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/comm")
 	if err != nil || strings.TrimSpace(string(comm)) != "pawbar-hold" {
 		t.Fatalf("comm %q %v", comm, err)
 	}
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTSTP} {
-		cmd.Process.Signal(sig)
+		_ = cmd.Process.Signal(sig)
 	}
 	time.Sleep(50 * time.Millisecond)
 	// a zombie or a stopped process would both be a failure here
@@ -52,7 +52,7 @@ func TestImageRuns(t *testing.T) {
 	if f := strings.Fields(string(stat)); len(f) < 3 || f[2] != "S" {
 		t.Fatalf("after ^C ^\\ ^Z the holder is %q, want sleeping", f)
 	}
-	cmd.Process.Signal(syscall.SIGHUP)
+	_ = cmd.Process.Signal(syscall.SIGHUP)
 	if err := cmd.Wait(); err == nil || !strings.Contains(err.Error(), "hangup") {
 		t.Fatalf("SIGHUP: %v", err)
 	}
