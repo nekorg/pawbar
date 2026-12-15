@@ -141,7 +141,7 @@ float4 draw(float4 color, Ctx c, Params p) {
 func TestMain(m *testing.M) {
 	if dir := os.Getenv(childEnv); dir != "" {
 		if f, err := os.Create(filepath.Join(dir, "child.log")); err == nil {
-			_ = syscall.Dup2(int(f.Fd()), 2)
+			_ = syscall.Dup3(int(f.Fd()), 2, 0)
 		}
 		if err := child(dir); err != nil {
 			_ = os.WriteFile(filepath.Join(dir, "child.err"), []byte(err.Error()), 0o644)
