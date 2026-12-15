@@ -5,7 +5,7 @@ PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
 CONFIG ?= $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/pawbar/pawbar.yaml
 
-.PHONY: all pawbar resvg hold test install uninstall init-config clean
+.PHONY: all pawbar resvg hold test test-race install uninstall init-config clean
 
 all: pawbar
 
@@ -35,6 +35,9 @@ pawbar: resvg hold
 
 test: resvg hold
 	CGO_LDFLAGS="$(CURDIR)/$(RESVG)" go test ./...
+
+test-race: resvg hold
+	CGO_LDFLAGS="$(CURDIR)/$(RESVG)" go test -race ./...
 
 # no pawbar prerequisite: sudo make install should never run cargo/go as root
 install:
