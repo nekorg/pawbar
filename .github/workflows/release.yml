@@ -32,8 +32,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           v=$(cat VERSION)
-          if [ "$v" != "$TAG" ]; then
-            echo "::error::VERSION says $v but the tag is $TAG, run make bump TAG=$TAG before tagging"
+          s=v$(sed -n 's/^Version:\s*//p' packaging/rpm/pawbar.spec)
+          if [ "$v" != "$TAG" ] || [ "$s" != "$TAG" ]; then
+            echo "::error::VERSION says $v and the spec $s but the tag is $TAG, run make bump TAG=$TAG before tagging"
             exit 1
           fi
 

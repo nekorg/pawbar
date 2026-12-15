@@ -14,7 +14,7 @@ DIST := pawbar-$(VERSION)-linux-$(ARCH)
 TAG ?= $(shell git describe --tags --abbrev=0 2>/dev/null)
 SIGNKEY ?= 808E666A17023046!
 
-.PHONY: all pawbar resvg hold test test-race dist packages vendored sign-release sign-packages aur bump install uninstall init-config clean
+.PHONY: all pawbar resvg hold test test-race dist packages vendored sign-release sign-packages aur copr bump install uninstall init-config clean
 
 all: pawbar
 
@@ -116,6 +116,22 @@ sign-packages:
 		rm -rf "$$d"; \
 	done
 
+# build a source rpm from the published, signed TAG and hand it to copr.
+# needs copr-cli and its config (login, username, token) in pass
+COPR ?= @nekorg/pawbar
+COPR_PASS ?= nekorg/copr-config
+copr:
+	@if [ -z "$(TAG)" ]; then echo "no tag; run make copr TAG=vX.Y.Z" >&2; exit 1; fi
+	rm -rf dist/copr && mkdir -p dist/copr
+	gh release download $(TAG) -D dist/copr -p 'pawbar-$(TAG)-vendored.tar.xz*'
+	gpg --verify dist/copr/pawbar-$(TAG)-vendored.tar.xz.asc dist/copr/pawbar-$(TAG)-vendored.tar.xz
+	git show $(TAG):packaging/rpm/pawbar.spec > dist/copr/pawbar.spec
+	git show $(TAG):packaging/rpm/pawbar.asc > dist/copr/pawbar.asc
+	rpmbuild -bs --define "_sourcedir $(CURDIR)/dist/copr" --define "_srcrpmdir $(CURDIR)/dist/copr" dist/copr/pawbar.spec
+	cfg=$$(mktemp) && pass show $(COPR_PASS) > "$$cfg" && \
+		copr-cli --config "$$cfg" build $(COPR) dist/copr/pawbar-*.src.rpm; \
+		e=$$?; rm -f "$$cfg"; exit $$e
+
 # bump the AUR packages to TAG and stage a signed commit for each in
 # dist/aur/<pkg>; pushing them is up to you
 AUR_PKGS := pawbar pawbar-bin
@@ -142,12 +158,13 @@ aur:
 		echo "staged $$d, push with: git -C $$d push origin master"; \
 	done
 
-# set VERSION, which the nix flake reads, before tagging TAG; the release
-# workflow refuses a tag that doesn't match it
+# set VERSION, which the nix flake reads, and the rpm spec's version before
+# tagging TAG; the release workflow refuses a tag that doesn't match them
 bump:
 	@case "$(TAG)" in v[0-9]*) ;; *) echo "run make bump TAG=vX.Y.Z" >&2; exit 1;; esac
 	@if [ "$(origin TAG)" != "command line" ]; then echo "run make bump TAG=vX.Y.Z" >&2; exit 1; fi
 	echo $(TAG) > VERSION
+	sed -i -e 's/^\(Version:\s*\).*/\1$(TAG:v%=%)/' -e 's/^\(Release:\s*\)[0-9]*/\11/' packaging/rpm/pawbar.spec
 
 # no pawbar prerequisite: sudo make install should never run cargo/go as root
 install:
