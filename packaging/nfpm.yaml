@@ -1,0 +1,67 @@
+# make packages fills VERSION and GOARCH
+name: pawbar
+arch: ${GOARCH}
+platform: linux
+version: ${VERSION}
+release: 1
+section: x11
+priority: optional
+maintainer: Harsh Sharma <harsh@codelif.in>
+description: Status bar made of kitty windows
+vendor: nekorg
+homepage: https://github.com/nekorg/pawbar
+license: BSD-3-Clause
+
+contents:
+  - src: ./pawbar
+    dst: /usr/bin/pawbar
+    file_info:
+      mode: 0755
+  - src: ./LICENSE
+    dst: /usr/share/doc/pawbar/copyright
+    packager: deb
+  - src: ./LICENSE
+    dst: /usr/share/licenses/pawbar/LICENSE
+    type: license
+    packager: rpm
+  - src: ./docs/examples/pawbar.yaml
+    dst: /usr/share/doc/pawbar/examples/pawbar.yaml
+
+# freetype, fontconfig and harfbuzz are dlopened, nothing would find them on its own
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libgcc-s1
+      - libfreetype6
+      - libfontconfig1
+      - libharfbuzz0b
+    suggests:
+      - kitty
+      - ddcutil
+      - upower
+      - power-profiles-daemon
+      - network-manager
+      - bluez
+      - pipewire-pulse
+      - xdg-desktop-portal
+      - libnotify-bin
+  # sonames and paths, since fedora and opensuse name these packages differently
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_2.35)(64bit)
+      - libgcc_s.so.1()(64bit)
+      - libfreetype.so.6()(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libharfbuzz.so.0()(64bit)
+    suggests:
+      - kitty
+      - /usr/bin/slangc
+      - ddcutil
+      - upower
+      - power-profiles-daemon
+      - NetworkManager
+      - bluez
+      - pipewire-pulseaudio
+      - xdg-desktop-portal
+      - /usr/bin/notify-send

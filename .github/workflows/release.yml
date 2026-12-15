@@ -48,13 +48,28 @@ jobs:
         with:
           cache: false
 
+      - name: Install nfpm
+        env:
+          NFPM: "2.49.2"
+        run: |
+          case "$(uname -m)" in
+            x86_64) a=x86_64 sum=494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15 ;;
+            aarch64) a=arm64 sum=c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde ;;
+          esac
+          f=nfpm_${NFPM}_Linux_$a.tar.gz
+          curl -fsSLO "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/$f"
+          echo "$sum  $f" | sha256sum -c
+          tar xf "$f" nfpm && sudo install nfpm /usr/local/bin/
+
       - name: Build
-        run: make dist VERSION=${{ github.ref_name }}
+        run: make packages VERSION=${{ github.ref_name }}
 
       - name: Attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: dist/pawbar-*
+          subject-path: |
+            dist/pawbar-*
+            dist/pawbar_*
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -85,7 +100,7 @@ jobs:
         run: |
           mkdir out
           cat dist/*/SHA256SUMS | sort -k2 > out/SHA256SUMS
-          mv dist/*/pawbar-* out/
+          mv dist/*/pawbar-* dist/*/pawbar_* out/
           cd out && sha256sum -c SHA256SUMS
 
       - name: Previous tag
