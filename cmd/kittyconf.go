@@ -10,12 +10,15 @@ import (
 	"bufio"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/nekorg/pawbar/internal/config"
 )
@@ -112,6 +115,18 @@ func (c kittyConf) get(key string) string {
 	return ""
 }
 
+// opacity is background_opacity as kitty parses it: clamped to 0..1, lines
+// that aren't numbers ignored, 1 when unset.
+func (c kittyConf) opacity() float64 {
+	op := 1.0
+	for _, v := range c.vals["background_opacity"] {
+		if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && !math.IsNaN(f) {
+			op = max(0, min(f, 1))
+		}
+	}
+	return op
+}
+
 func expandInclude(v string) string {
 	v = strings.TrimSpace(v)
 	if v == "~" || strings.HasPrefix(v, "~/") {
@@ -184,4 +199,17 @@ func globMatch(pat, parts []string) bool {
 	}
 	ok, _ := path.Match(pat[0], parts[0])
 	return ok && globMatch(pat[1:], parts[1:])
+}
+
+// inheritedOpacity is kitty.conf's background_opacity, which the bar, menus
+// and tooltips take when pawbar.yaml doesn't set one. catchers stay at 0.
+var inheritedOpacity atomic.Pointer[float64]
+
+func setInheritedOpacity(v float64) { inheritedOpacity.Store(&v) }
+
+func kittyOpacity() float64 {
+	if p := inheritedOpacity.Load(); p != nil {
+		return *p
+	}
+	return 1
 }

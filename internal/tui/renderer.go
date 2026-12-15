@@ -238,7 +238,7 @@ func (lay *Layout) Configure(w int, settings config.BarSettings, gap []config.Ga
 	lay.gapCells = lay.gapToCells(gap, Hit{})
 	lay.shrinkMin = settings.Overflow.ShrinkMin
 	lay.barBg = 0
-	if rgb, ok, _ := settings.ResolvedSurface(false); ok {
+	if rgb, ok, _ := settings.ResolvedSurface(false, 1); ok {
 		lay.barBg = vaxis.RGBColor(uint8(rgb>>16), uint8(rgb>>8), uint8(rgb))
 	}
 	lay.rebuildGroupGaps()

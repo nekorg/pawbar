@@ -296,8 +296,9 @@ func (b BarSettings) KatnipEdge() katnip.Edge {
 }
 
 // ResolvedSurface computes kitty background RGB and opacity for the bar window.
-func (b BarSettings) ResolvedSurface(backdrop bool) (bgRGB uint32, hasBg bool, opacity float64) {
-	opacity = 1.0
+// inherited is the opacity an unset bar.opacity falls back to.
+func (b BarSettings) ResolvedSurface(backdrop bool, inherited float64) (bgRGB uint32, hasBg bool, opacity float64) {
+	opacity = inherited
 	if b.Opacity != nil {
 		opacity = *b.Opacity
 	}

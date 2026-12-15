@@ -256,7 +256,7 @@ theme:
 |---|---|
 | `bg`, `fg` | item colors; `bg` also fills the panel |
 | `bold`, `italic`, `underline`, `dim` | item attributes |
-| `opacity` | panel background opacity, `0` to `1` |
+| `opacity` | panel background opacity, `0` to `1`; unset takes `background_opacity` from your `kitty.conf` |
 | `padding` | cell padding inside the panel: int, `[x, y]`, or `{x, y}` |
 | `effects` | shader effects over menu panels |
 | `states.hover`, `states.pressed`, `states.disabled` | item style in that state, over the base |

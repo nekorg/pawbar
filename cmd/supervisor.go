@@ -263,6 +263,7 @@ func (s *supervisor) run() int {
 			}
 
 		case <-kittyCh:
+			// re-read first: the reload has bars re-apply what they inherit
 			kittyCh = s.watchKittyConf(ctx.Done())
 			s.reloadKitty()
 
@@ -474,10 +475,11 @@ func (s *supervisor) startBar(name string) (*barPanel, error) {
 // reloadKitty rereads kitty.conf. pawbar turns kitty's own auto reload off,
 // because a reload resets what the bars and catchers set at runtime, and
 // only pawbar knows to put that back.
-// watchKittyConf follows kitty.conf and every file it pulled in, replacing
-// the last watch.
+// watchKittyConf reads kitty.conf for what panels inherit and follows every
+// file it pulled in, replacing the last watch.
 func (s *supervisor) watchKittyConf(done <-chan struct{}) <-chan struct{} {
 	conf := readKittyConf(s.kitty)
+	setInheritedOpacity(conf.opacity())
 	if s.kittyWatchStop != nil {
 		close(s.kittyWatchStop)
 		s.kittyWatchStop = nil

@@ -71,3 +71,50 @@ include kitty.conf
 		t.Errorf("files %v\nwant  %v", got, want)
 	}
 }
+
+func TestKittyConfOpacity(t *testing.T) {
+	conf := filepath.Join(t.TempDir(), "kitty.conf")
+	k := config.KittySettings{Config: conf}
+	for _, c := range []struct {
+		body string
+		want float64
+	}{
+		{"", 1},
+		{"background_opacity 0.7\n", 0.7},
+		{"background_opacity 1.5\n", 1},
+		{"background_opacity -2\n", 0},
+		{"background_opacity 0.6\nbackground_opacity lots\n", 0.6},
+	} {
+		writeConf(t, conf, c.body)
+		if got := readKittyConf(k).opacity(); got != c.want {
+			t.Errorf("%q: opacity %v, want %v", c.body, got, c.want)
+		}
+	}
+	writeConf(t, conf, "background_opacity 0.7\n")
+	k.Overrides = []string{"background_opacity=0.4"}
+	if got := readKittyConf(k).opacity(); got != 0.4 {
+		t.Errorf("overrides win: %v", got)
+	}
+	k = config.KittySettings{Config: "NONE"}
+	if c := readKittyConf(k); c.opacity() != 1 || len(c.files) != 0 {
+		t.Errorf("config none read %v, opacity %v", c.files, c.opacity())
+	}
+}
+
+func TestMenusInheritKittyOpacity(t *testing.T) {
+	t.Cleanup(func() { setInheritedOpacity(1) })
+	setInheritedOpacity(0.8)
+	if th := compileMenuTheme(config.MenuTheme{}); !th.HasOpacity || th.Opacity != 0.8 {
+		t.Fatalf("unset theme.menus.opacity: %v %v", th.HasOpacity, th.Opacity)
+	}
+	half := 0.5
+	if th := compileMenuTheme(config.MenuTheme{Opacity: &half}); th.Opacity != 0.5 {
+		t.Fatalf("theme.menus.opacity lost: %v", th.Opacity)
+	}
+	if a, _ := barBgAlpha(config.BarSettings{}); a != 0.8 {
+		t.Fatalf("backdrop alpha %v", a)
+	}
+	if _, _, op := (config.BarSettings{}).ResolvedSurface(false, kittyOpacity()); op != 0.8 {
+		t.Fatalf("bar opacity %v", op)
+	}
+}

@@ -74,7 +74,7 @@ func supervise(flagSel *config.OutputSel, exitWithoutMonitors, strict bool) int 
 }
 
 func barBgAlpha(bar config.BarSettings) (alpha float64, wantsBackdrop bool) {
-	alpha = 1.0
+	alpha = kittyOpacity()
 	if bar.Opacity != nil {
 		alpha = *bar.Opacity
 	}
@@ -118,8 +118,8 @@ func compileMenuTheme(m config.MenuTheme) wire.MenuTheme {
 		Disabled: compileMenuStyle(m.States.Disabled),
 	}
 	t.MenuStyle = compileMenuStyle(m.MenuStyle)
+	t.HasOpacity, t.Opacity = true, kittyOpacity()
 	if m.Opacity != nil {
-		t.HasOpacity = true
 		t.Opacity = *m.Opacity
 	}
 	t.SeparatorFg, t.HasSep = menuColor(m.Separator.Fg)

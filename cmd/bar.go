@@ -200,7 +200,7 @@ func rgbColor(v uint32) color.Color {
 }
 
 func applyBarSurface(p *katnip.Panel, bar config.BarSettings, backdrop bool) {
-	bgRGB, hasBg, opacity := bar.ResolvedSurface(backdrop)
+	bgRGB, hasBg, opacity := bar.ResolvedSurface(backdrop, kittyOpacity())
 	setBarBg(p, bgRGB, hasBg)
 	_ = p.SetOpacity(opacity)
 }
@@ -217,7 +217,7 @@ func setBarBg(p *katnip.Panel, bgRGB uint32, hasBg bool) {
 
 func syncBarBackdrop(p *katnip.Panel, bar config.BarSettings, painter *effects.Painter, active bool) {
 	if active {
-		bgRGB, hasBg, _ := bar.ResolvedSurface(true)
+		bgRGB, hasBg, _ := bar.ResolvedSurface(true, kittyOpacity())
 		setBarBg(p, bgRGB, hasBg)
 		_ = p.SetOpacity(0.0)
 		alpha, _ := barBgAlpha(bar)

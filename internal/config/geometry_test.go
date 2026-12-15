@@ -60,14 +60,14 @@ bar:
 	if f.Bar.Layout.ExclusiveZone.Auto || f.Bar.Layout.ExclusiveZone.Value != 0 {
 		t.Fatalf("exclusive_zone = %+v, want none (0)", f.Bar.Layout.ExclusiveZone)
 	}
-	rgb, hasRGB, opacity := f.Bar.ResolvedSurface(false)
+	rgb, hasRGB, opacity := f.Bar.ResolvedSurface(false, 1)
 	if !hasRGB || rgb != 0x1e1e2e {
 		t.Fatalf("surface rgb = %#x (has=%v), want 0x1e1e2e", rgb, hasRGB)
 	}
 	if opacity < 0.79 || opacity > 0.81 {
 		t.Fatalf("surface opacity = %v, want ~0.8", opacity)
 	}
-	if _, _, opacity := f.Bar.ResolvedSurface(true); opacity != 0 {
+	if _, _, opacity := f.Bar.ResolvedSurface(true, 1); opacity != 0 {
 		t.Fatalf("shader backdrop opacity = %v, want 0", opacity)
 	}
 	if f.Theme.Menus.Opacity == nil || *f.Theme.Menus.Opacity != 0.92 {
@@ -106,7 +106,7 @@ theme:
 	if f.Bar.Layout.ExclusiveZone.Auto || f.Bar.Layout.ExclusiveZone.Value != 40 {
 		t.Fatalf("exclusive_zone = %+v", f.Bar.Layout.ExclusiveZone)
 	}
-	_, hasRGB, op := f.Bar.ResolvedSurface(false)
+	_, hasRGB, op := f.Bar.ResolvedSurface(false, 1)
 	if hasRGB || op != 0 {
 		t.Fatalf("transparent bg: hasRGB=%v op=%v", hasRGB, op)
 	}

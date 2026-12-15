@@ -942,6 +942,7 @@ func (l *barLoop) reload(rl barReload) {
 func (l *barLoop) kittyReloaded() {
 	l.lastVertPad = -1
 	applyBarSurface(l.b.p, l.cfg.Settings, l.fx.set.HasBg())
+	l.b.menus.SetTheme(compileMenuTheme(l.cfg.Menus))
 	applyBarSpacing(l.b.p, l.b.mon.Scale(), l.cfg.Settings, l.vx.Size(), &l.lastVertPad)
 	l.fx.backdropSynced = false
 	// the reload turned the tick off with everything else
