@@ -22,15 +22,29 @@ const reloadDebounce = 250 * time.Millisecond
 // debounced signal whenever the config file may have changed. The watcher
 // stops when done closes.
 func WatchConfig(done <-chan struct{}, path string, log zerolog.Logger) (<-chan struct{}, error) {
+	return WatchFiles(done, []string{path}, log)
+}
+
+// WatchFiles is WatchConfig over several files, one signal for a change to
+// any of them.
+func WatchFiles(done <-chan struct{}, paths []string, log zerolog.Logger) (<-chan struct{}, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
 	}
-	if err := w.Add(filepath.Dir(path)); err != nil {
-		w.Close()
-		return nil, err
+	want := make(map[string]bool, len(paths))
+	dirs := make(map[string]bool)
+	for _, p := range paths {
+		p = filepath.Clean(p)
+		want[p] = true
+		if d := filepath.Dir(p); !dirs[d] {
+			dirs[d] = true
+			if err := w.Add(d); err != nil {
+				w.Close()
+				return nil, err
+			}
+		}
 	}
-	base := filepath.Base(path)
 	out := make(chan struct{}, 1)
 
 	go func() {
@@ -45,7 +59,7 @@ func WatchConfig(done <-chan struct{}, path string, log zerolog.Logger) (<-chan 
 				if !ok {
 					return
 				}
-				if filepath.Base(ev.Name) != base {
+				if !want[filepath.Clean(ev.Name)] {
 					continue
 				}
 				if timer == nil {

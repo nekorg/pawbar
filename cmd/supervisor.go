@@ -109,6 +109,8 @@ type supervisor struct {
 	quit bool
 
 	kitty config.KittySettings
+	// kittyWatchStop ends the watch on kitty.conf and its includes
+	kittyWatchStop chan struct{}
 	// cfgFile is the latest parsed config, and cfgIssues what reading it
 	// found, for the bars to compile their own section from.
 	cfgFile   *config.File
@@ -225,12 +227,7 @@ func (s *supervisor) run() int {
 	s.desk.setBarEdge(s.cfgFile.Bar.Layout.Edge)
 	s.syncFullscreenReveal(s.fullscreenReveal)
 
-	var kittyCh <-chan struct{}
-	if path := kittyConfigPath(s.kitty); path != "" {
-		if kittyCh, err = core.WatchConfig(ctx.Done(), path, s.log); err != nil {
-			s.log.Debug().Msgf("kitty: not following %s: %v", path, err)
-		}
-	}
+	kittyCh := s.watchKittyConf(ctx.Done())
 	var effectsCh <-chan struct{}
 	if s.shaders != nil {
 		effectsCh = watchEffects(ctx.Done(), s.effectsDir, s.log)
@@ -266,6 +263,7 @@ func (s *supervisor) run() int {
 			}
 
 		case <-kittyCh:
+			kittyCh = s.watchKittyConf(ctx.Done())
 			s.reloadKitty()
 
 		case res := <-s.shadersReadyCh:
@@ -476,6 +474,36 @@ func (s *supervisor) startBar(name string) (*barPanel, error) {
 // reloadKitty rereads kitty.conf. pawbar turns kitty's own auto reload off,
 // because a reload resets what the bars and catchers set at runtime, and
 // only pawbar knows to put that back.
+// watchKittyConf follows kitty.conf and every file it pulled in, replacing
+// the last watch.
+func (s *supervisor) watchKittyConf(done <-chan struct{}) <-chan struct{} {
+	conf := readKittyConf(s.kitty)
+	if s.kittyWatchStop != nil {
+		close(s.kittyWatchStop)
+		s.kittyWatchStop = nil
+	}
+	if len(conf.files) == 0 {
+		return nil
+	}
+	stop := make(chan struct{})
+	both := make(chan struct{})
+	go func() {
+		select {
+		case <-done:
+		case <-stop:
+		}
+		close(both)
+	}()
+	ch, err := core.WatchFiles(both, conf.files, s.log)
+	if err != nil {
+		close(stop)
+		s.log.Debug().Msgf("kitty: not following %s: %v", conf.files[0], err)
+		return nil
+	}
+	s.kittyWatchStop = stop
+	return ch
+}
+
 func (s *supervisor) reloadKitty() {
 	if err := s.host.Reload(s.shaders...); err != nil {
 		s.log.Warn().Msgf("kitty: reloading the config: %v", err)
