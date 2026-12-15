@@ -64,6 +64,10 @@ jobs:
       - name: Build
         run: make packages VERSION=${{ github.ref_name }}
 
+      - name: Vendored source
+        if: runner.arch == 'X64'
+        run: make vendored VERSION=${{ github.ref_name }}
+
       - name: Attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
