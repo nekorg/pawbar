@@ -26,25 +26,41 @@ func WatchConfig(done <-chan struct{}, path string, log zerolog.Logger) (<-chan 
 }
 
 // WatchFiles is WatchConfig over several files, one signal for a change to
-// any of them.
+// any of them. A symlinked file is followed to its target too, re-resolved
+// after every change so a retargeted link is picked up.
 func WatchFiles(done <-chan struct{}, paths []string, log zerolog.Logger) (<-chan struct{}, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
 	}
-	want := make(map[string]bool, len(paths))
+	want := make(map[string]bool)
 	dirs := make(map[string]bool)
-	for _, p := range paths {
+	track := func(p string) error {
 		p = filepath.Clean(p)
 		want[p] = true
-		if d := filepath.Dir(p); !dirs[d] {
-			dirs[d] = true
-			if err := w.Add(d); err != nil {
-				w.Close()
-				return nil, err
+		d := filepath.Dir(p)
+		if dirs[d] {
+			return nil
+		}
+		dirs[d] = true
+		return w.Add(d)
+	}
+	follow := func() {
+		for _, p := range paths {
+			if t, err := filepath.EvalSymlinks(p); err == nil && !want[t] {
+				if err := track(t); err != nil {
+					log.Warn().Msgf("config watch: %s: %v", t, err)
+				}
 			}
 		}
 	}
+	for _, p := range paths {
+		if err := track(p); err != nil {
+			w.Close()
+			return nil, err
+		}
+	}
+	follow()
 	out := make(chan struct{}, 1)
 
 	go func() {
@@ -62,6 +78,7 @@ func WatchFiles(done <-chan struct{}, paths []string, log zerolog.Logger) (<-cha
 				if !want[filepath.Clean(ev.Name)] {
 					continue
 				}
+				follow()
 				if timer == nil {
 					timer = time.NewTimer(reloadDebounce)
 					timerC = timer.C
