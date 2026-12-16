@@ -17,8 +17,9 @@ import (
 // textCell marks a column carrying a rasterised complex-script run: idx is
 // the column's place in the run, or -1 for an ellipsis column folded into it.
 type textCell struct {
-	run *textrun.Run
-	idx int
+	icon, cutLeft, cutRight, ellipsis bool
+	run                               *textrun.Run
+	idx                               int
 }
 
 // runCells reserves the columns a complex run needs. They are ordinary blank
@@ -42,7 +43,7 @@ func runCells(r *textrun.Run, style vaxis.Style, hit Hit, hasMod, spacer bool) [
 func (lay *Layout) withEllipsisAfter(cells []cell) []cell {
 	out := clone(cells)
 	if n := len(out); n > 0 {
-		if out[n-1].txt != nil {
+		if lay.px == 0 && out[n-1].txt != nil {
 			return append(out, lay.ellipsisFor(out[n-1])...)
 		}
 		return append(out, lay.plainEllipsisFor(out[n-1])...)
@@ -53,7 +54,7 @@ func (lay *Layout) withEllipsisAfter(cells []cell) []cell {
 // withEllipsisBefore is withEllipsisAfter at the other end.
 func (lay *Layout) withEllipsisBefore(cells []cell) []cell {
 	if len(cells) > 0 {
-		if cells[0].txt != nil {
+		if lay.px == 0 && cells[0].txt != nil {
 			return append(lay.ellipsisFor(cells[0]), cells...)
 		}
 		return append(lay.plainEllipsisFor(cells[0]), cells...)
@@ -66,6 +67,7 @@ func (lay *Layout) plainEllipsisFor(from cell) []cell {
 	for _, e := range lay.ellipsisCells {
 		c := from
 		c.c.Character = e.c.Character
+		c.advance = e.advance
 		c.img = nil
 		c.txt = nil
 		out = append(out, c)

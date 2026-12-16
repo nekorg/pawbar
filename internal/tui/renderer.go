@@ -52,11 +52,13 @@ type imgCell struct {
 // cell is one laid-out grapheme plus its hit metadata. img is set only on
 // the head column of an icon segment.
 type cell struct {
-	c        vaxis.Cell
-	hit      Hit
-	hasMod   bool
-	isSpacer bool
-	mcCont   bool
+	// pixel rows keep one entry per placed span, in paint order.
+	x, advance int
+	c          vaxis.Cell
+	hit        Hit
+	hasMod     bool
+	isSpacer   bool
+	mcCont     bool
 	// gap marks join cells (gap and separator), which @prev/@next look past
 	gap bool
 	// jpos is this cell's column within its join, jw the join's width and
@@ -166,6 +168,7 @@ type Layout struct {
 	shaper *textrun.Shaper
 	raster config.RasterMode
 
+	px    int // device pixels per column, zero for grid layout
 	width int
 	rows  int
 	// [side][slot][level] -> segments, levels widest first.
@@ -182,6 +185,7 @@ type Layout struct {
 	state         [][]cell
 	truncOrder    []string
 	useEllipsis   bool
+	ellipsisText  string
 	ellipsisCells []cell
 	ellipsisWidth int
 	// sideJoin is bar.layout's spacing, what goes between a side's modules
@@ -262,9 +266,13 @@ func (lay *Layout) allocState() {
 	nrows := lay.rowCount()
 	lay.state = make([][]cell, nrows)
 	for r := range nrows {
-		lay.state[r] = make([]cell, lay.width+1)
+		if lay.px > 0 {
+			lay.state[r] = make([]cell, 0, lay.width)
+		} else {
+			lay.state[r] = make([]cell, lay.width+1)
+		}
 	}
-	lay.occ = make([]bool, lay.width)
+	lay.occ = make([]bool, lay.extent())
 }
 
 // Configure applies bar settings and geometry. Called again on reload.
@@ -274,7 +282,8 @@ func (lay *Layout) Configure(w int, settings config.BarSettings, join config.Joi
 	lay.raster = cmp.Or(settings.Text.Rasterize, config.RasterLayout)
 	lay.truncOrder = settings.Overflow.Priority
 	lay.useEllipsis = settings.Overflow.Ellipsis.On
-	lay.ellipsisCells = lay.textToCells(settings.Overflow.Ellipsis.Val.Text, vaxis.Style{}, Hit{}, false, false)
+	lay.ellipsisText = settings.Overflow.Ellipsis.Val.Text
+	lay.ellipsisCells = lay.textToCells(lay.ellipsisText, vaxis.Style{}, Hit{}, false, false)
 	lay.ellipsisWidth = totalWidth(lay.ellipsisCells)
 	lay.sideJoin = join
 	lay.shrinkMin = settings.Overflow.ShrinkMin
@@ -331,6 +340,9 @@ func (lay *Layout) GroupAt(col int) int {
 
 // returns the innermost group ID covering (col, row), or 0.
 func (lay *Layout) GroupAtRow(col, row int) int {
+	if lay.px > 0 {
+		col = lay.pixelIndex(col*lay.px+lay.px/2, row)
+	}
 	if row < 0 || row >= len(lay.state) || col < 0 || col >= len(lay.state[row]) {
 		return 0
 	}
@@ -474,6 +486,9 @@ func (lay *Layout) HitAtRow(col, row int, leftHalf bool) (Hit, bool) {
 // tooltips both go through here so they never disagree about which module
 // is hovered.
 func (lay *Layout) pointedCell(col, row int, leftHalf bool) (cell, bool) {
+	if lay.px > 0 {
+		return lay.pixelTarget(lay.sampleX(col, leftHalf), row)
+	}
 	if row < 0 || row >= len(lay.state) || col < 0 || col >= len(lay.state[row]) {
 		return cell{}, false
 	}
@@ -513,7 +528,11 @@ func (lay *Layout) pointedCell(col, row int, leftHalf bool) (cell, bool) {
 // ws), each distinct Region is one unit and un-regioned gaps return ok=false;
 // otherwise the whole module is one unit. Spacer padding is never part of it.
 func (lay *Layout) Span(hit Hit) (c0, c1 int, ok bool) {
-	return lay.span(hit, false)
+	a, b, ok := lay.span(hit, false)
+	if ok && lay.px > 0 {
+		return a / lay.px, (b + lay.px - 1) / lay.px, true
+	}
+	return a, b, ok
 }
 
 // span is Span, or with whole all of the module whatever the region.
@@ -531,18 +550,16 @@ func (lay *Layout) span(hit Hit, whole bool) (c0, c1 int, ok bool) {
 			if hasRegions && c.hit.Region != hit.Region {
 				continue
 			}
-			if c0 < 0 || i < c0 {
-				c0 = i
-			}
-			if i+1 > c1 {
-				c1 = i + 1
-			}
+			c0, c1 = extend(c0, c1, i, c)
 		}
 	}
 	return c0, c1, c0 >= 0
 }
 
 func (lay *Layout) colInsets(c0, c1 int) (int, int) {
+	if lay.px > 0 {
+		return 0, 0
+	}
 	if len(lay.state) == 0 || c0 < 0 || c1 <= c0 || c1 > len(lay.state[0]) {
 		return 0, 0
 	}
@@ -575,6 +592,7 @@ func (lay *Layout) spanPx(hit Hit, whole bool, cw int) (x0, x1 int, ok bool) {
 	if !ok || cw <= 0 {
 		return 0, 0, false
 	}
+	cw = lay.coordScale(cw)
 	il, ir := lay.colInsets(c0, c1)
 	x0 = c0*cw + il
 	x1 = c1*cw - ir
@@ -669,6 +687,7 @@ func (lay *Layout) GroupSpans(cw int) []GroupSpan {
 	}
 	type acc struct {
 		c0, c1  int
+		pl, pr  int
 		content uint64
 	}
 	bounds := make(map[int]*acc, len(lay.groups))
@@ -678,16 +697,17 @@ func (lay *Layout) GroupSpans(cw int) []GroupSpan {
 				continue
 			}
 			ch := c.content()
+			start, end := c.interval(col)
 			for _, gid := range c.groups {
 				a, ok := bounds[gid]
 				if !ok {
-					bounds[gid] = &acc{c0: col, c1: col + 1, content: ch}
+					bounds[gid] = &acc{c0: start, c1: end, pl: c.padL, pr: c.padR, content: ch}
 				} else {
-					if col < a.c0 {
-						a.c0 = col
+					if start < a.c0 {
+						a.c0, a.pl = start, c.padL
 					}
-					if col+1 > a.c1 {
-						a.c1 = col + 1
+					if end > a.c1 {
+						a.c1, a.pr = end, c.padR
 					}
 					a.content = a.content*31 + ch
 				}
@@ -701,9 +721,12 @@ func (lay *Layout) GroupSpans(cw int) []GroupSpan {
 			continue
 		}
 		il, ir := lay.colInsets(a.c0, a.c1)
-		pl, pr := 0, 0
-		if len(lay.state) > 0 {
+		pl, pr := a.pl, a.pr
+		if lay.px == 0 && len(lay.state) > 0 {
 			pl, pr = lay.state[0][a.c0].padL, lay.state[0][a.c1-1].padR
+		}
+		if lay.px > 0 {
+			a.c0, a.c1, il, ir = lay.effectCols(a.c0, a.c1)
 		}
 		x0 := a.c0*cw + il
 		x1 := a.c1*cw - ir
@@ -728,18 +751,14 @@ func (lay *Layout) GroupSpanPx(groupID, cw int) (x0, x1 int, ok bool) {
 	for _, row := range lay.state {
 		for col, c := range row {
 			if slices.Contains(c.groups, groupID) {
-				if c0 < 0 || col < c0 {
-					c0 = col
-				}
-				if col+1 > c1 {
-					c1 = col + 1
-				}
+				c0, c1 = extend(c0, c1, col, c)
 			}
 		}
 	}
 	if c0 < 0 {
 		return 0, 0, false
 	}
+	cw = lay.coordScale(cw)
 	il, ir := lay.colInsets(c0, c1)
 	x0 = c0*cw + il
 	x1 = c1*cw - ir
@@ -753,6 +772,10 @@ func (lay *Layout) GroupSpanPx(groupID, cw int) (x0, x1 int, ok bool) {
 // leftHalf resolves spacers the same way HitAtRow does.
 func (lay *Layout) TooltipAtRow(col, row int, leftHalf bool, cw int) (*module.TooltipContent, int, int, bool) {
 	c, ok := lay.pointedCell(col, row, leftHalf)
+	return lay.tooltipBounds(c, ok, col, cw)
+}
+
+func (lay *Layout) tooltipBounds(c cell, ok bool, col, cw int) (*module.TooltipContent, int, int, bool) {
 	if !ok || cw <= 0 {
 		return nil, 0, 0, false
 	}
@@ -764,18 +787,14 @@ func (lay *Layout) TooltipAtRow(col, row int, leftHalf bool, cw int) (*module.To
 		for i, cell := range r {
 			if cell.hasMod && !cell.isSpacer &&
 				cell.hit.Side == c.hit.Side && cell.hit.Index == c.hit.Index && cell.hit.Region == c.hit.Region {
-				if c0 < 0 || i < c0 {
-					c0 = i
-				}
-				if i+1 > c1 {
-					c1 = i + 1
-				}
+				c0, c1 = extend(c0, c1, i, cell)
 			}
 		}
 	}
 	if c0 < 0 {
 		c0, c1 = col, col+1
 	}
+	cw = lay.coordScale(cw)
 	il, ir := lay.colInsets(c0, c1)
 	x0 := c0*cw + il
 	x1 := c1*cw - ir
@@ -794,18 +813,14 @@ func (lay *Layout) ActiveSpanPx(side, idx, cw int) (x0, x1 int, ok bool) {
 	for _, row := range lay.state {
 		for col, c := range row {
 			if c.active && c.hasMod && !c.isSpacer && c.hit.Side == side && c.hit.Index == idx {
-				if c0 < 0 || col < c0 {
-					c0 = col
-				}
-				if col+1 > c1 {
-					c1 = col + 1
-				}
+				c0, c1 = extend(c0, c1, col, c)
 			}
 		}
 	}
 	if c0 < 0 {
 		return 0, 0, false
 	}
+	cw = lay.coordScale(cw)
 	il, ir := lay.colInsets(c0, c1)
 	x0 = c0*cw + il
 	x1 = c1*cw - ir
@@ -824,18 +839,14 @@ func (lay *Layout) GroupActiveSpanPx(groupID, cw int) (x0, x1 int, ok bool) {
 	for _, row := range lay.state {
 		for col, c := range row {
 			if c.active && slices.Contains(c.groups, groupID) {
-				if c0 < 0 || col < c0 {
-					c0 = col
-				}
-				if col+1 > c1 {
-					c1 = col + 1
-				}
+				c0, c1 = extend(c0, c1, col, c)
 			}
 		}
 	}
 	if c0 < 0 {
 		return 0, 0, false
 	}
+	cw = lay.coordScale(cw)
 	il, ir := lay.colInsets(c0, c1)
 	x0 = c0*cw + il
 	x1 = c1*cw - ir
@@ -872,6 +883,7 @@ func (lay *Layout) EffectRuns() []EffectRun {
 		var rowOut, open []EffectRun
 		for col, c := range row {
 			var next []EffectRun
+			start, end := c.interval(col)
 			for _, a := range c.fx {
 				usesRects := a.Params().Decl() != nil && a.Params().Decl().UsesRects
 				i := slices.IndexFunc(open, func(r EffectRun) bool {
@@ -882,9 +894,12 @@ func (lay *Layout) EffectRuns() []EffectRun {
 				})
 				if i >= 0 {
 					r := open[i]
-					r.C1 = col + 1
-					r.InsetR = c.insetR
-					r.PadR = c.padR
+					if start < r.C0 {
+						r.C0, r.InsetL, r.PadL = start, c.insetL, c.padL
+					}
+					if end >= r.C1 {
+						r.C1, r.InsetR, r.PadR = end, c.insetR, c.padR
+					}
 					r.Content = r.Content*31 + c.content()
 					if usesRects || a.Whole() {
 						r.Hit.Region = ""
@@ -898,7 +913,7 @@ func (lay *Layout) EffectRuns() []EffectRun {
 					hit.Region = ""
 				}
 				next = append(next, EffectRun{
-					C0: col, C1: col + 1,
+					C0: start, C1: end,
 					R0: rowIdx, R1: rowIdx + 1,
 					InsetL: c.insetL, InsetR: c.insetR,
 					PadL: c.padL, PadR: c.padR,
@@ -944,6 +959,12 @@ func (lay *Layout) EffectRuns() []EffectRun {
 		}
 		return a.R0 - b.R0
 	})
+	if lay.px > 0 {
+		for i := range merged {
+			r := &merged[i]
+			r.C0, r.C1, r.InsetL, r.InsetR = lay.effectCols(r.C0, r.C1)
+		}
+	}
 	return merged
 }
 
@@ -953,12 +974,16 @@ func (lay *Layout) Render(win vaxis.Window) {
 	lay.paint(win)
 }
 
-// layout places every side into state, the bar grid as it will be drawn: one
-// entry per (row, col), carrying the cell and the hit metadata behind it. It
-// touches no window, so what the bar decided to show can be inspected, and
-// tested, without a terminal to show it on.
+// state is a grid in cell mode and a list of placed spans per row in pixel mode.
 func (lay *Layout) layout() {
+	lay.prepareGeometry()
+	extent := lay.extent()
 	for r := range lay.state {
+		if lay.px > 0 {
+			clear(lay.state[r])
+			lay.state[r] = lay.state[r][:0]
+			continue
+		}
 		for i := range lay.state[r] {
 			lay.state[r][i] = cell{c: vaxis.Cell{Character: blankChar}}
 		}
@@ -969,7 +994,7 @@ func (lay *Layout) layout() {
 	occ := lay.occ
 
 	mark := func(x, w int) {
-		for i := 0; i < w && x+i < lay.width; i++ {
+		for i := 0; i < w && x+i < extent; i++ {
 			occ[x+i] = true
 		}
 	}
@@ -979,11 +1004,11 @@ func (lay *Layout) layout() {
 			continue
 		}
 
-		fullW := totalWidth(block.rows[0])
+		fullW := occupiedWidth(block.rows[0])
 		switch block.side {
 		case left:
 			free := 0
-			for free < lay.width && !occ[free] {
+			for free < extent && !occ[free] {
 				free++
 			}
 			visible := block.rows
@@ -993,14 +1018,33 @@ func (lay *Layout) layout() {
 			lay.placeBlock(visible, 0, mark)
 
 		case middle:
-			start := (lay.width - fullW) / 2
+			if lay.px > 0 {
+				lo, hi := extent/2, extent/2
+				for lo > 0 && !occ[lo-1] {
+					lo--
+				}
+				for hi < extent && !occ[hi] {
+					hi++
+				}
+				space := min(extent-2*lo, 2*hi-extent)
+				if space <= 0 {
+					continue
+				}
+				rows := block.rows
+				if fullW > space {
+					rows = lay.trimBlockStart(rows, space, lay.useEllipsis)
+				}
+				lay.placeBlock(rows, (extent-occupiedWidth(rows[0]))/2, mark)
+				continue
+			}
+			start := (extent - fullW) / 2
 			if start < 0 {
 				start = 0
 			}
 			end := start + fullW
 
 			firstOcc, lastOcc := -1, -1
-			for i := start; i < end && i < lay.width; i++ {
+			for i := start; i < end && i < extent; i++ {
 				if occ[i] {
 					if firstOcc == -1 {
 						firstOcc = i
@@ -1052,7 +1096,7 @@ func (lay *Layout) layout() {
 
 		case right:
 			free := 0
-			for i := lay.width - 1; i >= 0 && !occ[i]; i-- {
+			for i := extent - 1; i >= 0 && !occ[i]; i-- {
 				free++
 			}
 			visible := block.rows
@@ -1062,7 +1106,7 @@ func (lay *Layout) layout() {
 			if len(visible) == 0 || len(visible[0]) == 0 {
 				break
 			}
-			lay.placeBlock(visible, lay.width-totalWidth(visible[0]), mark)
+			lay.placeBlock(visible, extent-occupiedWidth(visible[0]), mark)
 		}
 	}
 }
@@ -1091,6 +1135,22 @@ func (lay *Layout) placeBlock(rows [][]cell, x int, mark func(int, int)) {
 		}
 		cx := x
 		for _, c := range cells {
+			if lay.px > 0 {
+				w := cellCols(c)
+				if w < 0 {
+					cx = max(x, cx+w)
+					continue
+				}
+				if w > 0 && cx+w <= lay.extent() {
+					c.x, c.advance = cx, w
+					lay.state[r] = append(lay.state[r], c)
+					if r == 0 {
+						mark(cx, w)
+					}
+				}
+				cx += w
+				continue
+			}
 			next := lay.placeCell(r, cx, c)
 			if r == 0 {
 				mark(cx, next-cx)
@@ -1111,6 +1171,11 @@ func (lay *Layout) paint(win vaxis.Window) {
 		cp = cellPx{w: size.XPixel / size.Cols, h: size.YPixel / size.Rows}
 	}
 
+	if lay.px > 0 {
+		lay.paintPixels(win, cp)
+		lay.pruneIcons(cp)
+		return
+	}
 	nrows := min(lay.rowCount(), len(lay.state))
 	runs := false
 	for row := range nrows {
@@ -1163,6 +1228,10 @@ func (lay *Layout) paint(win vaxis.Window) {
 // drawIcon places an icon segment's Kitty graphic over span columns from
 // (col, row), scaled to one row and centered pixel-precisely across ic.rows.
 func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cellPx) {
+	lay.drawIconAt(win, col, row, ic, cp, 0, 0)
+}
+
+func (lay *Layout) drawIconAt(win vaxis.Window, col, row int, ic *imgCell, cp cellPx, offset int, z int32) {
 	cellW, cellH := cp.w, cp.h
 	rows := max(ic.rows, 1)
 
@@ -1224,9 +1293,7 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 	if entry.placed {
 		ox, yOff = entry.at.X, entry.at.Y
 	}
-	rowOff := yOff / cellH
-	win.New(col+ox/cellW, row+rowOff, ic.span-ox/cellW, max(rows-rowOff, 1)).
-		Place(kimg, vaxis.Placement{Offset: image.Pt(ox%cellW, yOff%cellH)})
+	lay.placeGraphic(win, cp, col*cellW+ox+offset, row*cellH+yOff, z, kimg)
 }
 
 // spill centers the logo in the padded area and clips badges at the slot edges.

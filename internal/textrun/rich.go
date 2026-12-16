@@ -29,10 +29,11 @@ type FontStyle struct {
 
 // one styled text span inside a single-pass multi-color run.
 type StyledSpan struct {
-	Text   string
-	Fg     color.NRGBA
-	Bold   bool
-	Italic bool
+	Text     string
+	Fg       color.NRGBA
+	Bold     bool
+	Italic   bool
+	Neighbor bool
 }
 
 type richCached struct {
@@ -47,6 +48,15 @@ type richChunk struct {
 
 // shapes multi-color styled spans continuously along one subpixel pen.
 func (sh *Shaper) ShapeRich(spans []StyledSpan, fs FontStyle, padL, padR, yOffPx, rows int) *Run {
+	return sh.shapeRich(spans, fs, padL, padR, yOffPx, rows, false)
+}
+
+// keeps the measured advance and leaves the last column's spare pixels free.
+func (sh *Shaper) ShapePixels(spans []StyledSpan, fs FontStyle, padL, padR, yOffPx, rows int) *Run {
+	return sh.shapeRich(spans, fs, padL, padR, yOffPx, rows, true)
+}
+
+func (sh *Shaper) shapeRich(spans []StyledSpan, fs FontStyle, padL, padR, yOffPx, rows int, exact bool) *Run {
 	if sh == nil || len(spans) == 0 {
 		return nil
 	}
@@ -59,6 +69,9 @@ func (sh *Shaper) ShapeRich(spans []StyledSpan, fs FontStyle, padL, padR, yOffPx
 	rows = max(rows, 1)
 
 	key := richRunKey(spans, fs, padL, padR, yOffPx, rows)
+	if exact {
+		key = "pixels\x00" + key
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -66,7 +79,7 @@ func (sh *Shaper) ShapeRich(spans []StyledSpan, fs FontStyle, padL, padR, yOffPx
 		r.used = true
 		return r
 	}
-	r := s.measureRich(key, spans, fs, padL, padR, yOffPx, rows)
+	r := s.measureRich(key, spans, fs, padL, padR, yOffPx, rows, exact)
 	if r == nil {
 		return nil
 	}
@@ -107,6 +120,7 @@ func richRunKey(spans []StyledSpan, fs FontStyle, padL, padR, yOffPx, rows int) 
 		b.WriteByte(',')
 		b.WriteString(boolKey(sp.Bold))
 		b.WriteString(boolKey(sp.Italic))
+		b.WriteString(boolKey(sp.Neighbor))
 	}
 	return b.String()
 }
@@ -233,7 +247,7 @@ func (s *fontset) shapeRichChunks(runes []rune, aspects []aspect, fams []string,
 	return chunks
 }
 
-func (s *fontset) measureRich(key string, spans []StyledSpan, fs FontStyle, padL, padR, yOffPx, rows int) *Run {
+func (s *fontset) measureRich(key string, spans []StyledSpan, fs FontStyle, padL, padR, yOffPx, rows int, exact bool) *Run {
 	var textBuf strings.Builder
 	var runes []rune
 	var colors []color.NRGBA
@@ -267,6 +281,7 @@ func (s *fontset) measureRich(key string, spans []StyledSpan, fs FontStyle, padL
 		padR:       padR,
 		rows:       rows,
 		rich:       true,
+		neighbor:   len(spans) == 1 && spans[0].Neighbor,
 		richKey:    key,
 		em:         em,
 		emSize:     emSize,
@@ -308,6 +323,10 @@ func (s *fontset) measureRich(key string, spans []StyledSpan, fs FontStyle, padL
 
 	totalPx := padL + r.width.Ceil() + padR
 	r.cells = max((totalPx+s.cellW-1)/s.cellW, 1)
+	if exact {
+		r.originX = padL
+		return r
+	}
 	// the shaper's advance runs a hair wider than kitty's cell, which would
 	// cost a whole extra cell, so pull the glyphs in instead
 	room := fixed.I((r.cells-1)*s.cellW - padL - padR)
@@ -344,18 +363,33 @@ func (r *Run) squeezeTo(room fixed.Int26_6) {
 	r.ellipse = fixed.Int26_6(float64(r.ellipse) * k)
 }
 
-func (r *Run) richImage(lo, hi, cells int, dropStart, dropEnd bool, fallbackFg color.NRGBA) (*image.NRGBA, string) {
+func (r *Run) EllipsisWidth() int { return r.ellipse.Ceil() }
+
+func (r *Run) PixelWidth() int {
+	return max(1, r.padL+r.width.Ceil()+r.padR)
+}
+
+// trim at cluster boundaries in the actual space left after fitting.
+func (r *Run) PixelImage(width int, cutLeft, cutRight, ellipsis bool, fg color.NRGBA) (*image.NRGBA, string) {
+	if width < 1 || !r.rich {
+		return nil, ""
+	}
+	lo, hi := r.fitPixels(width, cutLeft, cutRight, ellipsis)
+	return r.richImage(lo, hi, width, cutLeft && ellipsis, cutRight && ellipsis, fg)
+}
+
+func (r *Run) richImage(lo, hi, width int, dropStart, dropEnd bool, fallbackFg color.NRGBA) (*image.NRGBA, string) {
 	s := r.s
 	ox := r.originX
-	if dropStart || (lo == 0 && hi == 0 && dropEnd) {
+	if lo > 0 || dropStart || (lo == 0 && hi == 0 && dropEnd) {
 		ox = 0
 	}
 	if !dropStart && !dropEnd {
 		ox += r.shift
 	}
 	key := "rich\x00" + r.richKey + "\x00" + strconv.Itoa(lo) + ":" + strconv.Itoa(hi) +
-		":" + strconv.Itoa(cells) + ":" + boolKey(dropStart) + boolKey(dropEnd) + ":" + strconv.Itoa(ox)
-	if lo == hi {
+		":" + strconv.Itoa(width) + ":" + boolKey(dropStart) + boolKey(dropEnd) + ":" + strconv.Itoa(ox)
+	if lo == hi || r.neighbor {
 		key += ":" + strconv.Itoa(int(fallbackFg.R)) + "," + strconv.Itoa(int(fallbackFg.G)) +
 			"," + strconv.Itoa(int(fallbackFg.B)) + "," + strconv.Itoa(int(fallbackFg.A))
 	}
@@ -410,16 +444,21 @@ func (r *Run) richImage(lo, hi, cells int, dropStart, dropEnd bool, fallbackFg c
 		}
 	}
 
+	if r.neighbor {
+		for i := range colors {
+			colors[i] = fallbackFg
+		}
+	}
 	chunks := s.shapeRichChunks(runes, aspects, r.fams, r.emSize)
-	img := s.rasterRich(chunks, runes, colors, cells, r.Rows(), ox, r.em, r.baseline, r.squeeze)
+	img := s.rasterRich(chunks, runes, colors, width, r.Rows(), ox, r.em, r.baseline, r.squeeze)
 	c := &richCached{img: img, used: true}
 	sweep(s.richImages, cacheCap, func(v *richCached) *bool { return &v.used })
 	s.richImages[key] = c
 	return img, key
 }
 
-func (s *fontset) rasterRich(chunks []richChunk, runes []rune, colors []color.NRGBA, cells, rows, originX int, em float64, baseline, squeeze float32) *image.NRGBA {
-	out := image.NewNRGBA(image.Rect(0, 0, cells*s.cellW, max(rows, 1)*s.cellH))
+func (s *fontset) rasterRich(chunks []richChunk, runes []rune, colors []color.NRGBA, width, rows, originX int, em float64, baseline, squeeze float32) *image.NRGBA {
+	out := image.NewNRGBA(image.Rect(0, 0, width, max(rows, 1)*s.cellH))
 	x := float32(originX)
 	y := baseline
 	for _, ch := range chunks {

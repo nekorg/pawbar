@@ -51,7 +51,7 @@ func (r *Run) Image(cells int, dropStart, dropEnd bool, fg color.NRGBA) (*image.
 	}
 	if r.rich {
 		lo, hi := r.fit(cells, dropStart, dropEnd)
-		return r.richImage(lo, hi, cells, dropStart, dropEnd, fg)
+		return r.richImage(lo, hi, cells*r.s.cellW, dropStart, dropEnd, fg)
 	}
 	lo, hi := r.fit(cells, dropStart, dropEnd)
 	return r.image(lo, hi, cells, dropStart, dropEnd, fg)
@@ -90,7 +90,7 @@ func (r *Run) Ellipsis(cells int, fg color.NRGBA) (*image.NRGBA, string) {
 		return nil, ""
 	}
 	if r.rich {
-		return r.richImage(0, 0, cells, false, true, fg)
+		return r.richImage(0, 0, cells*r.s.cellW, false, true, fg)
 	}
 	return r.image(0, 0, cells, false, true, fg)
 }
@@ -140,22 +140,26 @@ func (r *Run) image(lo, hi, cells int, dropStart, dropEnd bool, fg color.NRGBA) 
 // only safe granularity: cut anywhere else and a matra is stranded from its
 // base or a virama is left hanging.
 func (r *Run) fit(cells int, dropStart, dropEnd bool) (int, int) {
+	return r.fitPixels(cells*r.s.cellW, dropStart, dropEnd, true)
+}
+
+func (r *Run) fitPixels(width int, dropStart, dropEnd, ellipsis bool) (int, int) {
 	n := len(r.adv)
 	if !dropStart && !dropEnd {
 		return 0, n
 	}
 
-	budget := fixed.I(cells * r.s.cellW)
+	budget := fixed.I(width)
 	if !dropStart && r.originX > 0 {
 		budget -= fixed.I(r.originX)
 	}
 	if !dropEnd && r.padR > 0 {
 		budget -= fixed.I(r.padR)
 	}
-	if dropStart {
+	if dropStart && ellipsis {
 		budget -= r.ellipse
 	}
-	if dropEnd {
+	if dropEnd && ellipsis {
 		budget -= r.ellipse
 	}
 	if budget <= 0 {

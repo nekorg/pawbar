@@ -34,6 +34,8 @@ type Segment struct {
 	// PadLeftPx, PadRightPx are pixel padding edges on this segment (logical px)
 	PadLeftPx  int
 	PadRightPx int
+	// bare padding keeps its cell width even with a proportional font.
+	CellPadding bool
 	// PadTop, PadBottom are the item's vertical padding and BoxTop,
 	// BoxBottom the module's around it; they add up. images inset by them,
 	// text on a multi-row bar moves by whole rows
@@ -55,7 +57,7 @@ type Segment struct {
 // uses it to skip re-publishing unchanged output.
 func (s Segment) Equal(o Segment) bool {
 	if s.Style != o.Style || s.Region != o.Region || s.Shape != o.Shape ||
-		s.PadLeftPx != o.PadLeftPx || s.PadRightPx != o.PadRightPx || s.Active != o.Active ||
+		s.PadLeftPx != o.PadLeftPx || s.PadRightPx != o.PadRightPx || s.CellPadding != o.CellPadding || s.Active != o.Active ||
 		s.PadTop != o.PadTop || s.PadBottom != o.PadBottom || s.GlowWhole != o.GlowWhole ||
 		s.BoxTop != o.BoxTop || s.BoxBottom != o.BoxBottom ||
 		s.TextSize != o.TextSize || s.VAlign != o.VAlign || !s.Font.Equal(o.Font) ||
@@ -399,12 +401,14 @@ func padWith(segs []Segment, pad Box, mk func(n int, by Segment) (Segment, bool)
 		out := make([]Segment, 0, len(row)+2)
 		if cellL > 0 {
 			if p, ok := mk(cellL, first); ok {
+				p.CellPadding = true
 				out = append(out, p)
 			}
 		}
 		out = append(out, row...)
 		if cellR > 0 {
 			if p, ok := mk(cellR, last); ok {
+				p.CellPadding = true
 				out = append(out, p)
 			}
 		}

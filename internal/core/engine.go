@@ -61,12 +61,13 @@ type Engine struct {
 	pressed     *runner
 
 	// read by runners; swapped via SetEffects or ApplyEffects
-	effects atomic.Pointer[effects.Set]
-	factory func(*config.Instance) module.Instance
-	vars    atomic.Pointer[map[string]string]
-	barFont atomic.Pointer[module.FontSpec]
-	rows    atomic.Int32
-	env     Env
+	effects     atomic.Pointer[effects.Set]
+	factory     func(*config.Instance) module.Instance
+	vars        atomic.Pointer[map[string]string]
+	barFont     atomic.Pointer[module.FontSpec]
+	rows        atomic.Int32
+	pixelLayout atomic.Bool
+	env         Env
 }
 
 // Env is what modules can reach of the bar they live on.
@@ -178,6 +179,7 @@ func New(bar *config.Bar, log zerolog.Logger, env Env) *Engine {
 		e.barFont.Store(&f)
 	}
 	e.rows.Store(int32(max(bar.Settings.Layout.Rows, 1)))
+	e.pixelLayout.Store(bar.Settings.Text.Rasterize.PixelLayout())
 	build := func(side Side, insts []*config.Instance) []*runner {
 		rs := make([]*runner, len(insts))
 		for i, inst := range insts {

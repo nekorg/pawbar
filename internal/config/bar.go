@@ -290,6 +290,8 @@ const (
 	RasterFull    RasterMode = "full"
 )
 
+func (m RasterMode) PixelLayout() bool { return m == RasterLayout || m == RasterFull }
+
 func (m *RasterMode) UnmarshalYAML(n ast.Node) error {
 	if on, ok := yamlx.Bool(n); ok && !on {
 		*m = RasterOff

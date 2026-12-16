@@ -38,7 +38,7 @@ func (r run) width() int {
 func (lay *Layout) shrink(runs *[3][]run) bool {
 	// lo/hi are the free columns left by the sides placed so far; mlo/mhi
 	// are where a centered middle block landed, once there is one.
-	lo, hi := 0, lay.width
+	lo, hi := 0, lay.extent()
 	mlo, mhi := -1, -1
 
 	fits := true
@@ -54,7 +54,7 @@ func (lay *Layout) shrink(runs *[3][]run) bool {
 			hi -= w
 		case middle:
 			if w > 0 {
-				mlo = (lay.width - w) / 2
+				mlo = (lay.extent() - w) / 2
 				mhi = mlo + w
 			}
 		}
@@ -85,7 +85,7 @@ func (lay *Layout) budgetOf(side, lo, hi, mlo, mhi int) int {
 		}
 		return hi - lo
 	default: // middle: centered, so it grows symmetrically from the center
-		return min(lay.width-2*lo, 2*hi-lay.width)
+		return min(lay.extent()-2*lo, 2*hi-lay.extent())
 	}
 }
 
@@ -109,10 +109,9 @@ func (lay *Layout) drawOrder() [3]int {
 // drops below shrinkMin columns and nothing rigid is touched — a play/pause
 // icon does not disappear so that a song title can stay long.
 func (lay *Layout) shrinkSide(runs []run, budget int) bool {
-	total := 0
+	total := runsWidth(runs)
 	var elastic []*run
 	for i := range runs {
-		total += runs[i].width()
 		if runs[i].shrink > 0 {
 			elastic = append(elastic, &runs[i])
 		}
@@ -130,13 +129,12 @@ func (lay *Layout) shrinkSide(runs []run, budget int) bool {
 	elasticTotal := 0
 	for i, r := range elastic {
 		naturals[i] = r.width()
-		floors[i] = min(naturals[i], lay.shrinkMin)
+		floors[i] = min(naturals[i], lay.shrinkMin*max(lay.px, 1))
 		weights[i] = r.shrink
 		elasticTotal += naturals[i]
 	}
 
 	alloc := lay.waterfill(naturals, floors, weights, elasticTotal-(total-budget))
-	fitted := 0
 	for i, r := range elastic {
 		if alloc[i] < naturals[i] {
 			if len(r.grid) > 0 {
@@ -157,18 +155,16 @@ func (lay *Layout) shrinkSide(runs []run, budget int) bool {
 				}
 			}
 		}
-		fitted += alloc[i]
 	}
-	return total-elasticTotal+fitted <= budget
+	return runsWidth(runs) <= budget
 }
 
-// runsWidth measures a laid-out side in bar columns.
 func runsWidth(runs []run) int {
-	w := 0
+	x, end := 0, 0
 	for _, r := range runs {
-		w += r.width()
+		x, end = advanceLine(r.cells, x, end)
 	}
-	return w
+	return end
 }
 
 // fit lays every side out at the widest detail level that fits.
@@ -279,7 +275,7 @@ func (lay *Layout) waterfill(naturals, floors, weights []int, budget int) []int 
 
 	// A run never gets more than the whole bar, and weights are >= 1, so
 	// width bounds lambda.
-	lo, hi := 0, lay.width
+	lo, hi := 0, lay.extent()
 	for lo < hi {
 		mid := (lo + hi + 1) / 2
 		if _, sum := take(mid); sum <= budget {

@@ -856,16 +856,10 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 			l.b.menus.BarPressed()
 		}
 	}
-	leftHalf := true
-	if sz := l.vx.Size(); sz.XPixel > 0 && sz.Cols > 0 {
+	if sz := l.vx.Size(); sz.XPixel > 0 {
 		l.revAnim.NotePointer(ev.XPixel, sz.XPixel)
-		// Pixel offset within the clicked cell; inverts vaxis's own
-		// Col = XPixel*Cols/XPixel_total.
-		rem := (ev.XPixel * sz.Cols) % sz.XPixel
-		leftHalf = rem*2 < sz.XPixel
 	}
-	hit, ok := lay.HitAtRow(ev.Col, ev.Row, leftHalf)
-	colGroup := lay.GroupAtRow(ev.Col, ev.Row)
+	hit, ok, colGroup := lay.HitAtPixel(ev.XPixel, ev.Row, l.cellWidthPx())
 	if colGroup == 0 && ok {
 		colGroup = hit.Group
 	}
@@ -890,7 +884,7 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 		}
 	}
 	if ev.EventType == vaxis.EventMotion {
-		l.tooltips.onHover(ev.Col, ev.Row, leftHalf, ev.YPixel, l.cellWidthPx(), lay, cfg, now)
+		l.tooltips.onHover(ev.XPixel, ev.Row, ev.YPixel, l.cellWidthPx(), lay, cfg, now)
 		l.tipAt.arm(l.tooltips.nextDeadline())
 		for _, gid := range groups {
 			if slices.Contains(prevGroups, gid) {
@@ -1242,11 +1236,11 @@ func (l *barLoop) synthHitPos(modName, region string) (col, xPx, yPx int, ok boo
 		}
 		return 0, 0, 0, false
 	}
-	c0, c1, ok := l.lay.Span(tui.Hit{Side: int(side), Index: idx, Region: region})
+	x0, x1, ok := l.lay.SpanPx(tui.Hit{Side: int(side), Index: idx, Region: region}, cw)
 	if !ok && region == "" {
-		for c := range l.w {
-			if h, hitOK := l.lay.HitAt(c, true); hitOK && h.Side == int(side) && h.Index == idx {
-				c0, c1, ok = c, c+1, true
+		for x := 0; x < l.w*cw; x++ {
+			if h, found, _ := l.lay.HitAtPixel(x, 0, cw); found && h.Side == int(side) && h.Index == idx {
+				x0, x1, ok = x, x+1, true
 				break
 			}
 		}
@@ -1254,8 +1248,8 @@ func (l *barLoop) synthHitPos(modName, region string) (col, xPx, yPx int, ok boo
 	if !ok {
 		return 0, 0, 0, false
 	}
-	col = (c0 + c1 - 1) / 2
-	return col, col*cw + cw/2, max(sz.YPixel/2, 1), true
+	mid := (x0 + x1) / 2
+	return mid / cw, mid, max(sz.YPixel/2, 1), true
 }
 
 // control answers one preview harness call and reports whether the bar

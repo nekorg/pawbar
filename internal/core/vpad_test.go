@@ -67,3 +67,20 @@ func TestVerticalPaddingWarnsOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestPixelPaddingLeavesOneLine(t *testing.T) {
+	testRegister()
+	f, issues := config.Load([]byte("bar: {layout: {rows: 2}, text: {rasterize: full}}\nleft:\n  - coretest: {padding: [3px, 0]}\n"), "test.yaml")
+	bar, ci := config.Compile(f)
+	if issues = append(issues, ci...); len(issues) > 0 {
+		t.Fatalf("config: %v", issues.Err())
+	}
+	var log syncBuf
+	e := New(bar, zerolog.New(&log), Env{CellSize: func() (float64, float64) { return 9, 20 }})
+	e.Start()
+	t.Cleanup(e.Stop)
+	waitUpdate(t, e, 2*time.Second)
+	if got := log.String(); strings.Contains(got, "vertical padding") {
+		t.Fatalf("34px still fits a 20px line: %s", got)
+	}
+}

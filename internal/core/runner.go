@@ -411,7 +411,9 @@ func (r *runner) checkVPad(segs []module.Segment) {
 	padded, hasText, hasImg := false, false, false
 	textRows, imgPx := 0, 0.0
 	groupRows, groupPx := 0, 0.0
+	groupPixels := false
 	for _, pad := range r.in().GroupPads {
+		groupPixels = groupPixels || pad.Top.Px || pad.Bottom.Px
 		groupRows += padRows(pad.Top, ch) + padRows(pad.Bottom, ch)
 		groupPx += padPx(pad.Top, ch) + padPx(pad.Bottom, ch)
 	}
@@ -422,7 +424,9 @@ func (r *runner) checkVPad(segs []module.Segment) {
 		}
 		padded = true
 		n, px := groupRows, groupPx
+		pixels := groupPixels
 		for _, l := range pads {
+			pixels = pixels || l.Px
 			n += padRows(l, ch)
 			px += padPx(l, ch)
 		}
@@ -433,6 +437,12 @@ func (r *runner) checkVPad(segs []module.Segment) {
 			}
 		case module.Text:
 			if strings.TrimSpace(c.S) != "" {
+				if pixels && r.eng.pixelLayout.Load() && s.TextSize == 0 {
+					if ch > 0 && px >= float64(rows)*ch {
+						r.warnEffect("vpad\x00pixels", "vertical padding takes the whole height: the text is not drawn")
+					}
+					continue
+				}
 				hasText, textRows = true, max(textRows, n)
 			}
 		}

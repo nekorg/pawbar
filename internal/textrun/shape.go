@@ -227,6 +227,7 @@ type Run struct {
 	rows int
 	// rich multi-color / proportional run metadata
 	rich       bool
+	neighbor   bool
 	richKey    string
 	em         float64
 	emSize     fixed.Int26_6

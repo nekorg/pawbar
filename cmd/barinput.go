@@ -87,15 +87,8 @@ func (l *barLoop) runClicks(fires []clickFire) bool {
 	return moved
 }
 
-// hitAt resolves a pointer position like a click does, to half a cell.
-func (l *barLoop) hitAt(col, row, xPixel int) (tui.Hit, bool, []int) {
-	leftHalf := true
-	if sz := l.vx.Size(); sz.XPixel > 0 && sz.Cols > 0 {
-		rem := (xPixel * sz.Cols) % sz.XPixel
-		leftHalf = rem*2 < sz.XPixel
-	}
-	hit, ok := l.lay.HitAtRow(col, row, leftHalf)
-	colGroup := l.lay.GroupAtRow(col, row)
+func (l *barLoop) hitAt(row, xPixel int) (tui.Hit, bool, []int) {
+	hit, ok, colGroup := l.lay.HitAtPixel(xPixel, row, l.cellWidthPx())
 	if colGroup == 0 && ok {
 		colGroup = hit.Group
 	}
@@ -142,7 +135,7 @@ func (l *barLoop) scroll(ev vaxis.Scroll) {
 	}
 	l.tooltips.hide()
 	l.tipAt.arm(l.tooltips.nextDeadline())
-	hit, ok, groups := l.hitAt(ev.Col, ev.Row, ev.XPixel)
+	hit, ok, groups := l.hitAt(ev.Row, ev.XPixel)
 	var t clickTarget
 	if ok {
 		t = clickTarget{slot: true, side: hit.Side, idx: hit.Index, region: hit.Region}

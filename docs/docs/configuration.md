@@ -113,17 +113,22 @@ nonnegative lengths in CSS order. Mix units as you deem fit.
 | `[1, 2, 3, 4]` | top, right, bottom, left |
 | `{x: 2, y: 0, left: "4px"}` | `x` sets left and right, `y` sets top and bottom. Named sides win. |
 
-In the bar, text and plain backgrounds occupy whole cells. Ordinarily
-each positive pixel length rounds up. With `bar.text.rasterize: layout`
-or `full`, pawbar packs a text run and its horizontal pixel padding
-into the same graphic. The **sum** takes whole columns. Effects can
-use the exact pixel boundary.
-Vertical padding comes out of the available height. Images use the
-remaining pixels, text uses whole rows and `valign` positions it in
-what remains. One row of text on a one-row bar has nowhere the hell
-to go. pawbar logs that once at runtime. Leave an image no height, or
-multi-row text no rows, and it disappears. Menu and tooltip panels
-take pixel padding directly.
+With `bar.text.rasterize: layout` (the default) or `full`, pixel
+padding, a pixel gap or a negative gap puts the bar on **pixel
+coordinates** once the fonts load. Shaped text gets its measured
+advance. Backgrounds, effects, clicks and tooltip anchors
+use the same edges. A 56px label with 3px on either side occupies
+62px. Follow it with a 3px gap and the next label starts at 65px.
+The terminal is hereby excused from rounding every damn edge.
+
+With `false` or `complex`, the **cell grid** rounds positive pixel
+lengths up. Images use the pixels left by vertical padding. Text on the
+grid uses whole rows, with `valign` positioning it in what remains.
+In pixel layout, `valign` places the line in the remaining height.
+**Padding moves the line and leaves the font size alone.** Tall glyphs
+can enter the padding. The outer box clips them. Leave no height at
+all and the text disappears. Menu and tooltip panels take pixel
+padding directly.
 
 ::: warning Upgrading
 Two changes are silent. **`[a, b]` now means vertical, horizontal**
@@ -373,8 +378,11 @@ What each module offers is in the [module reference](/docs/modules).
 
 **`gap` is empty space.** The parent supplies its background. With a
 `separator` you get `A gap separator gap B`, with the full gap on
-*each* side. Without one you get `A gap B`. A negative gap overwrites
-the preceding cells. The later drawing wins.
+*each* side. Without one you get `A gap B`. A negative gap moves the
+next box back over the preceding one. In pixel layout the boxes
+stack. Transparent parts show the earlier drawing, opaque parts
+cover it. **The later box gets the click** either way. On the cell grid
+the later box overwrites the preceding cells.
 
 A separator takes text, or a mapping of `format`, colors, attributes and
 `padding`. It has no data for placeholders. A powerline divider needs
@@ -409,8 +417,8 @@ old `gap` to `separator`, or count the blanks and give `gap` the number.
 
 `gap_hit` ranges from `0` to `1`. At `1` the neighbors split the
 entire join, divider and all. At `0.5` each gets the nearest quarter.
-At `0` neither gets a damn thing. The pointer distinguishes two halves
-of a cell.
+At `0` neither gets a damn thing. The split uses device pixels in
+pixel layout and half cells on the grid.
 
 An empty module takes no room. A join facing only empty modules goes
 with them. A join written at the very edge of a side stays there.
@@ -896,12 +904,16 @@ between pawbar and kitty. Each level includes the preceding one.
 |---|---|
 | `false` | No text whatsoever. Even the tricky bits go to kitty. Leave the boolean unquoted. |
 | `complex` | Runs in the scripts listed below. |
-| `layout` (default) | Also module fonts, supported icon glyphs, text centered between rows and text with horizontal pixel padding. |
+| `layout` (default) | Also module fonts, supported icon glyphs, text with pixel padding, and text whose position falls between cells. |
 | `full` | All eligible module text, down to the last ASCII digit. |
 
+In `layout`, kitty draws ordinary text aligned to a cell. Put a 3px
+gap before it and pawbar may have to draw the next label too. Get
+back onto a cell boundary and kitty takes over again.
+
 Explicit `text_size` uses kitty's text sizing protocol at every level.
-Tray images remain images. The cell grid still owns backgrounds and
-clicks. Asking for `full` doesn't make a damn bit of difference to that.
+Its anchor snaps to a cell, even in [pixel layout](#lengths-and-boxes).
+Tray images remain images.
 
 A terminal cell grid cannot hold Devanagari and its neighbours. Their
 marks reorder, stack and join, and the spacing ones carry real width that
@@ -911,9 +923,9 @@ fraction of the columns the text needs and overlaps the rest. kitty gives
 pixels of ink. No font and no width pinning fixes that: the cell count is
 the contract with every program, and the text does not fit it.
 
-So pawbar shapes those scripts itself and draws them as a graphic over
-blank columns, at the terminal's own em and baseline. The columns keep
-their background, underline and clicks; only the ink is pawbar's.
+So pawbar shapes those scripts itself and draws them as a graphic at
+the terminal's own em and baseline. On the grid, blank columns under
+the ink keep their background, underline and clicks.
 Truncation cuts at cluster boundaries, so a matra is never stranded from
 its base, and the ellipsis is drawn inside the image, flush against the
 ink.

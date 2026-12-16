@@ -149,3 +149,9 @@ func (sh *Shaper) CellSize() (int, int) {
 	defer sh.mu.RUnlock()
 	return sh.cellW, sh.cellH
 }
+
+// starts loading on demand so the grid can stand in until fonts are ready.
+func (sh *Shaper) Ready() bool {
+	_, ok := sh.ready()
+	return ok
+}
