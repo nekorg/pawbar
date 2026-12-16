@@ -116,11 +116,11 @@ type cachedRuns struct {
 // change re-scales the icon rather than reusing a bitmap sized for the old
 // cell. Comparable, so indexing costs no formatting.
 type imgKey struct {
-	key       string
-	w, h      int
-	span, box int
-	fit       image.Rectangle
-	y, ah     int
+	key             string
+	w, h            int
+	span, box, rows int
+	fit             image.Rectangle
+	y, ah           int
 }
 
 const iconCacheCap = 256
@@ -1184,14 +1184,14 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 		areaH = boxH
 	}
 
-	cacheKey := imgKey{key: ic.key, w: cellW, h: cellH, span: ic.span, box: ic.box, fit: ic.fit, y: areaY, ah: areaH}
+	cacheKey := imgKey{key: ic.key, w: cellW, h: cellH, span: ic.span, box: ic.box, rows: rows, fit: ic.fit, y: areaY, ah: areaH}
 	entry, cached := lay.icons[cacheKey]
 	if !cached && cellW > 0 && cellH > 0 && !ic.fit.Empty() && ic.box > 0 {
 		side := min(ic.box*cellW, areaH)
-		src, w, h, at := spill(ic.img.Bounds(), ic.fit, ic.span*cellW, areaH, side)
+		centerY := float64(areaY) + float64(areaH)/2
+		src, w, h, at := spill(ic.img.Bounds(), ic.fit, ic.span*cellW, rows*cellH, side, centerY)
 		kimg := win.Vx.NewKittyGraphic(cropped(ic.img, src))
 		kimg.ResizePixels(w, h)
-		at.Y += areaY
 		entry, cached = iconEntry{img: kimg, at: at, placed: true}, true
 	}
 	if !cached {
@@ -1228,18 +1228,15 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 		Place(kimg, vaxis.Placement{Offset: image.Pt(ox%cellW, yOff%cellH)})
 }
 
-// spill scales an image of bounds b so its fit part fills a side-tall box at
-// most slotW wide, centered in a slotW x slotH slot. the rest hangs around the
-// box, clipped to the slot: src is the part of the image left, drawn w x h at
-// at within the slot.
-func spill(b, fit image.Rectangle, slotW, slotH, side int) (src image.Rectangle, w, h int, at image.Point) {
+// spill centers the logo in the padded area and clips badges at the slot edges.
+func spill(b, fit image.Rectangle, slotW, slotH, side int, centerY float64) (src image.Rectangle, w, h int, at image.Point) {
 	fit = fit.Intersect(b)
 	if fit.Empty() || side <= 0 || slotW <= 0 {
 		fit = b
 	}
 	k := min(float64(slotW)/float64(fit.Dx()), float64(side)/float64(fit.Dy()))
 	ix := float64(slotW)/2 - (float64(fit.Min.X-b.Min.X)+float64(fit.Dx())/2)*k
-	iy := float64(slotH)/2 - (float64(fit.Min.Y-b.Min.Y)+float64(fit.Dy())/2)*k
+	iy := centerY - (float64(fit.Min.Y-b.Min.Y)+float64(fit.Dy())/2)*k
 	toSrc := func(v, o float64) int { return int(math.Round((v - o) / k)) }
 	src = image.Rect(
 		b.Min.X+toSrc(max(ix, 0), ix), b.Min.Y+toSrc(max(iy, 0), iy),

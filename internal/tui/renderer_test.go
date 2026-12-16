@@ -233,6 +233,53 @@ func TestSpanIsTheColumnsAModuleWasDrawnIn(t *testing.T) {
 	}
 }
 
+func TestIconBadgeSpillsIntoVerticalPadding(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		top, bottom, y, h int
+	}{
+		{"centered", 6, 6, 3, 24},
+		{"uneven padding", 8, 4, 5, 24},
+		{"clip at top", 1, 11, 0, 22},
+		{"clip at bottom", 11, 1, 8, 22},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			win := vaxis.NewOffscreenWindowPixels(2, 1, 12, 30)
+			lay := &Layout{icons: make(map[imgKey]iconEntry)}
+			ic := &imgCell{
+				img: image.NewNRGBA(image.Rect(0, 0, 24, 24)), fit: image.Rect(0, 3, 24, 21),
+				span: 2, box: 2, padT: tc.top, padB: tc.bottom,
+			}
+			lay.drawIcon(win, 0, 0, ic, cellPx{12, 30})
+			if len(lay.icons) != 1 {
+				t.Fatalf("got %d graphics, want 1", len(lay.icons))
+			}
+			for _, entry := range lay.icons {
+				w, h := entry.img.PixelSize()
+				if entry.at != image.Pt(0, tc.y) || w != 24 || h != tc.h {
+					t.Errorf("got %dx%d at %v, want 24x%d at (0,%d)", w, h, entry.at, tc.h, tc.y)
+				}
+			}
+		})
+	}
+}
+
+func TestIconCacheTracksSpillHeight(t *testing.T) {
+	win := vaxis.NewOffscreenWindowPixels(2, 2, 12, 18)
+	lay := &Layout{icons: make(map[imgKey]iconEntry)}
+	ic := &imgCell{
+		img: image.NewNRGBA(image.Rect(0, 0, 24, 24)), fit: image.Rect(0, 3, 24, 21),
+		span: 2, box: 2, va: module.VAlignTop,
+	}
+	for _, rows := range []int{1, 2} {
+		ic.rows = rows
+		lay.drawIcon(win, 0, 0, ic, cellPx{12, 18})
+	}
+	if len(lay.icons) != 2 {
+		t.Fatal("reused the one-row crop for a two-row slot")
+	}
+}
+
 func TestIconCacheRetainsToggledIconsAndEvictsLRU(t *testing.T) {
 	t.Parallel()
 	win := vaxis.NewOffscreenWindowPixels(20, 1, 8, 16)
