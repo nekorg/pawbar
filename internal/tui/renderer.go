@@ -14,6 +14,7 @@ import (
 	"hash/maphash"
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 	"slices"
 	"sync"
@@ -40,6 +41,8 @@ type imgCell struct {
 	key  string
 	span int
 	rows int
+	fit  image.Rectangle
+	box  int
 	// padT, padB inset the drawing from the top and bottom of its rows, in
 	// physical px; va places it in what is left
 	padT, padB int
@@ -113,10 +116,11 @@ type cachedRuns struct {
 // change re-scales the icon rather than reusing a bitmap sized for the old
 // cell. Comparable, so indexing costs no formatting.
 type imgKey struct {
-	key   string
-	w, h  int
-	span  int
-	y, ah int
+	key       string
+	w, h      int
+	span, box int
+	fit       image.Rectangle
+	y, ah     int
 }
 
 const iconCacheCap = 256
@@ -124,6 +128,10 @@ const iconCacheCap = 256
 type iconEntry struct {
 	img       *vaxis.KittyImage
 	lastFrame uint64
+	// at is where a spilled icon sits in its slot; centered ones leave it
+	// unset and are centered by their drawn size.
+	at     image.Point
+	placed bool
 }
 
 // cellPx is the terminal's cell size in pixels. Asking vaxis for it takes its
@@ -1176,8 +1184,16 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 		areaH = boxH
 	}
 
-	cacheKey := imgKey{key: ic.key, w: cellW, h: cellH, span: ic.span, y: areaY, ah: areaH}
+	cacheKey := imgKey{key: ic.key, w: cellW, h: cellH, span: ic.span, box: ic.box, fit: ic.fit, y: areaY, ah: areaH}
 	entry, cached := lay.icons[cacheKey]
+	if !cached && cellW > 0 && cellH > 0 && !ic.fit.Empty() && ic.box > 0 {
+		side := min(ic.box*cellW, areaH)
+		src, w, h, at := spill(ic.img.Bounds(), ic.fit, ic.span*cellW, areaH, side)
+		kimg := win.Vx.NewKittyGraphic(cropped(ic.img, src))
+		kimg.ResizePixels(w, h)
+		at.Y += areaY
+		entry, cached = iconEntry{img: kimg, at: at, placed: true}, true
+	}
 	if !cached {
 		kimg := win.Vx.NewKittyGraphic(ic.img)
 		if cellW > 0 && cellH > 0 {
@@ -1204,9 +1220,45 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 	pw, ph := kimg.PixelSize()
 	ox := max(0, (spanW-pw)/2)
 	yOff := max(0, areaY+(areaH-ph)/2)
+	if entry.placed {
+		ox, yOff = entry.at.X, entry.at.Y
+	}
 	rowOff := yOff / cellH
 	win.New(col+ox/cellW, row+rowOff, ic.span-ox/cellW, max(rows-rowOff, 1)).
 		Place(kimg, vaxis.Placement{Offset: image.Pt(ox%cellW, yOff%cellH)})
+}
+
+// spill scales an image of bounds b so its fit part fills a side-tall box at
+// most slotW wide, centered in a slotW x slotH slot. the rest hangs around the
+// box, clipped to the slot: src is the part of the image left, drawn w x h at
+// at within the slot.
+func spill(b, fit image.Rectangle, slotW, slotH, side int) (src image.Rectangle, w, h int, at image.Point) {
+	fit = fit.Intersect(b)
+	if fit.Empty() || side <= 0 || slotW <= 0 {
+		fit = b
+	}
+	k := min(float64(slotW)/float64(fit.Dx()), float64(side)/float64(fit.Dy()))
+	ix := float64(slotW)/2 - (float64(fit.Min.X-b.Min.X)+float64(fit.Dx())/2)*k
+	iy := float64(slotH)/2 - (float64(fit.Min.Y-b.Min.Y)+float64(fit.Dy())/2)*k
+	toSrc := func(v, o float64) int { return int(math.Round((v - o) / k)) }
+	src = image.Rect(
+		b.Min.X+toSrc(max(ix, 0), ix), b.Min.Y+toSrc(max(iy, 0), iy),
+		b.Min.X+toSrc(min(ix+float64(b.Dx())*k, float64(slotW)), ix), b.Min.Y+toSrc(min(iy+float64(b.Dy())*k, float64(slotH)), iy),
+	).Intersect(b)
+	w = max(1, int(math.Round(float64(src.Dx())*k)))
+	h = max(1, int(math.Round(float64(src.Dy())*k)))
+	at = image.Pt(max(0, int(math.Round(ix+float64(src.Min.X-b.Min.X)*k))), max(0, int(math.Round(iy+float64(src.Min.Y-b.Min.Y)*k))))
+	return src, w, h, at
+}
+
+// cropped copies r out of img, so the graphic starts at the origin.
+func cropped(img image.Image, r image.Rectangle) image.Image {
+	if r == img.Bounds() {
+		return img
+	}
+	out := image.NewNRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	draw.Draw(out, out.Bounds(), img, r.Min, draw.Src)
+	return out
 }
 
 // evicts unseen kitty graphics on cell resize, theme change, or above cap

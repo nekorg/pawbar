@@ -176,6 +176,10 @@ func TestExampleConfigCompiles(t *testing.T) {
 func TestItemOptions(t *testing.T) {
 	for _, tc := range []struct{ entry, want string }{
 		{`tray: {item: {padding: 5px}}`, ""},
+		{`tray: {fit: canvas}`, ""},
+		{`tray: {fit: stretch}`, "drawing or canvas"},
+		{`tray: {trim: false}`, "fit: canvas"},
+		{`tray: {icon_size: 24}`, "item.padding"},
 		{`ws: {states: {active: {bold: true}}}`, "item.states"},
 		{`ws: {item: {effects: {spring: false}}}`, ""},
 		{`ws: {effects: {spring: false}}`, "item.effects"},

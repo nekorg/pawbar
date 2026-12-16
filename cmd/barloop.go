@@ -302,6 +302,7 @@ func (b *bar) run() int {
 	l.w = w
 	log.Debug().Msgf("panel size (cells): %d, %d", w, h)
 	l.lay = tui.New(vx, l.shaper, l.w, cfg.Settings, cfg.Join)
+	l.lay.SetScale(b.mon.Scale)
 	l.syncLayout()
 
 	configureMotion(&l.ptr, &l.springs, cfg.Settings.Motion)

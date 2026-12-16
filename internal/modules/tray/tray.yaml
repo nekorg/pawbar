@@ -1,3 +1,4 @@
 cursor: pointer
 gap: 1
+fit: drawing
 item: {padding: "2px"}

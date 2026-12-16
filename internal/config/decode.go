@@ -72,7 +72,16 @@ func checkKeys(n ast.Node, path string, allowed []string, issues *Issues) {
 	}
 	for k := range yamlx.Pairs(n) {
 		if !set[yamlx.Text(k)] {
-			issues.addHint(path, k, didYouMean(yamlx.Text(k), allowed),
+			hint := didYouMean(yamlx.Text(k), allowed)
+			if strings.HasSuffix(path, ".tray") || strings.Contains(path, ".tray.states.") {
+				switch yamlx.Text(k) {
+				case "icon_size":
+					hint = "remove icon_size, the theme uses the drawn size. set item.padding to change it"
+				case "trim":
+					hint = "use fit: drawing for true or fit: canvas for false"
+				}
+			}
+			issues.addHint(path, k, hint,
 				"unknown key %q", yamlx.Text(k))
 		}
 	}

@@ -699,13 +699,29 @@ Shipped defaults:
 ```yaml
 cursor: pointer
 gap: 1
+fit: drawing
 item: {padding: "2px"}
 ```
 
-No options, placeholders or verbs. The shipped `gap` is the
-[item gap](/docs/configuration#item-gaps) between icons. Left click activates an item, middle
-click secondary-activates, right click opens its menu, scrolling
-scrolls it.
+| Option | Default | Description |
+|---|---|---|
+| `fit` | `drawing` | fit the visible drawing, or the entire `canvas` including its transparent border |
+
+No placeholders or verbs. Left click activates an item, middle click
+secondary-activates it and right click opens its menu. Scroll at will.
+
+**An icon gets at most one row.** [`item.padding`](/docs/configuration#item-gaps)
+insets each drawing. The tray asks the icon theme for artwork at the
+resulting size. An application supplying its own pixels has already
+settled the matter.
+
+Give two icons identical canvases and their authors are perfectly at
+liberty to fill wildly different amounts of the damn things.
+`fit: drawing` measures pixels with alpha above 16/255. A wide logo
+gets up to three columns. pawbar remembers the smallest drawing seen
+for that item and icon name, so a new badge can spill into spare room
+without shrinking the logo. Anything beyond the slot gets clipped.
+`fit: canvas` fits the lot into two columns, transparent acreage included.
 
 ## `volume`
 

@@ -947,7 +947,7 @@ func imageCells(img module.Image, style vaxis.Style, hit Hit, spacer bool, rows 
 	for i := 0; i < img.Cells; i++ {
 		c := cell{c: blank, hit: hit, hasMod: true, isSpacer: spacer}
 		if i == 0 {
-			c.img = &imgCell{img: img.Img, key: img.Key, span: img.Cells, rows: max(rows, 1)}
+			c.img = &imgCell{img: img.Img, key: img.Key, span: img.Cells, rows: max(rows, 1), fit: img.Fit, box: img.Box}
 		}
 		out = append(out, c)
 	}

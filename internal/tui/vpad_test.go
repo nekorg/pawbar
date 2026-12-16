@@ -128,3 +128,16 @@ func TestNestedVerticalPadding(t *testing.T) {
 		t.Errorf("image padding: %+v", head)
 	}
 }
+
+func TestScaledIconPadding(t *testing.T) {
+	lay := vpadLayout(1)
+	lay.SetScale(func() float64 { return 1.5 })
+	px := module.Length{Value: 2, Px: true}
+	seg := padded(module.Segment{Content: module.Image{Img: image.NewRGBA(image.Rect(0, 0, 16, 16)), Cells: 2}}, px, px)
+	lay.SetSnapshot(0, 0, [][]module.Segment{{seg}})
+	lay.layout()
+	ic := lay.state[0][0].img
+	if ic == nil || ic.padT != 3 || ic.padB != 3 {
+		t.Fatalf("2px at 1.5x: %+v", ic)
+	}
+}

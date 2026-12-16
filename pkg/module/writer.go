@@ -130,6 +130,11 @@ type Image struct {
 	// content.
 	Key   string
 	Cells int
+	// Fit, when not empty, is the part of Img sized to the icon box, the
+	// square Box columns wide; the rest of Img spills around it, clipped to
+	// the Cells columns and the row. empty fits all of Img to Cells.
+	Fit image.Rectangle
+	Box int
 }
 
 func (Image) isContent() {}
@@ -139,7 +144,7 @@ func (i Image) Equal(other Content) bool {
 	// Comparing Img would compare interface values, which panics outright
 	// on an uncomparable dynamic type. Key is content-derived by contract,
 	// so it is the honest identity here.
-	return ok && i.Key == o.Key && i.Cells == o.Cells
+	return ok && i.Key == o.Key && i.Cells == o.Cells && i.Fit == o.Fit && i.Box == o.Box
 }
 
 // Txt is a plain, rigid text segment with no styling of its own.
@@ -215,6 +220,8 @@ type segOpts struct {
 	region  string
 	cursor  *Cursor
 	effects []Applied
+	fit     image.Rectangle
+	box     int
 }
 
 // SegOpt adjusts one emitted segment.
@@ -230,6 +237,12 @@ func States(names ...string) SegOpt {
 // Mouse.Region / VerbArgs.Region.
 func Region(id string) SegOpt {
 	return func(o *segOpts) { o.region = id }
+}
+
+// IconFit sizes the fit part of an Icon's image to the square icon box box
+// columns wide, letting the rest spill around it. See Image.Fit.
+func IconFit(fit image.Rectangle, box int) SegOpt {
+	return func(o *segOpts) { o.fit, o.box = fit, box }
 }
 
 // WithCursor overrides the pointer shape over this segment.
@@ -314,7 +327,7 @@ func (w *WriterCore) Icon(img image.Image, key string, cells int, opts ...SegOpt
 		Style:     r.Style,
 		Region:    o.region,
 		Shape:     shape,
-		Content:   Image{Img: img, Key: key, Cells: cells},
+		Content:   Image{Img: img, Key: key, Cells: cells, Fit: o.fit, Box: o.box},
 		Effects:   fx,
 		HoverGlow: r.Glow,
 		Active:    isActiveStates(o.states),
