@@ -211,6 +211,7 @@ func Use(h EffectHandle) SegOpt {
 type Applied struct {
 	p     effects.Params
 	start time.Time
+	whole bool
 }
 
 // ApplyParams builds an Applied from resolved effect params. Runtime use.
@@ -224,8 +225,24 @@ func (a Applied) Params() effects.Params { return a.p }
 // Start is the last trigger, zero for a Trigger effect never triggered.
 func (a Applied) Start() time.Time { return a.start }
 
+// Whole reports whether the effect is the module's own, drawn once over
+// all of it rather than per item.
+func (a Applied) Whole() bool { return a.whole }
+
+// WholeModule marks fx as the module's own. Runtime use.
+func WholeModule(fx []Applied) []Applied {
+	out := make([]Applied, len(fx))
+	for i, a := range fx {
+		a.whole = true
+		out[i] = a
+	}
+	return out
+}
+
 // Same reports whether a and b draw the same: one effect, one start, the
 // same values.
-func (a Applied) Same(b Applied) bool { return a.start.Equal(b.start) && a.p.Equal(b.p) }
+func (a Applied) Same(b Applied) bool {
+	return a.whole == b.whole && a.start.Equal(b.start) && a.p.Equal(b.p)
+}
 
 func sameEffects(a, b []Applied) bool { return slices.EqualFunc(a, b, Applied.Same) }

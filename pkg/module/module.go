@@ -147,6 +147,10 @@ type Def struct {
 	// States lists condition states the module sets; declaration order is
 	// their merge priority.
 	States []StateDef
+	// Items marks a module that draws several items, one per Text, Raw or
+	// Icon call (workspaces, tray icons). It takes an `item:` block, and
+	// its States are per item: set them on each segment with States.
+	Items bool
 	// Placeholders lists the format-string values Render provides.
 	Placeholders []Placeholder
 	// OpenData marks a module whose placeholder names are only known at

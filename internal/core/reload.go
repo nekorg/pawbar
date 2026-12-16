@@ -157,6 +157,7 @@ func (e *Engine) Reload(bar *config.Bar) {
 	} else {
 		e.barFont.Store(nil)
 	}
+	e.rows.Store(int32(max(bar.Settings.Layout.Rows, 1)))
 	newInsts := [3][]*config.Instance{bar.Left, bar.Middle, bar.Right}
 
 	byID := map[string]*runner{}

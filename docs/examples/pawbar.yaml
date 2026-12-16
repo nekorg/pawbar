@@ -1,6 +1,6 @@
 bar:
   layout:
-    gap: " "
+    gap: 1
   overflow:
     priority:
       - middle
@@ -8,7 +8,7 @@ bar:
       - left
 left:
   - ws
-  - gap: ""
+  - join: 0
   - window
 middle:
   - clock:

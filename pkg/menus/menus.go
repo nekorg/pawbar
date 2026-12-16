@@ -174,7 +174,7 @@ func (o opener) OpenListH(at menu.Anchor, l *menu.List) (menu.ListHandle, error)
 // is gone, so callers run it off the module goroutine.
 func (m *Menus) openAndWait(o owner, at menu.Anchor, spec menu.Spec) {
 	t := m.currentTheme()
-	w, ht := spec.Width+2*max(t.PadX, 0), spec.Height+2*max(t.PadY, 0)
+	w, ht := spec.Width+t.Pad.X(), spec.Height+t.Pad.Y()
 	h, err := m.openRoot(o, spec.Name, at, w, ht, !spec.NoAutoClose)
 	if err != nil {
 		logging.Log.Error().Msgf("menus: opening %q: %v", spec.Name, err)

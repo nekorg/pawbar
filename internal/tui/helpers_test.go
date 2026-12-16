@@ -17,18 +17,21 @@ import (
 
 // setup lays out one side (left) from a slot description: each slot is its
 // rendered text ("" for a module that rendered nothing) and whether it is a
-// spacer module.
+// join entry, whose text is then its gap or separator.
 func setup(t *testing.T, gap string, slots []slot) *Layout {
 	t.Helper()
 	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}}
 	lay := New(nil, nil, 200, settings, testGap(gap))
 	lay.SetSlotCounts(len(slots), 0, 0)
 
-	spacerFlags := make([]bool, len(slots))
+	joins := make([]*config.Join, len(slots))
 	for i, s := range slots {
-		spacerFlags[i] = s.spacer
+		if s.spacer {
+			j := testGap(s.text)
+			joins[i] = &j
+		}
 	}
-	lay.SetSpacerSlots(spacerFlags, nil, nil)
+	lay.SetJoinSlots(joins, nil, nil)
 
 	for i, s := range slots {
 		if s.text == "" {
@@ -53,9 +56,12 @@ func cellsText(cells []cell) string {
 	return b.String()
 }
 
-// testGap renders s as an unstyled auto-gap
-func testGap(s string) []config.GapPiece {
-	return config.TextGap(s).Pieces(module.Block{}, nil)
+// testGap is an unstyled join: blanks are a gap, anything else a separator
+func testGap(s string) config.Join {
+	if strings.TrimSpace(s) == "" {
+		return config.Join{Gap: module.Length{Value: len(s)}, GapHit: 1}
+	}
+	return config.Join{Sep: []config.SepPiece{{Text: s}}, GapHit: 1}
 }
 
 func runsText(runs []run) string {
@@ -253,7 +259,7 @@ func TestGapDonatesTooltip(t *testing.T) {
 
 func TestIconsTakeTwoColumns(t *testing.T) {
 	t.Parallel()
-	lay := New(nil, nil, 20, config.BarSettings{}, nil)
+	lay := New(nil, nil, 20, config.BarSettings{}, config.Join{})
 	for _, c := range []struct {
 		s    string
 		want []int
@@ -285,9 +291,9 @@ func TestIconsTakeTwoColumns(t *testing.T) {
 
 func TestIconSpanCoversBothColumns(t *testing.T) {
 	t.Parallel()
-	lay := New(nil, nil, 20, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}}}, nil)
+	lay := New(nil, nil, 20, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}}}, config.Join{})
 	lay.SetSlotCounts(1, 0, 0)
-	lay.SetSpacerSlots([]bool{false}, nil, nil)
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities([]int{0}, nil, nil)
 	lay.SetSnapshot(0, 0, [][]module.Segment{{module.Txt("\U000f057e")}})
 	lay.layout()
@@ -296,5 +302,30 @@ func TestIconSpanCoversBothColumns(t *testing.T) {
 	}
 	if h, ok := lay.HitAt(1, false); !ok || h.Side != 0 || h.Index != 0 {
 		t.Errorf("second column of the icon hits %+v ok=%v", h, ok)
+	}
+}
+
+func TestItemJoin(t *testing.T) {
+	for _, tc := range []struct {
+		gap               int
+		hit               float64
+		text, left, right string
+	}{
+		{1, 1, "aa bb", "a", "b"},
+		{1, 0, "aa bb", "", ""},
+		{-1, 1, "abb", "b", "b"},
+	} {
+		a, b := module.Txt("aa"), module.Txt("bb")
+		a.Region, b.Region = "a", "b"
+		join := module.Segment{Content: config.Join{Gap: module.Length{Value: tc.gap}, GapHit: tc.hit}}
+		lay := vpadLayout(1, a, join, b)
+		if got := runsText(lay.flatten(0)); got != tc.text {
+			t.Errorf("got %q, want %q", got, tc.text)
+		}
+		for left, want := range map[bool]string{true: tc.left, false: tc.right} {
+			if got, ok := lay.HitAt(2, left); !ok || got.Region != want {
+				t.Errorf("gap %d hit %g left %v: got %+v, %v, want %q", tc.gap, tc.hit, left, got, ok, want)
+			}
+		}
 	}
 }

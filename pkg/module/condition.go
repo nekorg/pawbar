@@ -26,6 +26,9 @@ func CompileCondition(src string) (*Condition, error) {
 // String returns the source.
 func (c *Condition) String() string { return c.x.src }
 
+// Vars lists the names the condition reads at the top level.
+func (c *Condition) Vars() []string { return c.x.vars }
+
 // Refs lists the literal keys read off root, `states` in `states.muted`.
 func (c *Condition) Refs(root string) []string { return c.x.refs[root] }
 

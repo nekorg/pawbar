@@ -22,7 +22,7 @@ var blockTags = tagsOf(module.Block{})
 
 // reservedEntryKeys are entry keys that are neither Block style nor module
 // options.
-var reservedEntryKeys = []string{"states", "on", "defaults", "priority", "id", "gap"}
+var reservedEntryKeys = []string{"states", "on", "defaults", "priority", "id", "gap", "separator", "gap_hit"}
 
 // tagsOf returns the yaml tags of v's struct fields.
 func tagsOf(v any) []string {
@@ -87,6 +87,9 @@ func decodeBlock(n ast.Node, path string, issues *Issues) module.Block {
 	}
 	if err := yamlx.Decode(n, &b); err != nil {
 		issues.add(path, n, "%s", yamlErr(err))
+	}
+	if b.Padding != nil && b.Padding.Negative() {
+		issues.add(path+".padding", subNodeOr(n, "padding", n), "cannot be negative")
 	}
 	// yaml.v3 leaves *Effects nil on explicit `effects: ~` without calling
 	// UnmarshalYAML, so mark Clear here.

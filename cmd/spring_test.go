@@ -86,9 +86,9 @@ func TestDrawerControllerHoverDelayAndClick(t *testing.T) {
 		Priority:  []string{"right", "left", "middle"},
 		ShrinkMin: 3,
 	}}
-	lay := tui.New(nil, nil, 30, settings, nil)
+	lay := tui.New(nil, nil, 30, settings, config.Join{})
 	lay.SetSlotCounts(4, 0, 0)
-	lay.SetSpacerSlots([]bool{false, false, false, false}, nil, nil)
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities([]int{0, 0, 0, 0}, nil, nil)
 
 	gHover := &config.Group{

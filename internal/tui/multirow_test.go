@@ -24,7 +24,7 @@ func gridRowString(lay *Layout, row, n int) string {
 
 func TestMultiRowNewlineAndAlignment(t *testing.T) {
 	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Rows: 2}}
-	lay := New(nil, nil, 30, settings, nil)
+	lay := New(nil, nil, 30, settings, config.Join{})
 	lay.SetSlotCounts(1, 1, 1)
 
 	// left: left-aligned 2-row stack
@@ -68,7 +68,7 @@ func TestMultiRowNewlineAndAlignment(t *testing.T) {
 
 func TestVAlignTopBottomAndScale(t *testing.T) {
 	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Rows: 2}}
-	lay := New(nil, nil, 30, settings, nil)
+	lay := New(nil, nil, 30, settings, config.Join{})
 	lay.SetSlotCounts(3, 0, 0)
 
 	topSeg := module.Txt("TOP")
@@ -110,7 +110,7 @@ func TestVAlignTopBottomAndScale(t *testing.T) {
 
 func TestMultiRowEffectRunsMergeVertically(t *testing.T) {
 	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Rows: 2}}
-	lay := New(nil, nil, 20, settings, nil)
+	lay := New(nil, nil, 20, settings, config.Join{})
 	lay.SetSlotCounts(1, 0, 0)
 
 	seg := module.Txt("14:32\nThu")
@@ -148,7 +148,7 @@ func TestProportionalCoalescingAndEvenRowCentering(t *testing.T) {
 	}
 
 	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Rows: 2}}
-	lay := New(nil, sh, 40, settings, nil)
+	lay := New(nil, sh, 40, settings, config.Join{})
 	lay.SetSlotCounts(1, 0, 0)
 
 	font := &module.FontSpec{Proportional: true}
@@ -194,7 +194,7 @@ func TestShrunkMultiRowRunElision(t *testing.T) {
 	}
 	for _, c := range cases {
 		settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Rows: 2}}
-		lay := New(nil, nil, 10, settings, nil)
+		lay := New(nil, nil, 10, settings, config.Join{})
 		lay.SetSlotCounts(1, 0, 0)
 		lay.SetSnapshot(0, 0, [][]module.Segment{{{Content: module.Text{S: "abcdefghijklmnopqrstuvwxyz", Shrink: 1, Elide: c.elide}}}})
 

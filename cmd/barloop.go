@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/core"
 	"github.com/nekorg/pawbar/internal/effects"
@@ -184,7 +185,10 @@ type barLoop struct {
 	// effects resolve @names against the theme on every render, so a reload
 	// that swaps it reaches them
 	themeVars   atomic.Pointer[map[string]string]
+	iconGeom    atomic.Pointer[iconGeom]
 	lastVertPad float64
+	// margin is what the panel's margins are set to now, in logical px
+	margin [4]int
 
 	// pending is the one event pulled off the queue while collapsing a
 	// burst of pointer motion. It is handled on the next turn, so ordering
@@ -260,7 +264,7 @@ func (b *bar) run() int {
 	l := &barLoop{b: b, log: log, cfg: cfg, vx: vx, mouseShape: vaxis.MouseShapeDefault, tooltips: tooltipCtrl{m: b.menus}}
 	l.themeVars.Store(&cfg.Vars)
 	b.menus.SetTheme(compileMenuTheme(cfg.Menus))
-	b.menus.SetBarGeometry(cfg.Settings.Layout.Edge, cfg.Settings.Layout.Margin.Top, cfg.Settings.Layout.Margin.Bottom, cfg.Settings.Layout.Margin.Left, cfg.Settings.Layout.Margin.Right, barThicknessPx(cfg.Settings))
+	l.margin = marginPx(cfg.Settings.Layout.Margin, 0, 0)
 
 	// set only once the pipeline is loaded into the instance
 	set, dir := l.loadEffects(b.shaderDir)
@@ -275,7 +279,9 @@ func (b *bar) run() int {
 	l.shaper = textrun.New(l.shaperOptions())
 	setTextCell(l.shaper, size)
 
-	l.engine = core.New(cfg, log, core.Env{Menus: b.menus.For, Monitor: b.mon.Module})
+	l.syncIconGeom()
+	l.syncMargin()
+	l.engine = core.New(cfg, log, core.Env{Menus: b.menus.For, Monitor: b.mon.Module, IconBox: l.iconBox, CellSize: l.cellSize})
 	l.engine.SetEffects(set)
 	if b.app.fixture != "" {
 		f, err := preview.LoadFixture(b.app.fixture)
@@ -295,7 +301,7 @@ func (b *bar) run() int {
 	w, h := l.win.Size()
 	l.w = w
 	log.Debug().Msgf("panel size (cells): %d, %d", w, h)
-	l.lay = tui.New(vx, l.shaper, l.w, cfg.Settings, cfg.Gap)
+	l.lay = tui.New(vx, l.shaper, l.w, cfg.Settings, cfg.Join)
 	l.syncLayout()
 
 	configureMotion(&l.ptr, &l.springs, cfg.Settings.Motion)
@@ -330,10 +336,61 @@ func (l *barLoop) shaperOptions() textrun.Options {
 	}
 }
 
+// iconGeom is what module IconBox reads, swapped whole so runner goroutines
+// never see a torn cell size.
+type iconGeom struct {
+	cellW, cellH int
+	scale        float64
+}
+
+// syncIconGeom stores the current cell size and scale, reporting whether
+// they changed.
+func (l *barLoop) syncIconGeom() bool {
+	size := l.vx.Size()
+	g := iconGeom{scale: l.b.mon.Scale()}
+	if size.Cols > 0 && size.Rows > 0 {
+		g.cellW, g.cellH = size.XPixel/size.Cols, size.YPixel/size.Rows
+	}
+	if old := l.iconGeom.Load(); old != nil && *old == g {
+		return false
+	}
+	l.iconGeom.Store(&g)
+	return true
+}
+
+func (l *barLoop) iconBox(span, rows int, pads ...module.Box) int {
+	g := l.iconGeom.Load()
+	if g == nil {
+		return 0
+	}
+	return tui.IconBox(span, rows, g.cellW, g.cellH, g.scale, pads...)
+}
+
+func (l *barLoop) cellSize() (w, h float64) {
+	g := l.iconGeom.Load()
+	if g == nil || g.scale <= 0 {
+		return 0, 0
+	}
+	return float64(g.cellW) / g.scale, float64(g.cellH) / g.scale
+}
+
+// syncMargin sets the panel's margins from the config once the cell size
+// can turn cell sides into px, and tells the menus where the bar sits.
+func (l *barLoop) syncMargin() {
+	s := l.cfg.Settings
+	cw, ch := l.cellSize()
+	m := marginPx(s.Layout.Margin, cw, ch)
+	if m != l.margin {
+		_ = l.b.p.Configure(katnip.WithMargins(m[0], m[1], m[2], m[3]))
+		l.margin = m
+	}
+	l.b.menus.SetBarGeometry(s.Layout.Edge, m[0], m[2], m[3], m[1], barThicknessPx(s))
+}
+
 // syncLayout hands the layout the engine's slot tables.
 func (l *barLoop) syncLayout() {
 	l.lay.SetSlotCounts(l.engine.SlotCounts())
-	l.lay.SetSpacerSlots(l.engine.SpacerSlots())
+	l.lay.SetJoinSlots(l.engine.JoinSlots())
 	l.lay.SetSlotPriorities(l.engine.SlotPriorities())
 	l.lay.SetGroups(l.cfg.Groups, l.engine.SlotGroups())
 }
@@ -616,7 +673,7 @@ func (l *barLoop) placeEffects() bool {
 		fx.backdropOn = wantBackdrop
 	}
 	if fx.glowOn {
-		gx0, gx1, ok := lay.SpanPx(ptr.hoverHit, cw)
+		gx0, gx1, ok := lay.GlowSpanPx(ptr.hoverHit, cw)
 		spec := lay.HoverGlow(ptr.hoverHit)
 		if ptr.hovering && ok && cw > 0 && l.engine.Interactive(core.Side(ptr.hoverHit.Side), ptr.hoverHit.Index) && (spec == nil || !spec.Off) {
 			fx.anim.Show(gx0, gx1, now)
@@ -731,6 +788,10 @@ func (l *barLoop) screen(ev vaxis.Event) bool {
 		// the bar; the cached geometry is now stale.
 		monitor.Invalidate()
 		applyBarSpacing(l.b.p, l.b.mon.Scale(), l.cfg.Settings, l.vx.Size(), &l.lastVertPad)
+		if l.syncIconGeom() {
+			l.engine.Refresh()
+		}
+		l.syncMargin()
 		l.fullResize()
 		l.log.Debug().Msgf("panel size: %d, %d", ev.XPixel, ev.YPixel)
 	case vaxis.Redraw:
@@ -906,7 +967,9 @@ func (l *barLoop) reload(rl barReload) {
 	l.cfg = next
 	s := next.Settings
 	l.themeVars.Store(&next.Vars)
-	applyBarPanelGeometry(l.b.p, prev, s)
+	cw, ch := l.cellSize()
+	l.margin = marginPx(s.Layout.Margin, cw, ch)
+	applyBarPanelGeometry(l.b.p, prev, s, l.margin)
 	applyBarSurface(l.b.p, s, l.fx.set.HasBg())
 	applyBarSpacing(l.b.p, l.b.mon.Scale(), s, l.vx.Size(), &l.lastVertPad)
 	configureMotion(&l.ptr, &l.springs, s.Motion)
@@ -921,14 +984,14 @@ func (l *barLoop) reload(rl barReload) {
 	l.tipAt.stop()
 	l.fx.resetCaches()
 	l.b.menus.SetTheme(compileMenuTheme(next.Menus))
-	l.b.menus.SetBarGeometry(s.Layout.Edge, s.Layout.Margin.Top, s.Layout.Margin.Bottom, s.Layout.Margin.Left, s.Layout.Margin.Right, barThicknessPx(s))
+	l.syncMargin()
 	l.fx.revFx, l.fx.revOn = loadRevealEffect(l.fx.set, s.FullscreenReveal.Val.Effect, l.log)
 	if layer, _ := l.revAnim.SyncEffect(l.fx.revOn, s.FullscreenReveal.Val.Duration.Go()); layer != "" {
 		l.setLayer(layer)
 	}
 	l.shaper.Configure(l.shaperOptions())
 	l.engine.Reload(next)
-	l.lay.Configure(l.w, s, next.Gap)
+	l.lay.Configure(l.w, s, next.Join)
 	l.syncLayout()
 	// Reseed the fresh slot tables with every runner's last output: kept
 	// modules must not blank out until their next event.
@@ -1141,8 +1204,8 @@ func (l *barLoop) sizeResp() preview.ControlResp {
 		Cols:         sz.Cols,
 		Rows:         sz.Rows,
 		Edge:         s.Layout.Edge,
-		MarginTop:    s.Layout.Margin.Top,
-		MarginBottom: s.Layout.Margin.Bottom,
+		MarginTop:    l.margin[0],
+		MarginBottom: l.margin[2],
 	}
 }
 

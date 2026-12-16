@@ -20,9 +20,9 @@ import (
 // arithmetic in the expectations is exact.
 func setupFit(t *testing.T, w, shrinkMin int, segs []module.Segment) []run {
 	t.Helper()
-	lay := New(nil, nil, w, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: shrinkMin}}, nil)
+	lay := New(nil, nil, w, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: shrinkMin}}, config.Join{})
 	lay.SetSlotCounts(0, 0, 1)
-	lay.SetSpacerSlots(nil, nil, []bool{false})
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities(nil, nil, []int{0})
 	lay.SetSnapshot(2, 0, [][]module.Segment{segs})
 
@@ -166,9 +166,9 @@ func TestFitIsStable(t *testing.T) {
 // own detail levels and priority, and returns the laid-out text per side.
 func setupLadder(t *testing.T, w int, prios []int, slots [][][]module.Segment) []string {
 	t.Helper()
-	lay := New(nil, nil, w, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, nil)
+	lay := New(nil, nil, w, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, config.Join{})
 	lay.SetSlotCounts(len(slots), 0, 0)
-	lay.SetSpacerSlots(make([]bool, len(slots)), nil, nil)
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities(prios, nil, nil)
 	for i, s := range slots {
 		lay.SetSnapshot(0, i, s)
@@ -270,9 +270,9 @@ func TestFitLadderRecoversOnWidening(t *testing.T) {
 // shortens its text before it drops structure.
 func TestFitShrinksBeforeSteppingDown(t *testing.T) {
 	t.Parallel()
-	lay := New(nil, nil, 8, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, nil)
+	lay := New(nil, nil, 8, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, config.Join{})
 	lay.SetSlotCounts(1, 0, 0)
-	lay.SetSpacerSlots([]bool{false}, nil, nil)
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities([]int{0}, nil, nil)
 	lay.SetSnapshot(0, 0, [][]module.Segment{
 		{{Content: module.Text{S: ">"}}, {Content: module.Text{S: "TITLETITLE", Shrink: 1}}}, // 11 columns
@@ -293,9 +293,9 @@ func TestFitShrinksBeforeSteppingDown(t *testing.T) {
 // segments, and order is the bar.truncate_priority to place them in.
 func setupSides(t *testing.T, w int, order []string, l, m, r []module.Segment) [3][]run {
 	t.Helper()
-	lay := New(nil, nil, w, config.BarSettings{Overflow: config.OverflowSettings{Priority: order, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, nil)
+	lay := New(nil, nil, w, config.BarSettings{Overflow: config.OverflowSettings{Priority: order, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, config.Join{})
 	lay.SetSlotCounts(1, 1, 1)
-	lay.SetSpacerSlots([]bool{false}, []bool{false}, []bool{false})
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities([]int{0}, []int{0}, []int{0})
 	for side, segs := range [3][]module.Segment{l, m, r} {
 		lay.SetSnapshot(side, 0, [][]module.Segment{segs})
@@ -378,9 +378,9 @@ func TestEndToEndElasticFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lay := New(nil, nil, 21, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, nil)
+	lay := New(nil, nil, 21, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, config.Join{})
 	lay.SetSlotCounts(0, 0, 1)
-	lay.SetSpacerSlots(nil, nil, []bool{false})
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities(nil, nil, []int{0})
 	lay.SetSnapshot(2, 0, w.Levels())
 

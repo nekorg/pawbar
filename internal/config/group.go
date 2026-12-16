@@ -74,20 +74,18 @@ type Group struct {
 	Side   int // 0 left, 1 middle, 2 right
 	Parent int // 0 if top-level, else enclosing Group.ID
 	Depth  int
-	// Gap is the group's own gap; HasGap is set when the group names one,
-	// even an empty one, which puts its children flush.
-	Gap    GapSpec
-	HasGap bool
-	// GapPieces is Gap rendered in the group's style.
-	GapPieces []GapPiece
-	Padding   module.Padding
-	Style     vaxis.Style
-	Cursor    vaxis.MouseShape
-	Effects   *module.Effects
-	Tooltip   *module.TooltipSpec
-	On        map[string][]module.Action
-	Priority  int
-	Drawer    *DrawerConfig
+	// Spacing is the group's gap, separator and gap_hit over its parent's;
+	// Join is it rendered in the group's style.
+	Spacing  Spacing
+	Join     Join
+	Padding  module.Box
+	Style    vaxis.Style
+	Cursor   vaxis.MouseShape
+	Effects  *module.Effects
+	Tooltip  *module.TooltipSpec
+	On       map[string][]module.Action
+	Priority int
+	Drawer   *DrawerConfig
 
 	// contiguous leaf slot range [FirstSlot, LastSlot) on Side
 	FirstSlot int
@@ -98,7 +96,7 @@ type Group struct {
 }
 
 var groupAllowedKeys = []string{
-	"id", "modules", "gap", "padding",
+	"id", "modules", "gap", "separator", "gap_hit", "padding",
 	"fg", "bg", "bold", "dim", "italic", "underline", "blink", "reverse", "strikethrough",
 	"cursor", "effects", "tooltip", "text_size", "valign", "font", "priority", "on", "drawer",
 }
@@ -127,7 +125,9 @@ type groupScope struct {
 	parentID    int
 	depth       int
 	ancestors   []int
+	groupPads   []module.Box
 	style       module.Block
+	spacing     Spacing
 	priority    int
 	hasPriority bool
 	styleHash   string
@@ -193,14 +193,7 @@ func compileGroup(
 	}
 
 	g.Name, g.idNode = parseID(n, path, issues)
-	if gn := yamlx.Sub(n, "gap"); gn != nil {
-		g.HasGap = true
-		if !yamlx.IsNull(gn) {
-			if err := yamlx.Decode(gn, &g.Gap); err != nil {
-				issues.add(path+".gap", gn, "%s", yamlErr(err))
-			}
-		}
-	}
+	g.Spacing = decodeSpacing(n, path, issues).Over(scope.spacing)
 
 	childHasPri := scope.hasPriority
 	childPri := scope.priority
@@ -224,7 +217,8 @@ func compileGroup(
 	inheritedStyle := ownStyle.Over(scope.style)
 	resolvedStyle := inheritedStyle.Over(theme.block)
 	g.Style = resolvedStyle.Style()
-	g.GapPieces = g.Gap.Pieces(resolvedStyle, theme.vars)
+	g.Join = g.Spacing.Resolve(resolvedStyle, theme.vars)
+	g.Join.GapStyle = vaxis.Style{Background: inheritedStyle.Style().Background}
 	g.Cursor = resolvedStyle.Shape()
 
 	if dn := yamlx.Sub(n, "drawer"); dn != nil {
@@ -261,7 +255,9 @@ func compileGroup(
 		parentID:    gid,
 		depth:       scope.depth + 1,
 		ancestors:   append(slices.Clone(scope.ancestors), gid),
+		groupPads:   append(slices.Clip(scope.groupPads), g.Padding),
 		style:       inheritedStyle,
+		spacing:     g.Spacing,
 		priority:    childPri,
 		hasPriority: childHasPri,
 		styleHash:   scope.childHash(styleTag),

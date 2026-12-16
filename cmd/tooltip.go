@@ -187,8 +187,7 @@ func toWireTooltip(tip *module.TooltipContent) wire.TooltipData {
 	return wire.TooltipData{
 		Lines:    lines,
 		MaxWidth: tip.MaxWidth,
-		PadX:     tip.PadX,
-		PadY:     tip.PadY,
+		Pad:      wirePad(tip.Padding),
 	}
 }
 
@@ -235,4 +234,22 @@ func compileTooltipTheme(base config.MenuTheme, tip *module.TooltipContent) wire
 		t.Effects = serializeMenuEffects(tip.Effects)
 	}
 	return t
+}
+
+// wirePad splits a padding box into the cell sides the panel draws and the
+// px sides kitty pads.
+func wirePad(b module.Box) wire.Pad {
+	var p wire.Pad
+	side := func(l module.Length, cells, px *int) {
+		if l.Px {
+			*px = max(l.Value, 0)
+		} else {
+			*cells = max(l.Value, 0)
+		}
+	}
+	side(b.Top, &p.Top, &p.PxTop)
+	side(b.Right, &p.Right, &p.PxRight)
+	side(b.Bottom, &p.Bottom, &p.PxBottom)
+	side(b.Left, &p.Left, &p.PxLeft)
+	return p
 }

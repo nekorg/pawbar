@@ -20,71 +20,22 @@ import (
 const (
 	DefaultTooltipDelay    = 250 * time.Millisecond
 	DefaultTooltipMaxWidth = 48
-	DefaultTooltipPadX     = 1
-	DefaultTooltipPadY     = 0
 )
 
-// TooltipPadding holds inner cell padding for a floating tooltip panel.
-type TooltipPadding struct {
-	X int
-	Y int
-}
-
-// UnmarshalYAML accepts a single int, [x, y], or {x, y}.
-func (p *TooltipPadding) UnmarshalYAML(n ast.Node) error {
-	switch yamlx.KindOf(n) {
-	case yamlx.Scalar, yamlx.Null:
-		var v int
-		if err := yamlx.Decode(n, &v); err != nil {
-			return err
-		}
-		if v < 0 {
-			return fmt.Errorf("tooltip padding cannot be negative, got %d", v)
-		}
-		p.X, p.Y = v, v
-		return nil
-	case yamlx.Seq:
-		var vals []int
-		if err := yamlx.Decode(n, &vals); err != nil {
-			return err
-		}
-		if len(vals) != 2 {
-			return fmt.Errorf("tooltip padding list must have 2 elements [x, y], got %d", len(vals))
-		}
-		if vals[0] < 0 || vals[1] < 0 {
-			return fmt.Errorf("tooltip padding cannot be negative")
-		}
-		p.X, p.Y = vals[0], vals[1]
-		return nil
-	case yamlx.Map:
-		var m struct {
-			X int `yaml:"x"`
-			Y int `yaml:"y"`
-		}
-		if err := yamlx.Decode(n, &m); err != nil {
-			return err
-		}
-		if m.X < 0 || m.Y < 0 {
-			return fmt.Errorf("tooltip padding cannot be negative")
-		}
-		p.X, p.Y = m.X, m.Y
-		return nil
-	default:
-		return fmt.Errorf("tooltip padding must be an integer, [x, y], or {x, y}")
-	}
-}
+// DefaultTooltipPadding is a cell either side of the text.
+var DefaultTooltipPadding = Box{Left: Length{Value: 1}, Right: Length{Value: 1}}
 
 // TooltipSpec configures a floating hover tooltip on a module block or group.
 type TooltipSpec struct {
-	Format   *Format         `yaml:"format"`
-	Delay    *Duration       `yaml:"delay"`
-	MaxWidth *int            `yaml:"max_width"`
-	Padding  *TooltipPadding `yaml:"padding"`
-	Fg       *Color          `yaml:"fg"`
-	Bg       *Color          `yaml:"bg"`
-	Opacity  *float64        `yaml:"opacity"`
-	Effects  *Effects        `yaml:"effects"`
-	Clear    bool            `yaml:"-"`
+	Format   *Format   `yaml:"format"`
+	Delay    *Duration `yaml:"delay"`
+	MaxWidth *int      `yaml:"max_width"`
+	Padding  *Box      `yaml:"padding"`
+	Fg       *Color    `yaml:"fg"`
+	Bg       *Color    `yaml:"bg"`
+	Opacity  *float64  `yaml:"opacity"`
+	Effects  *Effects  `yaml:"effects"`
+	Clear    bool      `yaml:"-"`
 }
 
 // Formatter returns the tooltip's format, or nil.
@@ -123,14 +74,14 @@ func (t *TooltipSpec) UnmarshalYAML(n ast.Node) error {
 		return fmt.Errorf("tooltip must be a format string, false, or mapping")
 	}
 	type rawTooltip struct {
-		Format   *Format         `yaml:"format"`
-		Delay    *Duration       `yaml:"delay"`
-		MaxWidth *int            `yaml:"max_width"`
-		Padding  *TooltipPadding `yaml:"padding"`
-		Fg       *Color          `yaml:"fg"`
-		Bg       *Color          `yaml:"bg"`
-		Opacity  *float64        `yaml:"opacity"`
-		Effects  *Effects        `yaml:"effects"`
+		Format   *Format   `yaml:"format"`
+		Delay    *Duration `yaml:"delay"`
+		MaxWidth *int      `yaml:"max_width"`
+		Padding  *Box      `yaml:"padding"`
+		Fg       *Color    `yaml:"fg"`
+		Bg       *Color    `yaml:"bg"`
+		Opacity  *float64  `yaml:"opacity"`
+		Effects  *Effects  `yaml:"effects"`
 	}
 	var raw rawTooltip
 	if err := yamlx.Decode(n, &raw); err != nil {
@@ -151,6 +102,9 @@ func (t *TooltipSpec) UnmarshalYAML(n ast.Node) error {
 	}
 	if raw.MaxWidth != nil && *raw.MaxWidth < 1 {
 		return fmt.Errorf("tooltip.max_width must be at least 1, got %d", *raw.MaxWidth)
+	}
+	if raw.Padding != nil && raw.Padding.Negative() {
+		return fmt.Errorf("tooltip.padding cannot be negative")
 	}
 	if raw.Opacity != nil && (*raw.Opacity < 0 || *raw.Opacity > 1) {
 		return fmt.Errorf("tooltip.opacity must be between 0 and 1, got %v", *raw.Opacity)
@@ -182,7 +136,7 @@ type TooltipContent struct {
 	Lines      [][]TooltipSpan
 	Delay      time.Duration
 	MaxWidth   int
-	PadX, PadY int
+	Padding    Box
 	HasFg      bool
 	Fg         uint32
 	HasBg      bool
@@ -216,7 +170,7 @@ func (a *TooltipContent) Equal(b *TooltipContent) bool {
 		return false
 	}
 	if a.Delay != b.Delay || a.MaxWidth != b.MaxWidth ||
-		a.PadX != b.PadX || a.PadY != b.PadY ||
+		a.Padding != b.Padding ||
 		a.HasFg != b.HasFg || a.Fg != b.Fg ||
 		a.HasBg != b.HasBg || a.Bg != b.Bg ||
 		a.HasOpacity != b.HasOpacity || a.Opacity != b.Opacity ||
@@ -292,8 +246,7 @@ func RenderTooltip(spec *TooltipSpec, data P, vars map[string]string) (*TooltipC
 		Lines:    lines,
 		Delay:    DefaultTooltipDelay,
 		MaxWidth: DefaultTooltipMaxWidth,
-		PadX:     DefaultTooltipPadX,
-		PadY:     DefaultTooltipPadY,
+		Padding:  DefaultTooltipPadding,
 		Effects:  spec.Effects,
 	}
 	if spec.Delay != nil {
@@ -303,7 +256,7 @@ func RenderTooltip(spec *TooltipSpec, data P, vars map[string]string) (*TooltipC
 		out.MaxWidth = *spec.MaxWidth
 	}
 	if spec.Padding != nil {
-		out.PadX, out.PadY = spec.Padding.X, spec.Padding.Y
+		out.Padding = *spec.Padding
 	}
 	if spec.Fg != nil {
 		if rgb, ok := colorToRGB24(spec.Fg.Go()); ok {

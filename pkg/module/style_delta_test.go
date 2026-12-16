@@ -189,7 +189,7 @@ tooltip:
 	if tip.Lines[1][0].Text != "68% on Headphones" || tip.Lines[1][0].Attr&uint8(vaxis.AttrDim) == 0 {
 		t.Errorf("line 1 = %#v", tip.Lines[1])
 	}
-	if tip.Delay != 150*time.Millisecond || tip.MaxWidth != 32 || tip.PadX != 1 || tip.PadY != 2 {
+	if tip.Delay != 150*time.Millisecond || tip.MaxWidth != 32 || tip.Padding != (Box{Top: Length{Value: 1}, Right: Length{Value: 2}, Bottom: Length{Value: 1}, Left: Length{Value: 2}}) {
 		t.Errorf("unexpected dims/delay: %+v", tip)
 	}
 	if !tip.HasBg || tip.Bg != 0x11111b || !tip.HasOpacity || tip.Opacity != 0.92 {

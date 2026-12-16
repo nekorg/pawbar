@@ -115,7 +115,7 @@ func (r *listRenderer) draw(st *listState) {
 			r.win.Println(y, vaxis.Segment{Text: blank, Style: base})
 		}
 	}
-	padY := max(r.theme.PadY, 0)
+	padY := max(r.theme.Pad.Top, 0)
 	for i := range st.items {
 		it := &st.items[i]
 		if it.Separator {
@@ -128,8 +128,8 @@ func (r *listRenderer) draw(st *listState) {
 
 func (r *listRenderer) drawSeparator(winRow int) {
 	w, _ := r.win.Size()
-	padX := max(r.theme.PadX, 0)
-	inner := max(w-2*padX, 0)
+	padX := max(r.theme.Pad.Left, 0)
+	inner := max(w-r.theme.Pad.X(), 0)
 	style := r.baseStyle()
 	if r.theme.HasSep {
 		style.Foreground = vaxis.HexColor(r.theme.SeparatorFg)
@@ -221,10 +221,10 @@ func (r *listRenderer) drawItem(it *wire.Item, row, winRow int, st *listState) {
 
 	// Background first so the highlight spans the full row.
 	w, _ := r.win.Size()
-	padX := max(r.theme.PadX, 0)
+	padX := max(r.theme.Pad.Left, 0)
 	r.win.Println(winRow, vaxis.Segment{Text: strings.Repeat(" ", w), Style: style})
 
-	inner := max(w-2*padX, 0)
+	inner := max(w-r.theme.Pad.X(), 0)
 	if inner > 0 {
 		r.win.New(padX, winRow, inner, 1).Println(0, vaxis.Segment{Text: gutterText(it) + it.Label, Style: style})
 	}

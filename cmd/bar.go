@@ -18,6 +18,7 @@ import (
 	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/pkg/menus"
+	"github.com/nekorg/pawbar/pkg/module"
 	"github.com/rs/zerolog"
 	"go.rockorager.dev/vaxis"
 )
@@ -165,16 +166,30 @@ func barOptions(output string, bar config.BarSettings) []katnip.Option {
 	if output != unpinned {
 		opts = append(opts, katnip.WithOutput(output))
 	}
-	return append(opts, barGeometry(bar)...)
+	// the cell size is not known yet: cell margins start at 0 and the bar
+	// loop sets them once kitty reports it
+	return append(opts, barGeometry(bar, marginPx(bar.Layout.Margin, 0, 0))...)
+}
+
+// marginPx is a margin box in logical px, [top, right, bottom, left]. cell
+// sides need the cell size, and are 0 without it.
+func marginPx(m module.Box, cw, ch float64) [4]int {
+	side := func(l module.Length, c float64) int {
+		if l.Px {
+			return l.Value
+		}
+		return int(math.Round(float64(l.Value) * c))
+	}
+	return [4]int{side(m.Top, ch), side(m.Right, cw), side(m.Bottom, ch), side(m.Left, cw)}
 }
 
 // barGeometry is the part of the bar's panel a config reload can change.
-func barGeometry(bar config.BarSettings) []katnip.Option {
+func barGeometry(bar config.BarSettings, margin [4]int) []katnip.Option {
 	h := max(bar.Layout.Height.Value, 1)
 	vertical := bar.Layout.Edge == "left" || bar.Layout.Edge == "right"
 	opts := []katnip.Option{
 		katnip.WithEdge(bar.KatnipEdge()),
-		katnip.WithMargins(bar.Layout.Margin.Top, bar.Layout.Margin.Right, bar.Layout.Margin.Bottom, bar.Layout.Margin.Left),
+		katnip.WithMargins(margin[0], margin[1], margin[2], margin[3]),
 	}
 	// the other axis is reset to 0 so an edge change does not keep the old size
 	switch {
@@ -249,11 +264,11 @@ func applyBarSpacing(p *katnip.Panel, scale float64, bar config.BarSettings, sz 
 	_ = p.SetSpacing(katnip.PadTop(padPt), katnip.PadBottom(padPt))
 }
 
-func applyBarPanelGeometry(p *katnip.Panel, prev, next config.BarSettings) {
+func applyBarPanelGeometry(p *katnip.Panel, prev, next config.BarSettings, margin [4]int) {
 	if prev.Layout.Edge == next.Layout.Edge && prev.Layout.Margin == next.Layout.Margin &&
 		prev.Layout.Height.Equal(next.Layout.Height) && prev.Layout.ExclusiveZone.Equal(next.Layout.ExclusiveZone) &&
 		prev.Layout.Rows == next.Layout.Rows {
 		return
 	}
-	_ = p.Configure(barGeometry(next)...)
+	_ = p.Configure(barGeometry(next, margin)...)
 }

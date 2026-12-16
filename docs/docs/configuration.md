@@ -42,7 +42,9 @@ bar:
     rows: 1
     margin: 0
     exclusive_zone: auto
-    gap: ""
+    gap: 0
+    separator: ""
+    gap_hit: 1
   overflow:
     priority: [right, left, middle]
     ellipsis: "…"
@@ -86,26 +88,45 @@ Where the bar sits and how big it is.
 | `edge` | `top` | `top`, `bottom`, `left` or `right` |
 | `height` | `rows` | thickness in cells (`2`) or logical pixels (`"36px"`) |
 | `rows` | `1` | logical cell rows, 1 to 8 |
-| `margin` | `0` | offset from the monitor edges in logical pixels: one int for every side, or `{top, bottom, left, right}` |
+| `margin` | `0` | distance from the monitor edges, in [cells or pixels](#lengths-and-boxes) |
 | `exclusive_zone` | `auto` | space the compositor reserves for the bar: `auto`, `none`, or an int |
-| `gap` | `""` | inserted between adjacent non-empty modules on a side: text, or `{format, fg, bg, ...}` |
+| `gap` | `0` | empty space between adjacent modules on a side |
+| `separator` | `""` | divider between them, plain text or a styled [separator](#separators-and-gaps) |
+| `gap_hit` | `1` | fraction of the join claimed by its two neighbors for pointer events |
 
-`gap` saves spelling one out between every pair; empty keeps modules
-flush. Automatic gaps are layout, not modules: they never land at a side's
-edge, never next to an explicit [`gap` entry](#separators-and-gaps), and
-they take `theme.defaults` styling. For anything fancier, write the join
-out.
+### Lengths and boxes
 
-The mapping form styles it: `format` plus the color and attribute keys of
-a [block](#blocks), nothing else, and no placeholders, since a gap has no
-data. With [neighbor colors](#neighbor-colors) that is a powerline in one
-line:
+**A bare integer counts cells.** `2` and `"2c"` mean the same thing.
+Write `"6px"` for six logical pixels. Horizontal cells are columns,
+vertical cells are rows. They are seldom square.
 
-```yaml
-bar:
-  layout:
-    gap: { format: "\ue0b0", fg: "@prev", bg: "@next" }
-```
+`padding` buys room inside the background. `bar.layout.margin` leaves
+room between the panel and the monitor edges. Both take the same
+nonnegative lengths in CSS order. Mix units as you deem fit.
+
+| spelling | sides |
+|---|---|
+| `2` or `[2]` | all four |
+| `[0, 2]` | vertical, horizontal |
+| `[1, "6px", 0]` | top, horizontal, bottom |
+| `[1, 2, 3, 4]` | top, right, bottom, left |
+| `{x: 2, y: 0, left: "4px"}` | `x` sets left and right, `y` sets top and bottom. Named sides win. |
+
+In the bar, text and plain backgrounds occupy whole cells. A positive
+pixel length rounds up. Effects can use the exact pixel boundary.
+Vertical padding comes out of the available height. Images use the
+remaining pixels, text uses whole rows and `valign` positions it in
+what remains. One row of text on a one-row bar has nowhere the hell
+to go. pawbar logs that once at runtime. Leave an image no height, or
+multi-row text no rows, and it disappears. Menu and tooltip panels
+take pixel padding directly.
+
+::: warning Upgrading
+Two changes are silent. **`[a, b]` now means vertical, horizontal**
+everywhere. For the old left/right pair write `{left: a, right: b}`.
+For the old menu or tooltip pair write `[b, a]`. **Bare margins now
+count cells.** To keep an eight-pixel margin, write `margin: "8px"`.
+:::
 
 ## `overflow`
 
@@ -228,8 +249,9 @@ theme:
       hover: { bold: true }    # every module's hover
   modules:
     ws:                        # every ws, on every bar
-      states:
-        active: { bg: "@accent" }
+      item:
+        states:
+          active: { bg: "@accent" }
   menus:
     bg: "#1a1b26"
     states:
@@ -243,8 +265,8 @@ theme:
   [neighbor colors](#neighbor-colors).
 - `defaults`: a [block](#blocks) applied to every module, plus per-state
   blocks under `states:`.
-- `modules`: the same, per module name. Block keys and `states:` only;
-  options (`tick`, `monitor`, ...) belong to entries, and `group` is not a
+- `modules`: the same, per module name, plus [`item:`](#item-gaps) on
+  `ws` and `tray`. Module options (`tick`, `monitor`, ...) belong to entries, and `group` is not a
   module, so `modules.group` is an error. A [`when:` state](#data-states)
   goes here rather than in `defaults`, since only a named module has data
   to test.
@@ -257,7 +279,7 @@ theme:
 | `bg`, `fg` | item colors; `bg` also fills the panel |
 | `bold`, `italic`, `underline`, `dim` | item attributes |
 | `opacity` | panel background opacity, `0` to `1`; unset takes `background_opacity` from your `kitty.conf` |
-| `padding` | cell padding inside the panel: int, `[x, y]`, or `{x, y}` |
+| `padding` | [padding](#lengths-and-boxes) inside the panel, e.g. `["4px", "8px"]` |
 | `effects` | shader effects over menu panels |
 | `states.hover`, `states.pressed`, `states.disabled` | item style in that state, over the base |
 | `separator.fg` | separator row color |
@@ -297,13 +319,13 @@ takes the same keys as the root document and applies over it:
 
 ```yaml
 bar:
-  layout: { gap: " " }
+  layout: { gap: 1 }
 left:  [ws, window]
 right: [volume, clock]
 
 outputs:
   HDMI-A-1:
-    bar: { layout: { gap: "  " } }   # merged key by key
+    bar: { layout: { gap: 2 } }   # merged key by key
     right: [clock]                   # replaces the side
     middle:                          # empty: clears the side
 ```
@@ -332,7 +354,7 @@ mapping, or `name: "text"`, which is shorthand for `name: {format: "text"}`:
 ```yaml
 left:
   - ws
-  - gap: " │ "
+  - join: {gap: 1, separator: "│"}
 middle:
   - clock:
       format: "{time:%H:%M}"
@@ -344,47 +366,85 @@ What each module offers is in the [module reference](/docs/modules).
 
 ## Separators and gaps
 
-[`bar.layout.gap`](#layout) covers the usual case: the same breathing room
-between every pair. Where one join should differ, write a `gap` entry and
-it wins there:
+**`gap` is empty space.** The parent supplies its background. With a
+`separator` you get `A gap separator gap B`, with the full gap on
+*each* side. Without one you get `A gap B`. A negative gap overwrites
+the preceding cells. The later drawing wins.
+
+A separator takes text, or a mapping of `format`, colors, attributes and
+`padding`. It has no data for placeholders. A powerline divider needs
+only the [neighbor colors](#neighbor-colors).
 
 ```yaml
+bar:
+  layout:
+    separator: {format: "\ue0b0", fg: "@prev", bg: "@next"}
+```
+
+For one exception, put a **`join`** between the entries. It inherits
+each key you leave out. A length sets `gap`, other text sets `separator`.
+
+```yaml
+bar:
+  layout: {gap: 1}
 right:
   - cpu
-  - gap: ""          # cpu and ram flush together
+  - join: 0
   - ram
-  - gap: " │ "       # a divider instead of the usual gap
+  - join: "6px"
+  - disk
+  - join: "│"
   - clock
 ```
 
-An automatic gap is never added next to an explicit one, so an entry
-replaces it at that join instead of doubling up. `gap` takes block keys
-like any module: `- gap: { format: " │ ", fg: "@cool" }`.
+`- join: {gap: 0, separator: ""}` cancels both, whatever the parent
+says. Use `separator: "2"` to draw a literal 2. The old `sep`, `space`
+and `gap` entries are gone. Move text or a mapping from a container's
+old `gap` to `separator`, or count the blanks and give `gap` the number.
 
-A module with nothing to show (mpris with no player, an empty tray) takes
-no room, and a separator left facing only empty modules goes with it, so
-no stranded `│` hangs off the end of a side. A separator at the very edge
-of a side stays: it divides that side from the rest of the bar.
+`gap_hit` ranges from `0` to `1`. At `1` the neighbors split the
+entire join, divider and all. At `0.5` each gets the nearest quarter.
+At `0` neither gets a damn thing. The pointer distinguishes two halves
+of a cell.
+
+An empty module takes no room. A join facing only empty modules goes
+with them. A join written at the very edge of a side stays there.
 
 ### Item gaps
 
-Modules that draw a row of things (`ws`, `tray`) take a `gap` of their
-own, which goes between those things and never at the ends. It reads like
-a group's `gap`, which goes between the group's children:
+`ws` and `tray` have two boxes apiece. The module encloses the whole
+row. **`item` styles one workspace or icon.** Set `gap`, `separator`
+and `gap_hit` on the module to space its items. These use the module's
+own defaults, independently of the bar and enclosing groups. Empty
+items get no gap. `@prev` and `@next` have no business in an item
+separator, whose neighbors are both the same module.
 
 ```yaml
-- ws:
-    gap: "\ue0b3"                     # thin dividers between workspaces
-- tray:
-    gap: { format: " · ", fg: "@thin" }
+left:
+  - ws:
+      padding: [0, 2]
+      gap: 1
+      format: "{name}"
+      item:
+        padding: [0, 1]
+        effects: {spring: false}
+        states:
+          active: {bold: true}
+          hover: {underline: true}
+  - tray:
+      item: {padding: "5px"}
 ```
 
-The forms are the same as [`bar.layout.gap`](#layout): text, or a mapping
-of `format` and style keys, drawn over the entry's own colors. `@prev` and
-`@next` are refused: inside a module the neighbors are the module itself.
-An item that draws nothing gets no gap, and a module that draws one thing
-never shows it. It is set on the entry or in shipped defaults, not in
-states.
+Module padding wraps the lot once. Its background and effects span
+the row, gaps included. Each item inherits the module's colors,
+format, cursor, tooltip and font. It gets its own padding and effects.
+Use `item.bg` to paint over the module background.
+
+`item` takes [block keys](#blocks) and `states`. Options and bindings
+stay on the module. Put workspace states such as `active` under
+`item.states` and attached effects such as `spring` under `item.effects`.
+Theme them in `theme.modules.ws.item` or `theme.modules.tray.item`.
+`theme.defaults` applies to the module alone.
 
 ## Groups and drawers
 
@@ -395,8 +455,8 @@ tooltip, bindings and effects. Groups nest.
 right:
   - group:
       bg: "#24283b"
-      padding: 1
-      gap: " "
+      padding: [0, 1]
+      gap: 1
       modules:
         - cpu
         - ram
@@ -407,7 +467,7 @@ right:
 |---|---|
 | `modules` | the entries inside, required |
 | `id` | a unique name; also a target for `pawbar dev preview --hover` and friends |
-| `gap` | gap between the group's children, instead of `bar.layout.gap`; same forms |
+| `gap`, `separator`, `gap_hit` | [spacing](#separators-and-gaps) between children, inherited key by key from the enclosing group or side |
 | `padding` | room inside the group's edges; see [Blocks](#blocks) |
 | style keys | `fg`, `bg`, the attributes, `cursor`, `text_size`, `valign`, `font`: inherited by the children |
 | `effects`, `tooltip`, `on`, `priority` | apply to the group as a whole |
@@ -445,8 +505,9 @@ You control the whole layer:
 - ws:
     on:
       left: ~            # unbind a shipped binding
-    states:
-      active: ~          # drop a shipped state's styling
+    item:
+      states:
+        active: ~        # drop a shipped state's styling
 
 - clock: { defaults: false }   # start this entry from nothing
 ```
@@ -466,7 +527,7 @@ Every key is optional; unset keys inherit from the layer below.
 | `fg`, `bg` | colors: CSS names, `#hex`, `rgb(r,g,b)`, `@var` |
 | `bold`, `dim`, `italic`, `underline`, `blink`, `reverse`, `strikethrough` | booleans |
 | `format` | [format string](#format-strings), or a list from widest to most [compact](#compact-formats) |
-| `padding` | horizontal room: cells (`1`) or pixels (`"6px"`), `[left, right]`, or `{left, right, x}` |
+| `padding` | [space inside the box](#lengths-and-boxes) on all four sides, e.g. `[0, "6px"]` |
 | `cursor` | pointer shape on hover ([CSS cursor names](https://developer.mozilla.org/en-US/docs/Web/CSS/cursor)) |
 | `tooltip` | hover tooltip; see [Tooltips](#tooltips) |
 | `effects` | shader effects; see [Shader effects](/docs/effects#configuring-effects) |
@@ -490,14 +551,14 @@ Block keys go at the top level of an entry:
 
 `@prev` and `@next` are the background of whatever sits before or after,
 which is how separators blend into both sides without hardcoding a color
-per join. They work in `fg` and `bg`, in gap entries and `bar.layout.gap`,
+per join. They work in `fg` and `bg`, in `join` entries and `bar.layout.separator`,
 and in inline tags:
 
 ```yaml
 right:
-  - gap: { format: "\ue0b2", fg: "@next", bg: "@prev" }
+  - join: {separator: {format: "\ue0b2", fg: "@next", bg: "@prev"}}
   - cpu: { bg: "#3b4261" }
-  - gap: { format: "\ue0b2", fg: "@next", bg: "@prev" }
+  - join: {separator: {format: "\ue0b2", fg: "@next", bg: "@prev"}}
   - clock: { bg: "@accent", fg: "@black" }
 ```
 
@@ -699,7 +760,7 @@ group. A string is its format; `false` removes an inherited one.
 | `format` | | what it shows, with the module's placeholders |
 | `delay` | `250ms` | hover time before it opens |
 | `max_width` | `48` | wrap width in cells |
-| `padding` | `{x: 1, y: 0}` | cell padding: int, `[x, y]`, or `{x, y}` |
+| `padding` | `{x: 1, y: 0}` | [padding](#lengths-and-boxes) inside the tooltip, e.g. `"6px"` |
 | `fg`, `bg`, `opacity` | `theme.menus` | colors and background opacity |
 | `effects` | | shader effects on the tooltip panel |
 
@@ -730,12 +791,10 @@ changes the refresh rate while it is active.
       left: { cycle: [full] }
 ```
 
-`hover` (pointer over the module) and `pressed` (button held) always
-exist. In a module made of items, a workspace in `ws` or an icon in
-`tray`, their styling lands only on the item under the pointer, so
-hovering workspace 4 doesn't light up 5. Option overrides in them, the
-`on: hover` binding and the module's own hover hook still apply to the
-whole module.
+`hover` and `pressed` on the module cover the whole module. Put them in
+[`item.states`](#item-gaps) to light up just the workspace or tray
+icon under the pointer. The `on: hover` binding and the module's hover
+hook still apply to the whole module.
 
 ### Data states
 
@@ -751,6 +810,10 @@ state:
     states:
       loud: { when: "vol > 100 && !states.muted", bold: true }
 ```
+
+On `ws` and `tray`, a module-level `when:` sees only `states`, including
+user states, `hover` and `pressed`. Test workspace data such as
+`windows > 0` under `item.states`.
 
 A placeholder the module doesn't have right now makes the expression
 false; a result that isn't `true` or `false` is logged once and the state

@@ -19,7 +19,7 @@ import (
 // what the terminal makes of the text.
 func TestComplexTextFallsBackToPlainCells(t *testing.T) {
 	t.Parallel()
-	lay := New(nil, nil, 200, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}}, nil)
+	lay := New(nil, nil, 200, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}}, config.Join{})
 
 	const text = "ab हिन्दी cd"
 	cells := lay.textToCells(text, vaxis.Style{}, Hit{}, true, false)
@@ -40,7 +40,7 @@ func TestComplexTextFallsBackToPlainCells(t *testing.T) {
 // still gets the ellipsis the terminal draws.
 func TestEllipsisStaysPlainWithoutARun(t *testing.T) {
 	t.Parallel()
-	lay := New(nil, nil, 200, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}}, nil)
+	lay := New(nil, nil, 200, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}}, config.Join{})
 
 	cells := lay.textToCells("abcdef", vaxis.Style{}, Hit{}, true, false)
 	got := lay.withEllipsisAfter(cells)

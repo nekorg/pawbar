@@ -110,7 +110,7 @@ func (m *tooltipMgr) loop() {
 				}
 			} else {
 				w, h := tooltipDims(data)
-				_, _, geo := m.m.clampTooltip(at, w, h)
+				_, _, geo := m.m.clampTooltip(at, w, h, data.Pad)
 				if cur != nil && !cur.isClosed() {
 					// warm-glide reuse: update content, theme, and anchor in place
 					if err := cur.send(wire.Msg{
@@ -325,15 +325,13 @@ func tooltipLineWidth(line []wire.TooltipSpan) int {
 }
 
 func tooltipDims(data wire.TooltipData) (int, int) {
-	padX := max(data.PadX, 0)
-	padY := max(data.PadY, 0)
 	wrapped := wrapTooltipLines(data.Lines, data.MaxWidth)
 	w := 1
 	for _, line := range wrapped {
 		w = max(w, tooltipLineWidth(line))
 	}
 	h := max(len(wrapped), 1)
-	return w + 2*padX, h + 2*padY
+	return w + data.Pad.X(), h + data.Pad.Y()
 }
 
 // tooltipApp is the child-side passive floating tooltip renderer running inside
@@ -374,8 +372,8 @@ func tooltipApp(s *Session) int {
 				}
 			}
 		}
-		padX := max(data.PadX, 0)
-		padY := max(data.PadY, 0)
+		padX := max(data.Pad.Left, 0)
+		padY := max(data.Pad.Top, 0)
 		for i, line := range wrapped {
 			row := padY + i
 			if row >= h {

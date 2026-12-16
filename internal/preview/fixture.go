@@ -255,9 +255,6 @@ func (m *fixtureModule) Render(w *module.Writer[module.P]) {
 			}
 			switch {
 			case seg.Icon != "":
-				if i > 0 {
-					w.Raw(" ")
-				}
 				img := synthIcon(seg.Icon)
 				w.Icon(img, "fixture:"+m.name+":"+seg.Icon+":"+strconv.Itoa(i), 2, opts...)
 			case seg.Raw != "":

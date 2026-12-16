@@ -13,6 +13,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"math"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -272,77 +273,110 @@ func (r *runner) settle() {
 	r.eng.log.Warn().Str("module", r.in().Name).Msg("state churn: OnState kept flipping states, giving up")
 }
 
+func (r *runner) block(t *config.Table, states []string, data module.P) module.Block {
+	on, err := t.WhenStates(states, data)
+	if err != nil {
+		r.warnEffect("when\x00"+err.Error(), "%v", err)
+	}
+	if len(on) > 0 {
+		states = append(slices.Clone(states), on...)
+	}
+	return t.ResolveBlock(states)
+}
+
 func (r *runner) render() {
 	if r.broken.Load() {
 		r.publish(r.chipSegments())
 		return
 	}
 	seenCfgFx := map[string]bool{}
+	t := r.in().Table
+	it := t.Item()
+	// an item module's own box: its states reach all of it, hover with the
+	// pointer anywhere on it
+	var box module.Block
+	if it != nil {
+		box = r.block(t, r.active, nil)
+	}
 	resolve := func(extra []string, region string, data module.P) module.Resolved {
-		t := r.in().Table
 		states := r.segmentStates(region)
 		if len(extra) > 0 {
 			states = append(slices.Clone(states), extra...)
 		}
-		on, err := t.WhenStates(states, data)
-		if err != nil {
-			r.warnEffect("when\x00"+err.Error(), "%v", err)
+		wt := t
+		if it != nil {
+			wt = it
 		}
-		if len(on) > 0 {
-			states = append(slices.Clone(states), on...)
+		b := r.block(wt, states, data)
+		if it != nil {
+			b = b.Over(box.ForItems())
 		}
-		b := t.ResolveBlock(states)
-		var maps map[string]map[string]any
-		if t.UsesMaps() {
-			maps = b.Maps.Env()
-		}
-		var applyFx func([]module.Applied, module.P) []module.Applied
-		if b.Effects != nil {
-			fx := b.Effects
-			applyFx = func(segFx []module.Applied, data module.P) []module.Applied {
-				return r.applyBlockEffects(fx, segFx, data, seenCfgFx)
-			}
-		}
-		var ts vaxis.TextSize
-		if b.TextSize != nil {
-			ts = b.TextSize.Go()
-		}
-		var va module.VAlign
-		if b.VAlign != nil {
-			va = *b.VAlign
-		}
-		fnt := b.Font
-		if fnt == nil {
-			fnt = r.eng.DefaultFont()
-		}
-		return module.Resolved{
-			Style:        b.Style(),
-			Shape:        b.Shape(),
-			Padding:      b.Pad(),
-			Formatter:    b.Formatter(),
-			ApplyEffects: applyFx,
-			Glow:         b.Effects.GlowSpec(),
-			Tooltip:      b.Tooltip,
-			Vars:         r.eng.Vars(),
-			Maps:         maps,
-			TextSize:     ts,
-			VAlign:       va,
-			Font:         fnt,
-		}
+		return r.resolved(b, seenCfgFx)
 	}
 	w := module.NewWriterCore(resolve)
-	if gap := r.in().Gap; len(gap) > 0 {
-		base := resolve(nil, "", nil)
-		segs := make([]module.Segment, len(gap))
-		for i, p := range gap {
-			segs[i] = module.Segment{
-				Style: p.Style, Shape: base.Shape, Content: module.Text{S: p.Text},
-				TextSize: base.TextSize, VAlign: base.VAlign, Font: base.Font,
-			}
+	if it != nil {
+		rb := r.resolved(box, seenCfgFx)
+		var fx []module.Applied
+		if rb.ApplyEffects != nil {
+			fx = rb.ApplyEffects(nil, nil)
 		}
-		w.SetGap(segs)
+		w.SetFrame(rb, fx)
+	}
+	if j := r.in().Items; !j.Empty() {
+		base := box
+		if it == nil {
+			base = t.ResolveBlock(r.active)
+		}
+		j.GapStyle.Background = base.Style().Background
+		w.SetGap([]module.Segment{{Content: j, Shape: base.Shape()}})
 	}
 	r.mod.Render(w)
+	r.finishRender(w, seenCfgFx)
+}
+
+// resolved turns a block into what the writer styles with.
+func (r *runner) resolved(b module.Block, seenCfgFx map[string]bool) module.Resolved {
+	var maps map[string]map[string]any
+	if r.in().Table.UsesMaps() || r.in().Table.Item().UsesMaps() {
+		maps = b.Maps.Env()
+	}
+	var applyFx func([]module.Applied, module.P) []module.Applied
+	if b.Effects != nil {
+		fx := b.Effects
+		applyFx = func(segFx []module.Applied, data module.P) []module.Applied {
+			return r.applyBlockEffects(fx, segFx, data, seenCfgFx)
+		}
+	}
+	var ts vaxis.TextSize
+	if b.TextSize != nil {
+		ts = b.TextSize.Go()
+	}
+	var va module.VAlign
+	if b.VAlign != nil {
+		va = *b.VAlign
+	}
+	fnt := b.Font
+	if fnt == nil {
+		fnt = r.eng.DefaultFont()
+	}
+	return module.Resolved{
+		Style:        b.Style(),
+		Shape:        b.Shape(),
+		Padding:      b.Pad(),
+		Formatter:    b.Formatter(),
+		ApplyEffects: applyFx,
+		Glow:         b.Effects.GlowSpec(),
+		Tooltip:      b.Tooltip,
+		Vars:         r.eng.Vars(),
+		Maps:         maps,
+		TextSize:     ts,
+		VAlign:       va,
+		Font:         fnt,
+	}
+}
+
+// finishRender publishes what w collected.
+func (r *runner) finishRender(w *module.WriterCore, seenCfgFx map[string]bool) {
 	r.prevCfgFx = seenCfgFx
 	if err := w.Err(); err != nil {
 		// a broken brace fails every frame; say it once per config
@@ -358,7 +392,80 @@ func (r *runner) render() {
 			r.eng.log.Error().Str("module", r.in().Name).Msgf("render: %s", line)
 		}
 	}
-	r.publish(w.Levels())
+	levels := w.Levels()
+	if len(levels) > 0 {
+		r.checkVPad(levels[0])
+	}
+	r.publish(levels)
+}
+
+// checkVPad says once when vertical padding can't do what it reads as:
+// text on a one-row bar can't move, and padding that eats every row or
+// the whole row height leaves nothing drawn.
+func (r *runner) checkVPad(segs []module.Segment) {
+	rows := int(r.eng.rows.Load())
+	var ch float64
+	if r.eng.env.CellSize != nil {
+		_, ch = r.eng.env.CellSize()
+	}
+	padded, hasText, hasImg := false, false, false
+	textRows, imgPx := 0, 0.0
+	groupRows, groupPx := 0, 0.0
+	for _, pad := range r.in().GroupPads {
+		groupRows += padRows(pad.Top, ch) + padRows(pad.Bottom, ch)
+		groupPx += padPx(pad.Top, ch) + padPx(pad.Bottom, ch)
+	}
+	for _, s := range segs {
+		pads := [4]module.Length{s.PadTop, s.PadBottom, s.BoxTop, s.BoxBottom}
+		if groupRows == 0 && pads == ([4]module.Length{}) {
+			continue
+		}
+		padded = true
+		n, px := groupRows, groupPx
+		for _, l := range pads {
+			n += padRows(l, ch)
+			px += padPx(l, ch)
+		}
+		switch c := s.Content.(type) {
+		case module.Image:
+			if c.Img != nil {
+				hasImg, imgPx = true, max(imgPx, px)
+			}
+		case module.Text:
+			if strings.TrimSpace(c.S) != "" {
+				hasText, textRows = true, max(textRows, n)
+			}
+		}
+	}
+	if !padded {
+		return
+	}
+	if hasText && rows <= 1 && !hasImg {
+		r.warnEffect("vpad\x00text", "vertical padding does nothing here: a one-row bar can't move text, only images")
+	}
+	if hasText && rows > 1 && rows-textRows <= 0 {
+		r.warnEffect("vpad\x00rows", "vertical padding takes all %d rows: the text is not drawn", rows)
+	}
+	if hasImg && ch > 0 && float64(rows)*ch-imgPx <= 0 {
+		r.warnEffect("vpad\x00img", "vertical padding takes the whole height: the image is not drawn")
+	}
+}
+
+func padPx(l module.Length, ch float64) float64 {
+	if l.Px {
+		return float64(max(l.Value, 0))
+	}
+	return float64(max(l.Value, 0)) * ch
+}
+
+func padRows(l module.Length, ch float64) int {
+	if !l.Px {
+		return max(l.Value, 0)
+	}
+	if l.Value <= 0 || ch <= 0 {
+		return min(max(l.Value, 0), 1)
+	}
+	return int(math.Ceil(float64(l.Value) / ch))
 }
 
 // cap on remembered warnings, in case messages carry changing values
@@ -642,6 +749,26 @@ func (h host) Monitor() module.Monitor {
 		return module.Monitor{}
 	}
 	return h.r.eng.env.Monitor()
+}
+
+func (h host) IconBox(span int, region string) int {
+	if h.r.eng.env.IconBox == nil {
+		return 0
+	}
+	r := h.r
+	t := r.in().Table
+	pads := []module.Box{r.block(t, r.active, nil).Pad()}
+	if it := t.Item(); it != nil {
+		pads = append(pads, r.block(it, r.segmentStates(region), nil).Pad())
+	}
+	return r.eng.env.IconBox(span, int(r.eng.rows.Load()), append(pads, r.in().GroupPads...)...)
+}
+
+func (h host) CellSize() (float64, float64) {
+	if h.r.eng.env.CellSize == nil {
+		return 0, 0
+	}
+	return h.r.eng.env.CellSize()
 }
 
 // noMenus is a bar without menus, as in tests and previews.

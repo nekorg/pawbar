@@ -18,14 +18,14 @@ import (
 )
 
 func TestBuiltinsRegistered(t *testing.T) {
-	for _, n := range []string{"gap", "clock", "volume", "ws"} {
+	for _, n := range []string{"clock", "volume", "ws"} {
 		if _, ok := module.Lookup(n); !ok {
 			t.Errorf("module %q not registered", n)
 		}
 	}
-	// sep and space were folded into gap; an old config must fail loudly
-	// rather than find something else under those names.
-	for _, n := range []string{"sep", "space"} {
+	// sep, space and gap became the join entry; an old config must fail
+	// loudly rather than find something else under those names.
+	for _, n := range []string{"sep", "space", "gap"} {
 		if _, ok := module.Lookup(n); ok {
 			t.Errorf("module %q should have been removed", n)
 		}
@@ -169,6 +169,26 @@ func TestExampleConfigCompiles(t *testing.T) {
 	for _, inst := range bar.Instances() {
 		if inst.Err != nil {
 			t.Errorf("instance %s: %v", inst.Name, inst.Err)
+		}
+	}
+}
+
+func TestItemOptions(t *testing.T) {
+	for _, tc := range []struct{ entry, want string }{
+		{`tray: {item: {padding: 5px}}`, ""},
+		{`ws: {states: {active: {bold: true}}}`, "item.states"},
+		{`ws: {item: {effects: {spring: false}}}`, ""},
+		{`ws: {effects: {spring: false}}`, "item.effects"},
+		{`ws: {gap: {format: "|"}}`, "separator"},
+	} {
+		f, issues := config.Load([]byte("left: [{"+tc.entry+"}]"), "items.yaml")
+		_, ci := config.Compile(f)
+		issues = append(issues, ci...)
+		if (tc.want == "") != (len(issues) == 0) || len(issues) > 0 && !strings.Contains(issues.Err().Error(), tc.want) {
+			t.Errorf("%s: want %q, got %v", tc.entry, tc.want, issues.Err())
+		}
+		if tc.want == "" && strings.HasPrefix(tc.entry, "ws:") && f.RequiredEffects()["spring"] {
+			t.Error("disabled spring is still required")
 		}
 	}
 }

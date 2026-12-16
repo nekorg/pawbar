@@ -47,7 +47,7 @@ func (f *File) addRequiredEffects(names map[string]bool) {
 		for btn, actions := range inst.On {
 			interactive = interactive || (btn != HoverState && len(actions) > 0)
 		}
-		addBlock := func(block module.Block) {
+		addBlock := func(block module.Block, attached bool) {
 			fx := block.Effects
 			add(fx, false)
 			if interactive {
@@ -55,17 +55,26 @@ func (f *File) addRequiredEffects(names map[string]bool) {
 					names["glow"] = true
 				}
 			}
+			addTooltip(block.Tooltip)
+			if !attached {
+				return
+			}
 			for _, name := range inst.Def.AttachedEffects {
 				if fx == nil || (!fx.Clear && !fx.Items[name].Off) {
 					names[name] = true
 				}
 			}
-			addTooltip(block.Tooltip)
 		}
 		// each enabled effect comes from the base block or from a state
-		addBlock(inst.Table.ResolveBlock(nil))
-		for _, state := range inst.Table.States() {
-			addBlock(inst.Table.ResolveBlock([]string{state}))
+		for _, t := range []*Table{inst.Table, inst.Table.Item()} {
+			if t == nil {
+				continue
+			}
+			attached := !inst.Def.Items || t == inst.Table.Item()
+			addBlock(t.ResolveBlock(nil), attached)
+			for _, state := range t.stateOrder {
+				addBlock(t.ResolveBlock([]string{state}), attached)
+			}
 		}
 	}
 }

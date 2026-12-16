@@ -41,7 +41,7 @@ func App(s *menus.Session) int {
 
 	draw := func() {
 		theme := s.Theme()
-		padX, padY := max(theme.PadX, 0), max(theme.PadY, 0)
+		padX, padY := max(theme.Pad.Left, 0), max(theme.Pad.Top, 0)
 		win := s.Window()
 		base := menus.ApplyStyle(vaxis.Style{}, theme.MenuStyle)
 		win.Fill(vaxis.Cell{Character: vaxis.Character{Grapheme: " ", Width: 1}, Style: base})

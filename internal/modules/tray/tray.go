@@ -27,6 +27,7 @@ func init() {
 	module.Define(func() *trayModule { return &trayModule{} }, module.Def{
 		Name:     "tray",
 		Doc:      "status notifier item tray",
+		Items:    true,
 		Defaults: defaults,
 	})
 }

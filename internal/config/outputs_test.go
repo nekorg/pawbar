@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/nekorg/pawbar/pkg/module"
 	"strings"
 	"testing"
 )
@@ -95,7 +96,7 @@ outputs:
 func TestOverrideMergesBarAndTheme(t *testing.T) {
 	src := `
 bar:
-  layout: {gap: " "}
+  layout: {gap: 1}
   overflow: {ellipsis: "…"}
 theme:
   vars: { accent: "#7aa2f7" }
@@ -107,7 +108,7 @@ theme:
 right: [tclock]
 outputs:
   HDMI-A-1:
-    bar: { layout: { gap: " | " } }
+    bar: { layout: { gap: "6px" } }
     theme:
       vars: { accent: "#ff0000" }
       defaults:
@@ -120,14 +121,14 @@ outputs:
 	}
 
 	over := f.For("HDMI-A-1")
-	if got := over.Bar.Layout.Gap.Block.Format.String(); got != " | " {
-		t.Errorf("gap = %q, want the override", got)
+	if got := over.Bar.Layout.Gap.Length; got != (module.Length{Value: 6, Px: true}) {
+		t.Errorf("gap = %+v, want the override", got)
 	}
 	if over.Bar.Overflow.Ellipsis.Val.Text != "…" {
 		t.Errorf("ellipsis = %q, want the base value kept", over.Bar.Overflow.Ellipsis.Val.Text)
 	}
-	if got := f.Bar.Layout.Gap.Block.Format.String(); got != " " {
-		t.Errorf("base bar mutated: gap = %q", got)
+	if got := f.Bar.Layout.Gap.Length; got != (module.Length{Value: 1}) {
+		t.Errorf("base bar mutated: gap = %+v", got)
 	}
 
 	bar, cIssues := Compile(over)

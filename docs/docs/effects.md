@@ -153,24 +153,23 @@ parameter without rewriting the rest:
 ```
 
 Using `effects: none` (or `false`/`~`) at a higher layer drops everything below
-it, including effects attached by the module itself.
+it in that box. An item has its own effects cascade.
 
 ## Interactive units and module-driven effects
 
-Hover, press, and the default `glow` underline follow each module's interactive
-regions:
-
-- Multi-item modules (`ws`, `tray`) highlight one workspace or tray icon at a
-  time, skipping gaps between them.
-- Single-unit modules highlight the whole module.
+The default `glow` follows the interactive region under the pointer.
+On `ws` and `tray` that is one item. Explicit `effects` on the module
+span the whole row, gaps included. For a separate effect on each
+workspace or icon, use [`item.effects`](/docs/configuration#item-gaps).
 
 Some modules attach and drive built-in effects directly from Go:
 
 - `ws` attaches `spring` to the active workspace.
 - `volume` and `backlight` attach `meter` and feed their current level into it.
 
-You can override their parameters in YAML or suppress them with `spring: false`
-or `meter: false`.
+Configure an attached effect where it draws. To suppress the pop use
+`item: {effects: {spring: false}}` on `ws`. To suppress the meter use
+`effects: {meter: false}` on `volume` or `backlight`.
 
 # Built-in effects
 

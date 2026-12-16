@@ -57,3 +57,30 @@ func TestItemGapEveryLevel(t *testing.T) {
 		t.Errorf("levels %q %q", joined(lv[0]), joined(lv[1]))
 	}
 }
+
+func TestItemFrame(t *testing.T) {
+	w := NewWriterCore(func([]string, string, P) Resolved {
+		return Resolved{Padding: Box{Left: Length{Value: 1}, Top: Length{Value: 3, Px: true}}}
+	})
+	glow := &EffectSpec{}
+	fx := []Applied{{}}
+	w.SetFrame(Resolved{Padding: Box{Left: Length{Value: 2}, Right: Length{Value: 2}, Top: Length{Value: 1}}, Glow: glow}, fx)
+	w.SetGap([]Segment{Txt("|")})
+	if len(w.Segments()) != 0 {
+		t.Fatal("empty module left a frame")
+	}
+	w.Raw("a", Region("a"))
+	w.Raw("b", Region("b"))
+	segs := w.Segments()
+	if got := joined(segs); got != "   a| b  " {
+		t.Fatalf("framed text %q", got)
+	}
+	for _, s := range segs {
+		if len(s.Effects) != 1 || !s.Effects[0].Whole() || s.Effects[0].Same(fx[0]) || !s.GlowWhole || s.HoverGlow != glow || s.BoxTop.Value != 1 {
+			t.Errorf("bad frame on %+v", s)
+		}
+		if (s.Region != "") != (s.PadTop.Value == 3) {
+			t.Errorf("item padding on %+v", s)
+		}
+	}
+}

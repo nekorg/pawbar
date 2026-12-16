@@ -14,6 +14,7 @@ import (
 	"hash/maphash"
 	"image"
 	"image/color"
+	"math"
 	"slices"
 	"sync"
 
@@ -39,6 +40,10 @@ type imgCell struct {
 	key  string
 	span int
 	rows int
+	// padT, padB inset the drawing from the top and bottom of its rows, in
+	// physical px; va places it in what is left
+	padT, padB int
+	va         module.VAlign
 }
 
 // cell is one laid-out grapheme plus its hit metadata. img is set only on
@@ -49,15 +54,21 @@ type cell struct {
 	hasMod   bool
 	isSpacer bool
 	mcCont   bool
-	// gap marks auto-gap and group-gap cells, which @prev/@next look past
+	// gap marks join cells (gap and separator), which @prev/@next look past
 	gap bool
-	img *imgCell
+	// jpos is this cell's column within its join, jw the join's width and
+	// jhit its gap_hit, for handing clicks to the neighbours
+	jpos, jw int
+	jhit     float64
+	img      *imgCell
 	// txt is set on every column of a rasterised complex-script run.
 	txt *textCell
 	// fx are the segment's effects, on every column it covers
 	fx []module.Applied
 	// glow overrides the bar's hover glow on this cell, nil for default
 	glow *module.EffectSpec
+	// glowWhole: glow is the module's own and spans all of it
+	glowWhole bool
 	// pixel-padding insets/values from textrun, for shader alignment
 	insetL, insetR int
 	padL, padR     int
@@ -69,8 +80,27 @@ type cell struct {
 	tooltip *module.TooltipContent
 }
 
-// iconInset leaves a pixel of breathing room around a drawn tray icon.
-const iconInset = 1
+// theme lookup and drawing use the same padded height, rounded in physical pixels.
+func IconBox(span, rows, cellW, cellH int, scale float64, pads ...module.Box) int {
+	if cellW <= 0 || cellH <= 0 || scale <= 0 {
+		return 0
+	}
+	height := rows * cellH
+	for _, pad := range pads {
+		for _, l := range []module.Length{pad.Top, pad.Bottom} {
+			if l.Px {
+				height -= int(math.Round(float64(l.Value) * scale))
+			} else {
+				height -= l.Value * cellH
+			}
+		}
+	}
+	px := min(span*cellW, cellH, height)
+	if px <= 0 {
+		return 0
+	}
+	return max(int(math.Round(float64(px)/scale)), 1)
+}
 
 // cachedRuns is a slot's laid-out runs at one detail level. ok separates
 // "not built yet" from "built, and it draws nothing".
@@ -83,8 +113,10 @@ type cachedRuns struct {
 // change re-scales the icon rather than reusing a bitmap sized for the old
 // cell. Comparable, so indexing costs no formatting.
 type imgKey struct {
-	key  string
-	w, h int
+	key   string
+	w, h  int
+	span  int
+	y, ah int
 }
 
 const iconCacheCap = 256
@@ -130,8 +162,8 @@ type Layout struct {
 	rows  int
 	// [side][slot][level] -> segments, levels widest first.
 	snapshots  [3][][][]module.Segment
-	spacers    [3][]bool // [side][slot] -> spacer module?
-	priorities [3][]int  // [side][slot] -> degrade order, lowest first
+	joins      [3][]*config.Join // [side][slot] -> join entry, nil for a module
+	priorities [3][]int          // [side][slot] -> degrade order, lowest first
 	// levels[side][slot] is the detail level the last fit chose.
 	levels [3][]int
 	// slotCache[side][slot][level] is that slot's laid-out runs. Laying a
@@ -144,12 +176,12 @@ type Layout struct {
 	useEllipsis   bool
 	ellipsisCells []cell
 	ellipsisWidth int
-	gapCells      []cell
-	shrinkMin     int
+	// sideJoin is bar.layout's spacing, what goes between a side's modules
+	sideJoin  config.Join
+	shrinkMin int
 
 	groups    []*config.Group
 	groupByID map[int]*config.Group
-	groupGap  map[int][]cell
 	// barBg is bar.bg when it is a color, what an fg of @prev falls back
 	// to with nothing before it
 	barBg      vaxis.Color
@@ -181,7 +213,7 @@ type Layout struct {
 // New builds a layout for one surface. vx measures grapheme widths and owns
 // every graphic this layout draws; sh rasterises complex scripts for it and
 // may be nil.
-func New(vx *vaxis.Vaxis, sh *textrun.Shaper, w int, settings config.BarSettings, gap []config.GapPiece) *Layout {
+func New(vx *vaxis.Vaxis, sh *textrun.Shaper, w int, settings config.BarSettings, join config.Join) *Layout {
 	lay := &Layout{
 		term:         vx,
 		shaper:       sh,
@@ -189,7 +221,7 @@ func New(vx *vaxis.Vaxis, sh *textrun.Shaper, w int, settings config.BarSettings
 		colorCache:   map[vaxis.Color]color.NRGBA{},
 		colorPending: map[vaxis.Color]bool{},
 	}
-	lay.Configure(w, settings, gap)
+	lay.Configure(w, settings, join)
 	return lay
 }
 
@@ -228,20 +260,19 @@ func (lay *Layout) allocState() {
 }
 
 // Configure applies bar settings and geometry. Called again on reload.
-func (lay *Layout) Configure(w int, settings config.BarSettings, gap []config.GapPiece) {
+func (lay *Layout) Configure(w int, settings config.BarSettings, join config.Join) {
 	lay.width = w
 	lay.rows = max(settings.Layout.Rows, 1)
 	lay.truncOrder = settings.Overflow.Priority
 	lay.useEllipsis = settings.Overflow.Ellipsis.On
 	lay.ellipsisCells = lay.textToCells(settings.Overflow.Ellipsis.Val.Text, vaxis.Style{}, Hit{}, false, false)
 	lay.ellipsisWidth = totalWidth(lay.ellipsisCells)
-	lay.gapCells = lay.gapToCells(gap, Hit{})
+	lay.sideJoin = join
 	lay.shrinkMin = settings.Overflow.ShrinkMin
 	lay.barBg = 0
 	if rgb, ok, _ := settings.ResolvedSurface(false, 1); ok {
 		lay.barBg = vaxis.RGBColor(uint8(rgb>>16), uint8(rgb>>8), uint8(rgb))
 	}
-	lay.rebuildGroupGaps()
 	// kitty can report mouse events at the very edge, one past width.
 	lay.allocState()
 	lay.Invalidate()
@@ -260,35 +291,7 @@ func (lay *Layout) SetGroups(groups []*config.Group, slotGroups [3][][]int) {
 		}
 	}
 	lay.slotGroups = slotGroups
-	lay.rebuildGroupGaps()
 	lay.Invalidate()
-}
-
-func (lay *Layout) rebuildGroupGaps() {
-	if len(lay.groups) == 0 {
-		lay.groupGap = nil
-		return
-	}
-	lay.groupGap = make(map[int][]cell, len(lay.groups))
-	for _, g := range lay.groups {
-		if g.HasGap && len(g.GapPieces) > 0 {
-			lay.groupGap[g.ID] = lay.gapToCells(g.GapPieces, Hit{Side: g.Side, Index: -1, Group: g.ID})
-		}
-	}
-}
-
-// gapToCells lays out a rendered gap. Its cells claim no module of their
-// own: hasMod is false so they never absorb a click, and isSpacer lets
-// HitAt donate them to the neighbour the pointer is leaning toward.
-func (lay *Layout) gapToCells(gap []config.GapPiece, hit Hit) []cell {
-	var out []cell
-	for _, p := range gap {
-		out = append(out, lay.textToCells(p.Text, p.Style, hit, false, true)...)
-	}
-	for i := range out {
-		out[i].gap = true
-	}
-	return out
 }
 
 // SetDrawerOpen expands or collapses a drawer group, returning whether its state changed.
@@ -380,13 +383,11 @@ func (lay *Layout) SetSlotPriorities(l, m, r []int) {
 	lay.priorities[2] = r
 }
 
-// SetSpacerSlots records which slots are spacer modules, so their edge
-// cells can donate click area to adjacent modules. Indexing matches
-// SetSlotCounts.
-func (lay *Layout) SetSpacerSlots(l, m, r []bool) {
-	lay.spacers[0] = l
-	lay.spacers[1] = m
-	lay.spacers[2] = r
+// joins use the same slot indices as snapshots.
+func (lay *Layout) SetJoinSlots(l, m, r []*config.Join) {
+	lay.joins[0] = l
+	lay.joins[1] = m
+	lay.joins[2] = r
 	// isSpacer is baked into every cached cell.
 	lay.Invalidate()
 }
@@ -459,24 +460,39 @@ func (lay *Layout) HitAtRow(col, row int, leftHalf bool) (Hit, bool) {
 	return c.hit, ok && c.hasMod
 }
 
-// pointedCell is the cell the pointer counts as being on: a spacer hands
-// its half to the module beside it. hit testing and tooltips both go
-// through here so they never disagree about which module is hovered.
+// pointedCell is the cell the pointer counts as being on: a join hands its
+// gap_hit share to the neighbours, half from each edge. hit testing and
+// tooltips both go through here so they never disagree about which module
+// is hovered.
 func (lay *Layout) pointedCell(col, row int, leftHalf bool) (cell, bool) {
 	if row < 0 || row >= len(lay.state) || col < 0 || col >= len(lay.state[row]) {
 		return cell{}, false
 	}
 	rowCells := lay.state[row]
 	c := rowCells[col]
-	if c.isSpacer {
-		nbr := col + 1
-		if leftHalf {
-			nbr = col - 1
-		}
-		if nbr >= 0 && nbr < len(rowCells) {
-			n := rowCells[nbr]
-			if n.hasMod && !n.isSpacer {
+	if !c.gap || c.jw <= 0 {
+		return c, true
+	}
+	half := 2 * c.jpos
+	if !leftHalf {
+		half++
+	}
+	claim := int(math.Round(c.jhit * float64(c.jw)))
+	switch {
+	case half < claim:
+		for i := col - c.jpos - 1; i >= 0; i-- {
+			if n := rowCells[i]; n.hasMod && !n.gap {
 				return n, true
+			} else if !n.gap {
+				break
+			}
+		}
+	case half >= 2*c.jw-claim:
+		for i := col - c.jpos + c.jw; i < len(rowCells); i++ {
+			if n := rowCells[i]; n.hasMod && !n.gap {
+				return n, true
+			} else if !n.gap {
+				break
 			}
 		}
 	}
@@ -488,7 +504,12 @@ func (lay *Layout) pointedCell(col, row int, leftHalf bool) (cell, bool) {
 // ws), each distinct Region is one unit and un-regioned gaps return ok=false;
 // otherwise the whole module is one unit. Spacer padding is never part of it.
 func (lay *Layout) Span(hit Hit) (c0, c1 int, ok bool) {
-	hasRegions := lay.slotHasRegions(hit.Side, hit.Index)
+	return lay.span(hit, false)
+}
+
+// span is Span, or with whole all of the module whatever the region.
+func (lay *Layout) span(hit Hit, whole bool) (c0, c1 int, ok bool) {
+	hasRegions := lay.slotHasRegions(hit.Side, hit.Index) && !whole
 	if hasRegions && hit.Region == "" {
 		return 0, 0, false
 	}
@@ -530,7 +551,18 @@ func (lay *Layout) colInsets(c0, c1 int) (int, int) {
 
 // SpanPx returns the pixel horizontal bounds [x0, x1) of the interactive unit behind hit.
 func (lay *Layout) SpanPx(hit Hit, cw int) (x0, x1 int, ok bool) {
-	c0, c1, ok := lay.Span(hit)
+	return lay.spanPx(hit, false, cw)
+}
+
+// GlowSpanPx is where the hover glow goes for hit: the item under the
+// pointer, or all of the module when the glow there is the module's own.
+func (lay *Layout) GlowSpanPx(hit Hit, cw int) (x0, x1 int, ok bool) {
+	_, whole := lay.hoverGlow(hit)
+	return lay.spanPx(hit, whole, cw)
+}
+
+func (lay *Layout) spanPx(hit Hit, whole bool, cw int) (x0, x1 int, ok bool) {
+	c0, c1, ok := lay.span(hit, whole)
 	if !ok || cw <= 0 {
 		return 0, 0, false
 	}
@@ -546,22 +578,29 @@ func (lay *Layout) SpanPx(hit Hit, cw int) (x0, x1 int, ok bool) {
 // HoverGlow returns the resolved hover-glow override for the unit behind hit,
 // or nil for the default hover glow.
 func (lay *Layout) HoverGlow(hit Hit) *module.EffectSpec {
+	spec, _ := lay.hoverGlow(hit)
+	return spec
+}
+
+// hoverGlow is HoverGlow, and whether it is the module's own. off an item
+// (padding, gaps) only the module's own glow applies.
+func (lay *Layout) hoverGlow(hit Hit) (*module.EffectSpec, bool) {
 	hasRegions := lay.slotHasRegions(hit.Side, hit.Index)
-	if hasRegions && hit.Region == "" {
-		return nil
-	}
 	for _, row := range lay.state {
 		for _, c := range row {
 			if !c.hasMod || c.isSpacer || c.hit.Side != hit.Side || c.hit.Index != hit.Index {
 				continue
 			}
-			if hasRegions && c.hit.Region != hit.Region {
+			if hasRegions && hit.Region == "" && !c.glowWhole {
 				continue
 			}
-			return c.glow
+			if hasRegions && hit.Region != "" && c.hit.Region != hit.Region {
+				continue
+			}
+			return c.glow, c.glowWhole
 		}
 	}
-	return nil
+	return nil, false
 }
 
 func (lay *Layout) slotHasRegions(side, idx int) bool {
@@ -830,7 +869,7 @@ func (lay *Layout) EffectRuns() []EffectRun {
 					if r.Hit.Side != c.hit.Side || r.Hit.Index != c.hit.Index || !r.Effect.Same(a) {
 						return false
 					}
-					return usesRects || r.Hit.Region == c.hit.Region
+					return usesRects || a.Whole() || r.Hit.Region == c.hit.Region
 				})
 				if i >= 0 {
 					r := open[i]
@@ -838,7 +877,7 @@ func (lay *Layout) EffectRuns() []EffectRun {
 					r.InsetR = c.insetR
 					r.PadR = c.padR
 					r.Content = r.Content*31 + c.content()
-					if usesRects {
+					if usesRects || a.Whole() {
 						r.Hit.Region = ""
 					}
 					next = append(next, r)
@@ -846,7 +885,7 @@ func (lay *Layout) EffectRuns() []EffectRun {
 					continue
 				}
 				hit := c.hit
-				if usesRects {
+				if usesRects || a.Whole() {
 					hit.Region = ""
 				}
 				next = append(next, EffectRun{
@@ -1118,14 +1157,33 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 	cellW, cellH := cp.w, cp.h
 	rows := max(ic.rows, 1)
 
-	cacheKey := imgKey{key: ic.key, w: cellW, h: cellH}
+	// the drawing gets one row's height at most, placed by va inside what
+	// the padding leaves of its rows
+	areaY, areaH := 0, rows*cellH
+	if cellH > 0 {
+		areaY, areaH = ic.padT, rows*cellH-ic.padT-ic.padB
+		if areaH <= 0 {
+			return
+		}
+		boxH := min(cellH, areaH)
+		switch ic.va {
+		case module.VAlignBottom:
+			areaY += areaH - boxH
+		case module.VAlignTop, module.VAlignScale:
+		default:
+			areaY += (areaH - boxH) / 2
+		}
+		areaH = boxH
+	}
+
+	cacheKey := imgKey{key: ic.key, w: cellW, h: cellH, span: ic.span, y: areaY, ah: areaH}
 	entry, cached := lay.icons[cacheKey]
 	if !cached {
 		kimg := win.Vx.NewKittyGraphic(ic.img)
 		if cellW > 0 && cellH > 0 {
 			// vaxis resamples with a high-quality filter, so this yields a
 			// crisp icon fitted to the gutter box.
-			kimg.ResizePixels(ic.span*cellW-2*iconInset, cellH-2*iconInset)
+			kimg.ResizePixels(ic.span*cellW, areaH)
 		} else {
 			kimg.Resize(ic.span, 1)
 		}
@@ -1143,10 +1201,9 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 	// Center within the span: absolute offset splits into anchor cell plus
 	// intra-cell remainder, since kitty's X/Y placement offsets must stay below one cell.
 	spanW := ic.span * cellW
-	spanH := rows * cellH
 	pw, ph := kimg.PixelSize()
 	ox := max(0, (spanW-pw)/2)
-	yOff := max(0, (spanH-ph)/2)
+	yOff := max(0, areaY+(areaH-ph)/2)
 	rowOff := yOff / cellH
 	win.New(col+ox/cellW, row+rowOff, ic.span-ox/cellW, max(rows-rowOff, 1)).
 		Place(kimg, vaxis.Placement{Offset: image.Pt(ox%cellW, yOff%cellH)})

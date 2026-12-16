@@ -22,7 +22,6 @@ complete entry and this page is for when you want more than "it works".
 | [`custom`](#custom) | your own text, states and bindings |
 | [`disk`](#disk) | filesystem usage |
 | [`exec`](#exec) | output of a command |
-| [`gap`](#gap) | punctuation between modules |
 | [`idleinhibitor`](#idleinhibitor) | keep the system awake |
 | [`locale`](#locale) | current locale |
 | [`mpris`](#mpris) | media player status |
@@ -35,6 +34,8 @@ complete entry and this page is for when you want more than "it works".
 | [`wifi`](#wifi) | wifi status via NetworkManager |
 | [`window`](#window) | focused window title |
 | [`ws`](#ws) | workspaces |
+
+For punctuation between modules see [`join`](/docs/configuration#separators-and-gaps).
 
 Every module also takes the common [block keys](/docs/configuration#blocks)
 (`fg`, `bg`, `format`, `tooltip`, `effects`, ...), a `states:` mapping and
@@ -673,35 +674,6 @@ states:
 Options, placeholders and states are identical to [`disk`](#disk),
 minus `path` (and with its own default `icon`).
 
-## `gap`
-
-The punctuation between modules. Written between two entries it overrides
-[`bar.layout.gap`](/docs/configuration#layout) at that one join, and `- gap: ""` puts
-its neighbours flush together.
-
-Shipped defaults are just a format:
-
-```yaml
-format: " "
-```
-
-A scalar entry sets the format, so a bar's punctuation stays one line each,
-and block keys style it like any other module:
-
-```yaml
-- gap: ""                                # neighbours flush together
-- gap: "   "                             # wider than the layout gap, here only
-- gap: " · "                             # a divider
-- gap: { format: " │ ", fg: "@cool" }    # a styled divider
-```
-
-An automatic `bar.layout.gap` is never inserted next to a `gap` entry, so writing
-one replaces it at that join rather than doubling up on it.
-
-`gap` replaces the old `sep` and `space` modules, which were the same module
-with different default text: write `- gap: " │ "` for the former and
-`- gap: " "` for the latter.
-
 ## `sessioncontrols`
 
 Session menu launcher.
@@ -726,7 +698,8 @@ Shipped defaults:
 
 ```yaml
 cursor: pointer
-gap: " "
+gap: 1
+item: {padding: "2px"}
 ```
 
 No options, placeholders or verbs. The shipped `gap` is the
@@ -906,18 +879,20 @@ Workspaces (hyprland, i3/sway). Clicking a workspace switches to it
 Shipped defaults:
 
 ```yaml
-format: " {name} "
+format: "{name}"
 cursor: pointer
 current_only: false
 monitor: self
 persistent: []
 show: ""
 sort: compositor
-states:
-  urgent: { fg: "@black", bg: "@urgent" }
-  active: { fg: "@black", bg: "@active" }
-  visible: { fg: "@active" }
-  special: { fg: "@active", bg: "@special" }
+item:
+  padding: [0, 1]
+  states:
+    urgent: { fg: "@black", bg: "@urgent" }
+    active: { fg: "@black", bg: "@active" }
+    visible: { fg: "@active" }
+    special: { fg: "@active", bg: "@special" }
 on:
   left: goto
 ```
@@ -938,6 +913,12 @@ on:
 | `{label}` | the name without its number (`web` in `1:web`); the whole name when there is nothing after the number |
 | `{monitor}` | output the workspace is on |
 | `{windows}` | how many windows it holds |
+
+The space on each side belongs to `item.padding`. If your format already
+supplies those spaces, remove them or set `item.padding: 0`.
+
+These states belong under **`item.states`**. To turn off the pop on
+the active workspace, set `item: {effects: {spring: false}}`.
 
 | State | Shipped styling | When |
 |---|---|---|

@@ -17,18 +17,18 @@ func TestGroupPaddingGapAndEmptyCollapse(t *testing.T) {
 	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, ShrinkMin: 3}}
 	lay := New(nil, nil, 40, settings, testGap("|"))
 	lay.SetSlotCounts(4, 0, 0)
-	lay.SetSpacerSlots([]bool{false, false, false, false}, nil, nil)
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities([]int{0, 0, 0, 0}, nil, nil)
 
 	g1 := &config.Group{
 		ID: 1, Side: 0, FirstSlot: 0, LastSlot: 2,
-		HasGap: true, GapPieces: testGap(":"),
-		Padding: module.Padding{Left: module.PadSide{Value: 1}, Right: module.PadSide{Value: 1}},
+		Join:    testGap(":"),
+		Padding: module.Box{Left: module.Length{Value: 1}, Right: module.Length{Value: 1}},
 	}
 	// g2 wraps slots 2..4, empty in first render to verify auto-collapse
 	g2 := &config.Group{
 		ID: 2, Side: 0, FirstSlot: 2, LastSlot: 4,
-		Padding: module.Padding{Left: module.PadSide{Value: 2}, Right: module.PadSide{Value: 2}},
+		Padding: module.Box{Left: module.Length{Value: 2}, Right: module.Length{Value: 2}},
 	}
 	lay.SetGroups([]*config.Group{g1, g2}, [3][][]int{
 		{{1}, {1}, {2}, {2}},
@@ -68,12 +68,12 @@ func TestDrawerCollapseAndExpand(t *testing.T) {
 	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, ShrinkMin: 3}}
 	lay := New(nil, nil, 30, settings, testGap(" "))
 	lay.SetSlotCounts(3, 0, 0)
-	lay.SetSpacerSlots([]bool{false, false, false}, nil, nil)
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities([]int{0, 0, 0}, nil, nil)
 
 	gd := &config.Group{
 		ID: 1, Side: 0, FirstSlot: 0, LastSlot: 3,
-		HasGap: true, GapPieces: testGap(" "),
+		Join:        testGap(" "),
 		Drawer:      &config.DrawerConfig{Reveal: "hover", Leader: "last"},
 		LeaderFirst: 2, LeaderLast: 3,
 	}
@@ -98,9 +98,9 @@ func TestDrawerCollapseAndExpand(t *testing.T) {
 
 func TestActiveAndHoverSpanPx(t *testing.T) {
 	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, ShrinkMin: 3}}
-	lay := New(nil, nil, 30, settings, nil)
+	lay := New(nil, nil, 30, settings, config.Join{})
 	lay.SetSlotCounts(1, 0, 0)
-	lay.SetSpacerSlots([]bool{false}, nil, nil)
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities([]int{0}, nil, nil)
 
 	g := &config.Group{ID: 1, Side: 0, FirstSlot: 0, LastSlot: 1}

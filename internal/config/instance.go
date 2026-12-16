@@ -13,6 +13,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/module"
+	"go.rockorager.dev/vaxis"
 )
 
 // Instance is one compiled module slot: everything the runtime needs to
@@ -30,11 +31,15 @@ type Instance struct {
 	// Priority orders this slot against the others when the bar runs out
 	// of room: the lowest steps down its format ladder first. Default 0.
 	Priority int
-	// Gap goes between the module's items (workspaces, tray icons), over
-	// the entry's own colors.
-	Gap []GapPiece
+	// Items is the module's own spacing between its items (workspaces,
+	// tray icons), over the entry's own colors. never inherited.
+	Items Join
+	// Join is set on a `join` entry: what goes at that one place, the
+	// entry's keys over the enclosing container's.
+	Join *Join
 	// Groups lists ancestor group IDs enclosing this slot, outer to inner.
-	Groups []int
+	Groups    []int
+	GroupPads []module.Box
 	// ID is the entry's id:, unique across the bar. Hot reload matches
 	// entries with one by it, wherever they moved.
 	ID     string
@@ -58,10 +63,10 @@ type Bar struct {
 	Right  []*Instance
 	// Groups holds all compiled group containers in outer-to-inner DFS order.
 	Groups []*Group
-	// Gap is Settings.Layout.Gap rendered over theme.defaults. Auto-gaps
-	// are layout, not modules, so they have no entry of their own; styling
-	// one join differently means writing a `gap` entry there.
-	Gap []GapPiece
+	// Join is the side spacing from bar.layout, its separator rendered over
+	// theme.defaults. joins are layout, not modules; a different one at one
+	// place is a `join` entry.
+	Join Join
 	// Vars are the theme's variables for this output, without the @
 	Vars map[string]string
 }
@@ -100,11 +105,12 @@ func Compile(f *File) (*Bar, Issues) {
 	theme := compileTheme(&f.Theme, &issues)
 	barDefaults := f.Bar.Defaults == nil || *f.Bar.Defaults
 
-	bar := &Bar{Settings: f.Bar, Menus: f.Theme.Menus, Gap: f.Bar.Layout.Gap.Pieces(theme.block, f.Theme.Vars), Vars: f.Theme.Vars}
+	bar := &Bar{Settings: f.Bar, Menus: f.Theme.Menus, Join: f.Bar.Layout.Spacing.Resolve(theme.block, f.Theme.Vars), Vars: f.Theme.Vars}
 	nextGroupID := 0
-	bar.Left = compileSide(f.Left, 0, "left", theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
-	bar.Middle = compileSide(f.Middle, 1, "middle", theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
-	bar.Right = compileSide(f.Right, 2, "right", theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
+	sp := f.Bar.Layout.Spacing
+	bar.Left = compileSide(f.Left, 0, "left", sp, theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
+	bar.Middle = compileSide(f.Middle, 1, "middle", sp, theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
+	bar.Right = compileSide(f.Right, 2, "right", sp, theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
 	checkIDs(bar, &issues)
 	return bar, issues
 }
@@ -157,9 +163,9 @@ func checkIDs(bar *Bar, issues *Issues) {
 	}
 }
 
-func compileSide(entries []ModuleEntry, sideIdx int, side string, theme *compiledTheme, barDefaults bool, nextGroupID *int, groups *[]*Group, issues *Issues) []*Instance {
+func compileSide(entries []ModuleEntry, sideIdx int, side string, sp Spacing, theme *compiledTheme, barDefaults bool, nextGroupID *int, groups *[]*Group, issues *Issues) []*Instance {
 	out := make([]*Instance, 0, len(entries))
-	scope := groupScope{side: sideIdx}
+	scope := groupScope{side: sideIdx, spacing: sp}
 	for i, e := range entries {
 		path := fmt.Sprintf("%s[%d].%s", side, i, e.Name)
 		if e.Name == "group" {
@@ -177,9 +183,22 @@ func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *co
 		h = h + ":" + scope.styleHash
 	}
 	inst := &Instance{
-		Name:   e.Name,
-		Hash:   h,
-		Groups: slices.Clone(scope.ancestors),
+		Name:      e.Name,
+		Hash:      h,
+		Groups:    slices.Clone(scope.ancestors),
+		GroupPads: scope.groupPads,
+	}
+	if e.Name == "join" {
+		before := len(*issues)
+		inst.Def = joinDef
+		j := decodeJoin(e.Node, path, issues).Over(scope.spacing).Resolve(scope.style.Over(theme.block), theme.vars)
+		j.GapStyle = vaxis.Style{Background: scope.style.Style().Background}
+		inst.Join = &j
+		inst.Table = buildTable(joinDef, nil, nil, theme, scope.style, path, issues)
+		if len(*issues) > before {
+			inst.Err = &(*issues)[before]
+		}
+		return inst
 	}
 
 	def, ok := module.Lookup(e.Name)
@@ -226,7 +245,7 @@ func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *co
 	}
 
 	inst.Table = buildTable(def, e.Node, defs, theme, scope.style, path, issues)
-	inst.Gap = itemGap(defs, e.Node, inst.Table, theme, path, issues)
+	inst.Items = itemJoin(defs, e.Node, inst.Table, theme, path, issues)
 
 	inst.On = make(map[string][]module.Action)
 	if defs != nil {
@@ -256,34 +275,42 @@ func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *co
 	return inst
 }
 
-// itemGap compiles an entry's `gap`, the entry's over the shipped one
-func itemGap(defs, entry ast.Node, t *Table, theme *compiledTheme, path string, issues *Issues) []GapPiece {
-	var spec GapSpec
-	var at ast.Node
-	for _, n := range []ast.Node{yamlx.Sub(defs, "gap"), yamlx.Sub(entry, "gap")} {
-		if n == nil {
-			continue
-		}
-		var g GapSpec
-		if err := yamlx.Decode(n, &g); err != nil {
-			issues.add(path+".gap", n, "%s", yamlErr(err))
-			return nil
-		}
-		spec, at = g, n
+// joinDef runs a `join` entry: a spacer slot that draws nothing itself,
+// the layout draws its Join.
+var joinDef = module.Def{
+	Name:   "join",
+	Doc:    "spacing at one place",
+	New:    func() module.Instance { return module.Erase(&blankModule{}) },
+	Spacer: true,
+}
+
+type blankModule struct{}
+
+func (*blankModule) Init(*module.Ctx[module.None]) error { return nil }
+func (*blankModule) Render(*module.Writer[module.None])  {}
+
+// itemJoin compiles a module's own gap, separator and gap_hit, the entry's
+// over the shipped ones. items never inherit the container's.
+func itemJoin(defs, entry ast.Node, t *Table, theme *compiledTheme, path string, issues *Issues) Join {
+	sp := decodeSpacing(entry, path, issues).Over(decodeSpacing(defs, path, issues))
+	if t == nil {
+		return Join{GapHit: DefaultGapHit}
 	}
-	if spec.Empty() || t == nil {
-		return nil
-	}
-	// the neighbor of a module's own gap is the module, so there is
-	// nothing for @prev or @next to mean
-	for _, p := range spec.Pieces(module.Block{}, theme.vars) {
-		if p.Style.Foreground == module.PrevColor || p.Style.Foreground == module.NextColor ||
-			p.Style.Background == module.PrevColor || p.Style.Background == module.NextColor {
-			issues.add(path+".gap", at, "@prev and @next don't work in a module's own gap: its neighbors are the module itself")
-			return nil
+	if sp.Separator != nil {
+		// the neighbors of a module's own separator are the module itself
+		for _, p := range sp.Resolve(module.Block{}, theme.vars).Sep {
+			if p.Style.Foreground == module.PrevColor || p.Style.Foreground == module.NextColor ||
+				p.Style.Background == module.PrevColor || p.Style.Background == module.NextColor {
+				issues.add(path+".separator", yamlx.Sub(entry, "separator"), "@prev and @next don't work in a module's own separator: its neighbors are the module itself")
+				sp.Separator = nil
+				break
+			}
 		}
 	}
-	return spec.Pieces(t.ResolveBlock(nil), theme.vars)
+	base := t.ResolveBlock(nil)
+	j := sp.Resolve(base, theme.vars)
+	j.GapStyle = vaxis.Style{Background: base.Style().Background}
+	return j
 }
 
 // node returns the best node to point issues at: the options node when the

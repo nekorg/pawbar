@@ -7,6 +7,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -36,7 +37,7 @@ left:
       id: outer
       fg: "@text"
       padding: "8px"
-      gap: " "
+      gap: 1
       priority: 10
       cursor: pointer
       effects:
@@ -190,6 +191,31 @@ func TestDrawerToggle(t *testing.T) {
 	for _, bad := range []string{"none", "~", "sideways", "{reveal: sideways}", "{hide_delay: 300}"} {
 		if _, issues := load(bad); len(issues) == 0 {
 			t.Errorf("drawer: %s accepted", bad)
+		}
+	}
+}
+
+func TestNegativePaddingRejected(t *testing.T) {
+	if _, ok := module.Lookup("grptest"); !ok {
+		module.Register(module.Def{Name: "grptest", New: func() module.Instance { return nil }})
+	}
+	for _, src := range []string{
+		"left:\n  - grptest: {padding: [0, -1]}\n",
+		"left:\n  - group: {padding: \"-2px\", modules: [grptest]}\n",
+	} {
+		f, issues := Load([]byte(src), "test.yaml")
+		if len(issues) != 0 {
+			t.Fatalf("load issues: %v", issues)
+		}
+		_, issues = Compile(f)
+		found := false
+		for _, is := range issues {
+			if strings.HasSuffix(is.Path, ".padding") {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%q: no padding issue in %+v", src, issues)
 		}
 	}
 }

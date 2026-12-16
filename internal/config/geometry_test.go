@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/nekorg/katnip"
+	"github.com/nekorg/pawbar/pkg/module"
 )
 
 func TestBarGeometryAndSurfaceParsing(t *testing.T) {
@@ -35,10 +36,10 @@ bar:
   layout:
     edge: bottom
     margin:
-      top: 4
-      bottom: 8
-      left: 16
-      right: 16
+      top: 4px
+      bottom: 8px
+      left: 2
+      right: 2
     height: 36px
     exclusive_zone: none
   bg: "@bg_trans"
@@ -50,7 +51,10 @@ bar:
 	if f.Bar.Layout.Edge != "bottom" || f.Bar.KatnipEdge() != katnip.EdgeBottom {
 		t.Fatalf("edge = %q (%v)", f.Bar.Layout.Edge, f.Bar.KatnipEdge())
 	}
-	wantMargin := MarginSettings{Top: 4, Bottom: 8, Left: 16, Right: 16}
+	wantMargin := module.Box{
+		Top: module.Length{Value: 4, Px: true}, Bottom: module.Length{Value: 8, Px: true},
+		Left: module.Length{Value: 2}, Right: module.Length{Value: 2},
+	}
 	if f.Bar.Layout.Margin != wantMargin {
 		t.Fatalf("margin = %+v, want %+v", f.Bar.Layout.Margin, wantMargin)
 	}
@@ -76,8 +80,8 @@ bar:
 	if f.Theme.Menus.Bg != "#1e1e2e" || f.Theme.Menus.States.Hover.Bg != "#cba6f7" {
 		t.Fatalf("menus colors not expanded: bg=%q hover_bg=%q", f.Theme.Menus.Bg, f.Theme.Menus.States.Hover.Bg)
 	}
-	if f.Theme.Menus.Padding.X != 2 || f.Theme.Menus.Padding.Y != 1 {
-		t.Fatalf("menus padding = %+v, want {2, 1}", f.Theme.Menus.Padding)
+	if p := f.Theme.Menus.Padding; p.Left.Value != 2 || p.Right.Value != 2 || p.Top.Value != 1 || p.Bottom.Value != 1 {
+		t.Fatalf("menus padding = %+v, want x 2, y 1", p)
 	}
 	if f.Theme.Menus.Effects == nil || len(f.Theme.Menus.Effects.Order) != 1 || f.Theme.Menus.Effects.Order[0] != "glow" {
 		t.Fatalf("menus effects = %+v", f.Theme.Menus.Effects)
@@ -97,7 +101,8 @@ theme:
 	if len(issues) > 0 {
 		t.Fatalf("unexpected issues: %v", issues)
 	}
-	if f.Bar.Layout.Margin != (MarginSettings{Top: 12, Bottom: 12, Left: 12, Right: 12}) {
+	one := module.Length{Value: 12}
+	if f.Bar.Layout.Margin != (module.Box{Top: one, Bottom: one, Left: one, Right: one}) {
 		t.Fatalf("scalar margin = %+v", f.Bar.Layout.Margin)
 	}
 	if f.Bar.Layout.Height.Px || f.Bar.Layout.Height.Value != 2 {
@@ -110,7 +115,7 @@ theme:
 	if hasRGB || op != 0 {
 		t.Fatalf("transparent bg: hasRGB=%v op=%v", hasRGB, op)
 	}
-	if f.Theme.Menus.Padding.X != 2 || f.Theme.Menus.Padding.Y != 2 {
+	if p := f.Theme.Menus.Padding; p.Left.Value != 2 || p.Top.Value != 2 || p.Right.Value != 2 || p.Bottom.Value != 2 {
 		t.Fatalf("scalar menu padding = %+v", f.Theme.Menus.Padding)
 	}
 }
@@ -168,7 +173,7 @@ outputs:
 	if !ov.Bar.Layout.Height.Px || ov.Bar.Layout.Height.Value != 44 {
 		t.Fatalf("override height = %+v, want 44px", ov.Bar.Layout.Height)
 	}
-	if ov.Bar.Layout.Margin != (MarginSettings{Bottom: 12}) {
+	if ov.Bar.Layout.Margin != (module.Box{Bottom: module.Length{Value: 12}}) {
 		t.Fatalf("override margin = %+v", ov.Bar.Layout.Margin)
 	}
 	if ov.Bar.Opacity == nil || *ov.Bar.Opacity != 0.85 {

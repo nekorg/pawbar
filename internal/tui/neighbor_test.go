@@ -30,13 +30,13 @@ func styled(s string, fg, bg vaxis.Color) []module.Segment {
 }
 
 // neighborLayout puts segs on the left, one slot each, under groups
-func neighborLayout(t *testing.T, settings config.BarSettings, gap []config.GapPiece, groups []*config.Group, paths [][]int, segs ...[]module.Segment) *Layout {
+func neighborLayout(t *testing.T, settings config.BarSettings, gap config.Join, groups []*config.Group, paths [][]int, segs ...[]module.Segment) *Layout {
 	t.Helper()
 	settings.Overflow.Priority = []string{"left", "middle", "right"}
 	lay := New(nil, nil, 30, settings, gap)
 	n := len(segs)
 	lay.SetSlotCounts(n, 0, 0)
-	lay.SetSpacerSlots(make([]bool, n), nil, nil)
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities(make([]int, n), nil, nil)
 	if paths == nil {
 		paths = make([][]int, n)
@@ -69,10 +69,10 @@ func TestNeighborGroupIsOneUnit(t *testing.T) {
 	g := &config.Group{
 		ID: 1, Side: 0, FirstSlot: 2, LastSlot: 4,
 		Style:   vaxis.Style{Background: blue},
-		Padding: module.Padding{Left: module.PadSide{Value: 1}, Right: module.PadSide{Value: 1}},
+		Padding: module.Box{Left: module.Length{Value: 1}, Right: module.Length{Value: 1}},
 	}
 	// A > [ <B C ] >
-	lay := neighborLayout(t, config.BarSettings{}, nil, []*config.Group{g}, [][]int{nil, nil, {1}, {1}, nil},
+	lay := neighborLayout(t, config.BarSettings{}, config.Join{}, []*config.Group{g}, [][]int{nil, nil, {1}, {1}, nil},
 		styled("A", ink, red), styled(">", prev, next),
 		styled("<", prev, blue), styled("C", ink, green), styled(">", prev, 0))
 	if got := rowString(lay, 7); got != "A> <C >" {
@@ -93,7 +93,7 @@ func TestNeighborGroupIsOneUnit(t *testing.T) {
 
 func TestNeighborGroupEdgeChildWithoutPadding(t *testing.T) {
 	g := &config.Group{ID: 1, Side: 0, FirstSlot: 1, LastSlot: 3}
-	lay := neighborLayout(t, config.BarSettings{}, nil, []*config.Group{g}, [][]int{nil, {1}, {1}},
+	lay := neighborLayout(t, config.BarSettings{}, config.Join{}, []*config.Group{g}, [][]int{nil, {1}, {1}},
 		styled(">", prev, next), styled("B", ink, green), styled("C", ink, red))
 	if st := colAt(t, lay, 0); st.Background != green {
 		t.Errorf("bg %v, want the group's first child, green", st.Background)
@@ -102,18 +102,18 @@ func TestNeighborGroupEdgeChildWithoutPadding(t *testing.T) {
 
 func TestNeighborEdgeFallbacks(t *testing.T) {
 	// nothing before it: a bg is the default, an fg falls to bar.bg
-	lay := neighborLayout(t, config.BarSettings{Bg: "#0000ff"}, nil, nil, nil,
+	lay := neighborLayout(t, config.BarSettings{Bg: "#0000ff"}, config.Join{}, nil, nil,
 		styled(">", prev, prev), styled("A", ink, red))
 	if st := colAt(t, lay, 0); st.Background != 0 || st.Foreground != blue {
 		t.Errorf("with bar.bg: fg %v bg %v, want blue on default", st.Foreground, st.Background)
 	}
 	// no bar.bg either: the fg takes the cell's own bg and vanishes
-	lay = neighborLayout(t, config.BarSettings{}, nil, nil, nil,
+	lay = neighborLayout(t, config.BarSettings{}, config.Join{}, nil, nil,
 		styled("A", ink, red), styled(">", next, green))
 	if st := colAt(t, lay, 1); st.Foreground != green {
 		t.Errorf("without bar.bg: fg %v, want its own green", st.Foreground)
 	}
-	lay = neighborLayout(t, config.BarSettings{Bg: "transparent"}, nil, nil, nil,
+	lay = neighborLayout(t, config.BarSettings{Bg: "transparent"}, config.Join{}, nil, nil,
 		styled("A", ink, red), styled(">", next, green))
 	if st := colAt(t, lay, 1); st.Foreground != green {
 		t.Errorf("transparent bar: fg %v, want its own green", st.Foreground)
@@ -121,7 +121,7 @@ func TestNeighborEdgeFallbacks(t *testing.T) {
 }
 
 func TestNeighborAutoGapStyled(t *testing.T) {
-	gap := []config.GapPiece{{Text: ">", Style: vaxis.Style{Foreground: prev, Background: next}}}
+	gap := config.Join{Sep: []config.SepPiece{{Text: ">", Style: vaxis.Style{Foreground: prev, Background: next}}}}
 	lay := neighborLayout(t, config.BarSettings{}, gap, nil, nil,
 		styled("A", ink, red), styled("B", ink, green), styled("C", ink, blue))
 	if got := rowString(lay, 5); got != "A>B>C" {
@@ -138,7 +138,7 @@ func TestNeighborAutoGapStyled(t *testing.T) {
 }
 
 func TestNeighborCircle(t *testing.T) {
-	lay := neighborLayout(t, config.BarSettings{}, nil, nil, nil,
+	lay := neighborLayout(t, config.BarSettings{}, config.Join{}, nil, nil,
 		styled("a", ink, next), styled("b", ink, prev))
 	if a, b := colAt(t, lay, 0), colAt(t, lay, 1); a.Background != 0 || b.Background != 0 {
 		t.Errorf("a circle should settle to the default: %v %v", a.Background, b.Background)

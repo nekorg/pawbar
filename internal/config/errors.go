@@ -96,8 +96,9 @@ func (is Issues) Err() error {
 // that replaces the usual "did you mean": these are close to nothing by
 // edit distance, so an old config would otherwise get no guidance at all.
 var removedModules = map[string]string{
-	"sep":   `replaced by gap: write ` + "`- gap: \" │ \"`",
-	"space": `replaced by gap: write ` + "`- gap: \" \"`",
+	"sep":   `replaced by join: write ` + "`- join: \"│\"`",
+	"space": `replaced by join: write ` + "`- join: 1`",
+	"gap":   `replaced by join: a number or "6px" is empty room (` + "`- join: 1`" + `), other text a separator (` + "`- join: \"│\"`" + `)`,
 }
 
 // didYouMean returns a hint string when key is within edit distance 2 of a

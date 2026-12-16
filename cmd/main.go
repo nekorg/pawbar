@@ -111,8 +111,7 @@ func barThicknessPx(b config.BarSettings) int {
 
 func compileMenuTheme(m config.MenuTheme) wire.MenuTheme {
 	t := wire.MenuTheme{
-		PadX:     m.Padding.X,
-		PadY:     m.Padding.Y,
+		Pad:      wirePad(m.Padding),
 		Hover:    compileMenuStyle(m.States.Hover),
 		Pressed:  compileMenuStyle(m.States.Pressed),
 		Disabled: compileMenuStyle(m.States.Disabled),

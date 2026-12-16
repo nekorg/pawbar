@@ -30,13 +30,4 @@ import (
 	_ "github.com/nekorg/pawbar/internal/modules/wifi"
 	_ "github.com/nekorg/pawbar/internal/modules/window"
 	_ "github.com/nekorg/pawbar/internal/modules/ws"
-	"github.com/nekorg/pawbar/pkg/module"
 )
-
-func init() {
-	// gap is the only punctuation module: written between two entries it
-	// overrides bar.layout.gap at that join, and `- gap: ""` joins them flush.
-	// It replaces the old sep and space, which differed only in default
-	// text; config.removedModules points the way for existing configs.
-	module.Register(module.Spacer("gap", " "))
-}

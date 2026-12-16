@@ -80,6 +80,9 @@ type Geometry struct {
 	PPCX, PPCY     float64 // physical pixels per cell
 	Scale          float64 // physical px / logical unit
 	Pad            int     // extra logical units per edge (panel chrome)
+	// Inset's px sides are kitty window padding around the cells, part of
+	// the panel's footprint
+	Inset Pad
 
 	AnchorX, AnchorY int // root: the opening click, before clamping
 	ParentX, ParentY int // submenu: where its parent panel sits
@@ -109,7 +112,7 @@ type MenuEffect struct {
 	Params map[string]MenuEffectVal
 }
 
-// MenuTheme carries menu colors, opacity, cell padding, and shaders from bar.menus.
+// MenuTheme carries menu colors, opacity, padding, and shaders from bar.menus.
 type MenuTheme struct {
 	HasOpacity bool
 	Opacity    float64
@@ -120,8 +123,7 @@ type MenuTheme struct {
 	Disabled    MenuStyle
 	HasSep      bool
 	SeparatorFg uint32
-	PadX        int
-	PadY        int
+	Pad         Pad
 	Effects     []MenuEffect
 }
 
@@ -161,9 +163,23 @@ type TooltipSpan struct {
 type TooltipData struct {
 	Lines    [][]TooltipSpan
 	MaxWidth int
-	PadX     int
-	PadY     int
+	Pad      Pad
 }
+
+// Pad is a panel's padding. cell sides are blank cells in the grid, px
+// sides (logical) are kitty's window padding around it; a side is one or
+// the other.
+type Pad struct {
+	Top, Right, Bottom, Left         int
+	PxTop, PxRight, PxBottom, PxLeft int
+}
+
+// X and Y are the cells padding takes across and down.
+func (p Pad) X() int { return max(p.Left, 0) + max(p.Right, 0) }
+func (p Pad) Y() int { return max(p.Top, 0) + max(p.Bottom, 0) }
+
+// HasPx reports whether any side is in pixels.
+func (p Pad) HasPx() bool { return p.PxTop > 0 || p.PxRight > 0 || p.PxBottom > 0 || p.PxLeft > 0 }
 
 type Msg struct {
 	Type       MsgType

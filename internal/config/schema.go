@@ -263,7 +263,7 @@ func parseEntries(n ast.Node, side string, issues *Issues) []ModuleEntry {
 			e := ModuleEntry{Name: yamlx.KeyText(key), At: key, Line: line, Col: col}
 			switch {
 			case yamlx.IsNull(val): // `- clock:` with nothing under it
-			case yamlx.IsScalar(val):
+			case yamlx.IsScalar(val) && e.Name != "join":
 				e.Node = formatShorthand(val)
 			default:
 				e.Node = val
@@ -277,9 +277,9 @@ func parseEntries(n ast.Node, side string, issues *Issues) []ModuleEntry {
 }
 
 // formatShorthand expands a scalar entry value into a one-key options
-// mapping: `- gap: " │ "` means `- gap: {format: " │ "}`. Format is the only
-// key a scalar entry could plausibly mean, and it keeps a bar's punctuation
-// (gaps, dividers) on one line each.
+// mapping: `- clock: "{time}"` means `- clock: {format: "{time}"}`. Format is
+// the only key a scalar entry could plausibly mean. a `join` reads its own
+// scalar: a gap or a separator.
 func formatShorthand(v ast.Node) ast.Node {
 	return yamlx.NewMap("format", v, v)
 }

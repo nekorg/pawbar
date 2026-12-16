@@ -9,6 +9,7 @@ package menus
 import (
 	"context"
 	"image/color"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -80,6 +81,10 @@ type Session struct {
 
 	geoMu sync.Mutex
 	geo   wire.Geometry
+
+	// inset is the kitty padding set on this panel now, kept by the host
+	// across the menus it runs
+	inset *wire.Pad
 
 	themeMu sync.Mutex
 	theme   wire.MenuTheme
@@ -255,7 +260,12 @@ func (s *Session) park() {
 	s.vx.Render()
 	drainEvents(s.vx)
 
-	if c, r := s.vx.Window().Size(); c != warmCols || r != warmRows {
+	unpadded := false
+	if s.inset != nil && s.inset.HasPx() {
+		setInset(s.p, wire.Pad{})
+		*s.inset, unpadded = wire.Pad{}, true
+	}
+	if c, r := s.vx.Window().Size(); unpadded || c != warmCols || r != warmRows {
 		_ = s.p.Resize(warmCols, warmRows)
 		if ev, ok := awaitResize(s.vx, s.p, s.quitCh, warmCols, warmRows, mapWait); ok {
 			s.vx.Resize(ev)
@@ -354,8 +364,58 @@ func (s *Session) Resize(cols, rows int) {
 		geo.PanelX, geo.PanelY = x, y
 		s.setGeometry(geo)
 	}
-	_ = s.p.Resize(cols, rows)
+	s.sizePanel(cols, rows)
 	_ = s.Send(wire.Msg{Type: wire.MsgResized, Cols: cols, Rows: rows, Geo: &geo})
+}
+
+// sizePanel sizes the panel to cols x rows of cells plus the px inset its
+// geometry asks for, which kitty pads around the cells.
+func (s *Session) sizePanel(cols, rows int) {
+	geo := s.Geometry()
+	in := pxInset(geo.Inset)
+	if s.inset != nil && *s.inset != in {
+		setInset(s.p, in)
+		*s.inset = in
+	}
+	if !in.HasPx() {
+		_ = s.p.Resize(cols, rows)
+		return
+	}
+	ppcX, ppcY := s.MeasuredPPC()
+	if ppcX <= 0 || ppcY <= 0 {
+		ppcX, ppcY = geo.PPCX, geo.PPCY
+	}
+	f := geo.Scale
+	if f <= 0 {
+		f = 1
+	}
+	w := cellsToLogical(cols, ppcX, f) + in.PxLeft + in.PxRight
+	h := cellsToLogical(rows, ppcY, f) + in.PxTop + in.PxBottom
+	if f != math.Trunc(f) {
+		// kitty rounds the padding at fractional scales; a px of slack
+		// keeps that from costing a column
+		w, h = w+1, h+1
+	}
+	_ = s.p.Configure(katnip.WithPixelSize(w, h))
+}
+
+// insetStale reports whether the panel's kitty padding is not the one its
+// geometry asks for.
+func (s *Session) insetStale() bool {
+	return s.inset != nil && *s.inset != pxInset(s.Geometry().Inset)
+}
+
+// pxInset keeps only the px sides, the part kitty pads.
+func pxInset(p wire.Pad) wire.Pad {
+	return wire.Pad{PxTop: p.PxTop, PxRight: p.PxRight, PxBottom: p.PxBottom, PxLeft: p.PxLeft}
+}
+
+// setInset sets kitty's padding on p. kitty takes pt: 0.75 pt per logical
+// px at 96 dpi.
+func setInset(p *katnip.Panel, in wire.Pad) {
+	pt := func(v int) float64 { return float64(max(v, 0)) * 0.75 }
+	_ = p.SetSpacing(katnip.PadTop(pt(in.PxTop)), katnip.PadRight(pt(in.PxRight)),
+		katnip.PadBottom(pt(in.PxBottom)), katnip.PadLeft(pt(in.PxLeft)))
 }
 
 // Reposition re-places the panel without resizing it. The root menu is
@@ -363,6 +423,10 @@ func (s *Session) Resize(cols, rows int) {
 // initial placement made with the bar's (possibly mismatched) cell
 // metrics; the child calls this once it knows its true size.
 func (s *Session) Reposition(cols, rows int) {
+	if s.insetStale() {
+		s.Resize(cols, rows)
+		return
+	}
 	if x, y, geo, moved := s.place(cols, rows); moved {
 		s.applyMove(x, y, geo, cols, rows)
 	}
@@ -434,6 +498,7 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 		return 0
 	}
 
+	var inset wire.Pad
 	// One menu per turn round this loop. Everything expensive is per panel
 	// and outlives any one menu, so a closed menu parks itself and waits for
 	// the next one instead of being closed and reopened.
@@ -446,6 +511,7 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 		}
 
 		s := &Session{
+			inset:    &inset,
 			vx:       vx,
 			p:        p,
 			mon:      mon,
@@ -481,8 +547,8 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 		// scale), so the app draws at the final size. Skip when already the
 		// right size, since no resize event would fire to wait for.
 		if open.Cols > 0 && open.Rows > 0 {
-			if c, r := vx.Window().Size(); c != open.Cols || r != open.Rows {
-				_ = p.Resize(open.Cols, open.Rows)
+			if c, r := vx.Window().Size(); c != open.Cols || r != open.Rows || s.insetStale() {
+				s.sizePanel(open.Cols, open.Rows)
 				if ev, ok := awaitResize(vx, p, quit, open.Cols, open.Rows, resizeWait); ok {
 					vx.Resize(ev) // update vaxis size before the app draws
 					s.setSize(ev.Cols, ev.Rows, ev.XPixel, ev.YPixel)

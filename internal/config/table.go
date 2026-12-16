@@ -60,9 +60,28 @@ type Table struct {
 
 	// whens are the states that switch on from data, in canonical order
 	whens []tableWhen
-	// condNames are the module's condition states, what `states.x` reads
+	// condNames are the module's condition states
 	condNames []string
-	usesMaps  bool
+	// refNames are what `states.x` in a `when:` reads, condNames unless set
+	refNames []string
+	usesMaps bool
+
+	// item is the `item:` table of a module that draws items; it styles
+	// each item over this one, the module's own box
+	item *Table
+	// itemLevel marks the table of an `item:` block
+	itemLevel bool
+	// mapNames are the module's maps, which an item's formats may read too
+	mapNames []string
+}
+
+// Item returns the table for each item of a module that draws items, nil
+// for any other module.
+func (t *Table) Item() *Table {
+	if t == nil {
+		return nil
+	}
+	return t.item
 }
 
 type tableWhen struct {
@@ -72,7 +91,7 @@ type tableWhen struct {
 
 // UsesMaps reports whether any format or tooltip of the instance reads
 // `maps`, so the runtime only hands tables to the ones that look.
-func (t *Table) UsesMaps() bool { return t.usesMaps }
+func (t *Table) UsesMaps() bool { return t != nil && t.usesMaps }
 
 // IsWhen reports whether s is switched by a `when:` rather than by hand.
 func (t *Table) IsWhen(s string) bool {
@@ -81,7 +100,7 @@ func (t *Table) IsWhen(s string) bool {
 			return true
 		}
 	}
-	return false
+	return t.item != nil && t.item.IsWhen(s)
 }
 
 // WhenStates returns the `when:` states that hold for a segment's data
@@ -95,8 +114,9 @@ func (t *Table) WhenStates(active []string, data module.P) ([]string, error) {
 	for k, v := range data {
 		env[k] = v
 	}
-	states := make(map[string]bool, len(t.condNames))
-	for _, s := range t.condNames {
+	refs := t.refs()
+	states := make(map[string]bool, len(refs))
+	for _, s := range refs {
 		states[s] = contains(active, s)
 	}
 	env["states"] = states
@@ -117,13 +137,34 @@ func (t *Table) WhenStates(active []string, data module.P) ([]string, error) {
 	return on, first
 }
 
-// States returns the canonical state order (highest priority last).
-func (t *Table) States() []string { return t.stateOrder }
+func (t *Table) refs() []string {
+	if t.refNames != nil {
+		return t.refNames
+	}
+	return t.condNames
+}
+
+// States returns the canonical state order (highest priority last), then
+// the states only the items know.
+func (t *Table) States() []string {
+	if t.item == nil {
+		return t.stateOrder
+	}
+	out := slices.Clone(t.stateOrder)
+	for _, s := range t.item.stateOrder {
+		if _, ok := t.stateRank[s]; !ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
 
 // Known reports whether s is a state this instance knows about.
 func (t *Table) Known(s string) bool {
-	_, ok := t.stateRank[s]
-	return ok
+	if _, ok := t.stateRank[s]; ok {
+		return true
+	}
+	return t.item != nil && t.item.Known(s)
 }
 
 // key canonicalizes an active set into a cache key, dropping unknown
@@ -206,7 +247,32 @@ func (t *Table) OptionStates() bool {
 func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 	inherited module.Block, path string, issues *Issues,
 ) *Table {
+	t := buildTableAt(def, entry, defs, theme, inherited, path, false, nil, issues)
+	if def.Items {
+		var names []string
+		for _, b := range t.blocks() {
+			names = append(names, b.Maps.Names()...)
+		}
+		// theme.defaults is for module boxes; items take only their module's
+		// theme.modules.<name>.item
+		it := &compiledTheme{vars: theme.vars}
+		if l := theme.module(def.Name).item; l != nil {
+			it.modules = map[string]themeLayer{def.Name: *l}
+		}
+		t.item = buildTableAt(def, yamlx.Sub(entry, "item"), yamlx.Sub(defs, "item"), it,
+			module.Block{}, path+".item", true, names, issues)
+	}
+	return t
+}
+
+// buildTableAt builds a module's table, or with item set the table of its
+// `item:` block, whose formats may also read the module's maps.
+func buildTableAt(def module.Def, entry, defs ast.Node, theme *compiledTheme,
+	inherited module.Block, path string, item bool, mapNames []string, issues *Issues,
+) *Table {
 	t := &Table{
+		itemLevel:      item,
+		mapNames:       mapNames,
 		def:            def,
 		stateBlocks:    make(map[string]module.Block),
 		stateOptNodes:  make(map[string][]ast.Node),
@@ -219,18 +285,28 @@ func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 
 	optTags := optionTags(def)
 	entryKeys := append(append(append([]string{}, blockTags...), reservedEntryKeys...), optTags...)
+	defsKeys := append(append(append([]string{}, blockTags...), "states", "on", "priority", "gap", "separator", "gap_hit"), optTags...)
+	if def.Items {
+		entryKeys = append(entryKeys, "item")
+		defsKeys = append(defsKeys, "item")
+	}
+	dpath := fmt.Sprintf("module %q defaults", def.Name)
+	if item {
+		optTags = nil
+		entryKeys = append(append([]string{}, blockTags...), "states")
+		defsKeys = entryKeys
+		dpath += ".item"
+	}
 
 	// Guard against a module options struct shadowing shared keys.
 	for _, tag := range optTags {
-		if contains(blockTags, tag) || contains(reservedEntryKeys, tag) {
+		if contains(blockTags, tag) || contains(reservedEntryKeys, tag) || tag == "item" {
 			issues.add(path, entry,
 				"module %q options struct illegally re-declares reserved key %q", def.Name, tag)
 		}
 	}
 
 	// Shipped defaults use the entry schema minus the `defaults` switch.
-	dpath := fmt.Sprintf("module %q defaults", def.Name)
-	defsKeys := append(append(append([]string{}, blockTags...), "states", "on", "priority", "gap"), optTags...)
 	checkKeys(defs, dpath, defsKeys, issues)
 	defsBlock := decodeBlock(defs, dpath, issues)
 
@@ -239,7 +315,7 @@ func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 	mod := theme.module(def.Name)
 	t.baseBlock = entryBlock.Over(inherited.Over(mod.block.Over(theme.block.Over(defsBlock))))
 
-	if len(def.Placeholders) > 0 && t.baseBlock.Format == nil {
+	if !item && len(def.Placeholders) > 0 && t.baseBlock.Format == nil {
 		issues.add(path, entry, "module %q needs a `format`", def.Name)
 	}
 
@@ -281,15 +357,33 @@ func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 	}
 
 	// Canonical order: condition states, then shipped/theme/entry user
-	// states (declaration order), hover, pressed.
+	// states (declaration order), hover, pressed. an item module's
+	// condition states are its items', the box has none.
+	conds := def.States
+	perItem := map[string]bool{}
+	if def.Items && !item {
+		conds = nil
+		misplaced := func(p string, n ast.Node, hint, name string) {
+			issues.addHint(p, n, hint, "%q is a state of each item of %q, not of the module", name, def.Name)
+		}
+		for _, sd := range def.States {
+			perItem[sd.Name] = true
+			if n, ok := defsStates[sd.Name]; ok {
+				misplaced(dpath+".states."+sd.Name, n, "put it under item.states", sd.Name)
+			}
+			if n := yamlx.Sub(yamlx.Sub(entry, "states"), sd.Name); n != nil {
+				misplaced(path+".states."+sd.Name, n, "put it under item.states", sd.Name)
+			}
+		}
+	}
 	seen := map[string]bool{}
 	push := func(name string) {
-		if !seen[name] && name != HoverState && name != PressedState {
+		if !seen[name] && !perItem[name] && name != HoverState && name != PressedState {
 			seen[name] = true
 			t.stateOrder = append(t.stateOrder, name)
 		}
 	}
-	for _, sd := range def.States {
+	for _, sd := range conds {
 		push(sd.Name)
 	}
 	for _, name := range defsStateOrder {
@@ -304,8 +398,18 @@ func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 	for _, name := range entryStateOrder {
 		push(name)
 	}
-	for _, sd := range def.States {
+	for _, sd := range conds {
 		t.condNames = append(t.condNames, sd.Name)
+	}
+	if def.Items && !item {
+		// the box has no data, a `when:` here sees the module's own states
+		t.refNames = []string{}
+		for _, s := range t.stateOrder {
+			if !contains(t.refNames, s) {
+				t.refNames = append(t.refNames, s)
+			}
+		}
+		t.refNames = append(t.refNames, HoverState, PressedState)
 	}
 	t.compileWhens(def, defsStates, mod, entryStates, removed, optTags, dpath, path, issues)
 	t.stateOrder = append(t.stateOrder, HoverState, PressedState)
@@ -347,10 +451,14 @@ func buildTable(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 	}
 
 	t.checkFormats(path, entry, issues)
+	if def.Items && !item {
+		checkAttached(def, defs, dpath, issues)
+		checkAttached(def, entry, path, issues)
+	}
 
 	// Surface option-decode type errors at compile time rather than on
 	// first state flip.
-	if def.Options != nil {
+	if !item && def.Options != nil {
 		// every state decodes on top of the entry, so a bad entry would
 		// fail once per state
 		if _, err := t.ResolveOptions(nil); err != nil {
@@ -386,6 +494,8 @@ type themeLayer struct {
 	stateOrder []string
 	// whens are the states' `when:` nodes, theme.modules only
 	whens map[string]ast.Node
+	// item is theme.modules.<name>.item, for a module that draws items
+	item *themeLayer
 }
 
 // compiledTheme is theme.defaults and theme.modules decoded once per
@@ -402,7 +512,7 @@ func (ct *compiledTheme) module(name string) themeLayer {
 }
 
 func compileTheme(t *Theme, issues *Issues) *compiledTheme {
-	ct := &compiledTheme{themeLayer: compileLayer(t.Defaults, "theme.defaults", false, issues), vars: t.Vars}
+	ct := &compiledTheme{themeLayer: compileLayer(t.Defaults, "theme.defaults", false, false, issues), vars: t.Vars}
 	if t.Modules == nil {
 		return ct
 	}
@@ -410,7 +520,8 @@ func compileTheme(t *Theme, issues *Issues) *compiledTheme {
 	for k, v := range yamlx.Pairs(t.Modules) {
 		name := yamlx.Text(k)
 		path := "theme.modules." + name
-		if _, ok := module.Lookup(name); !ok {
+		def, ok := module.Lookup(name)
+		if !ok {
 			hint := didYouMean(name, module.Names())
 			if name == "group" {
 				hint = "groups take their style where they are written"
@@ -418,19 +529,34 @@ func compileTheme(t *Theme, issues *Issues) *compiledTheme {
 			issues.addHint("theme.modules", k, hint, "unknown module %q", name)
 			continue
 		}
-		ct.modules[name] = compileLayer(v, path, true, issues)
+		l := compileLayer(v, path, true, def.Items, issues)
+		if def.Items {
+			checkAttached(def, v, path, issues)
+			for _, sd := range def.States {
+				if n := yamlx.Sub(yamlx.Sub(v, "states"), sd.Name); n != nil {
+					issues.addHint(path+".states."+sd.Name, n, "put it under "+path+".item.states",
+						"%q is a state of each item of %q, not of the module", sd.Name, name)
+				}
+			}
+			il := compileLayer(yamlx.Sub(v, "item"), path+".item", true, false, issues)
+			l.item = &il
+		}
+		ct.modules[name] = l
 	}
 	return ct
 }
 
 // compileLayer decodes a block mapping with an optional `states:` mapping
 // of blocks. Only a layer for one module can test its data with `when:`.
-func compileLayer(n ast.Node, path string, allowWhen bool, issues *Issues) themeLayer {
+func compileLayer(n ast.Node, path string, allowWhen, items bool, issues *Issues) themeLayer {
 	l := themeLayer{states: make(map[string]module.Block), whens: map[string]ast.Node{}}
 	if yamlx.IsNull(n) {
 		return l
 	}
 	allowed := append(append([]string{}, blockTags...), "states")
+	if items {
+		allowed = append(allowed, "item")
+	}
 	checkKeys(n, path, allowed, issues)
 	l.block = decodeBlock(n, path, issues)
 
@@ -473,8 +599,12 @@ func (t *Table) compileWhens(def module.Def, defsStates map[string]ast.Node, mod
 			whens[s] = src{w, dpath + ".states." + s + ".when"}
 		}
 	}
+	tpath := "theme.modules." + def.Name
+	if t.itemLevel {
+		tpath += ".item"
+	}
 	for s, w := range mod.whens {
-		whens[s] = src{w, "theme.modules." + def.Name + ".states." + s + ".when"}
+		whens[s] = src{w, tpath + ".states." + s + ".when"}
 	}
 	for s, n := range entryStates {
 		if w := yamlx.Sub(n, "when"); w != nil {
@@ -514,10 +644,19 @@ func (t *Table) compileWhens(def module.Def, defsStates map[string]ast.Node, mod
 		}
 		bad := false
 		for _, ref := range cond.Refs("states") {
-			if !contains(t.condNames, ref) {
-				issues.addHint(w.path, w.node, didYouMean(ref, t.condNames),
+			if !contains(t.refs(), ref) {
+				issues.addHint(w.path, w.node, didYouMean(ref, t.refs()),
 					"module %q has no condition state %q", def.Name, ref)
 				bad = true
+			}
+		}
+		if def.Items && !t.itemLevel {
+			for _, v := range cond.Vars() {
+				if v != "states" {
+					issues.addHint(w.path, w.node, "test it under item.states",
+						"the %q module itself has no data: `when:` here sees only `states`, %q is an item's", def.Name, v)
+					bad = true
+				}
 			}
 		}
 		if len(cond.Refs("maps")) > 0 {
@@ -537,15 +676,46 @@ func (t *Table) compileWhens(def module.Def, defsStates map[string]ast.Node, mod
 	t.stateOrder = append(order, rest[conds:]...)
 }
 
+func checkAttached(def module.Def, n ast.Node, path string, issues *Issues) {
+	if len(def.AttachedEffects) == 0 {
+		return
+	}
+	check := func(node ast.Node, p string) {
+		fx := yamlx.Sub(node, "effects")
+		report := func(k ast.Node) {
+			if name := yamlx.KeyText(k); contains(def.AttachedEffects, name) {
+				issues.addHint(p+".effects."+name, k, "set it under item.effects",
+					"%q is drawn on each item of %q, not on the module", name, def.Name)
+			}
+		}
+		if yamlx.IsString(fx) {
+			report(fx)
+		}
+		for k := range yamlx.Pairs(fx) {
+			report(k)
+		}
+	}
+	check(n, path)
+	for k, v := range yamlx.Pairs(yamlx.Sub(n, "states")) {
+		check(v, path+".states."+yamlx.Text(k))
+	}
+}
+
+// blocks are the base block and every state's.
+func (t *Table) blocks() []module.Block {
+	out := []module.Block{t.baseBlock}
+	for _, s := range t.stateOrder {
+		out = append(out, t.stateBlocks[s])
+	}
+	return out
+}
+
 // checkFormats catches a format reading a placeholder the module doesn't
 // provide or a table nothing defines, and notes whether any format reads
 // `maps` at all.
 func (t *Table) checkFormats(path string, entry ast.Node, issues *Issues) {
-	blocks := []module.Block{t.baseBlock}
-	for _, s := range t.stateOrder {
-		blocks = append(blocks, t.stateBlocks[s])
-	}
-	var defined []string
+	blocks := t.blocks()
+	defined := slices.Clone(t.mapNames)
 	var formats []*module.Format
 	for _, b := range blocks {
 		for _, name := range b.Maps.Names() {

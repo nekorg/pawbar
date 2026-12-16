@@ -244,8 +244,7 @@ func (st *listState) rebind() {
 func listApp(s *Session) int {
 	st := newListState()
 	theme := s.Theme()
-	padX := max(theme.PadX, 0)
-	padY := max(theme.PadY, 0)
+	padY := max(theme.Pad.Top, 0)
 
 	st.send = func(m wire.Msg) { _ = s.Send(m) }
 	// The submenu request carries this panel's measured cell metrics so the
@@ -408,7 +407,7 @@ func listApp(s *Session) int {
 			r = newListRenderer(s.Window(), fg, theme)
 			r.win.Clear()
 			draw()
-			w, h := listDimsPadded(st.items, padX, padY)
+			w, h := listDimsPadded(st.items, theme.Pad)
 			cols, rows := r.win.Size()
 			switch {
 			case cols != w || rows != h:

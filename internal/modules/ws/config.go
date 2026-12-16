@@ -190,6 +190,7 @@ func init() {
 		Name:            "ws",
 		Doc:             "workspaces (hyprland, i3/sway); click a workspace to switch",
 		States:          wsStates,
+		Items:           true,
 		Defaults:        defaults,
 		AttachedEffects: []string{"spring"},
 	},

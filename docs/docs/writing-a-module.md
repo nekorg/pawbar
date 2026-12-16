@@ -255,15 +255,17 @@ shape it:
 | `module.WithCursor(c)` | pointer shape over this segment |
 | `module.Use(effect)` | attach a shader effect handle to it |
 
-Per-segment states are how one module renders a row of things that style
-independently: declare them in `Def.States` like any other, and do not
-`Set` them module-wide.
+Set `Items: true` in `module.Def` for a row of independently styled
+items. Declare their states in `Def.States` and pass them with
+`module.States` on each call. A module-wide `Set` would light up the
+whole bloody row.
 
-Each call is also one *item*: the entry's [`gap`](/docs/configuration#item-gaps)
-goes between calls that drew something. So draw one thing per call. A
-workspace that took an icon call and a text call would get a divider down
-its middle, and don't write your own separators between items either: the
-user has a key for that.
+Each nonempty call is one item. The entry's [`gap` and
+`separator`](/docs/configuration#item-gaps) go between calls.
+Emit an icon and its label separately and you get a divider down the
+middle. The writer applies `item.padding` per call and module padding
+once around the lot. List any effects you attach in `AttachedEffects`.
+The user controls those under `item.effects`.
 
 ## Verbs
 

@@ -13,8 +13,7 @@ func TestWrapTooltipLinesAndDims(t *testing.T) {
 			{{Text: "abcdefghij", Fg: 0x123456}},
 		},
 		MaxWidth: 6,
-		PadX:     2,
-		PadY:     1,
+		Pad:      wire.Pad{Top: 1, Left: 2, Right: 3},
 	}
 	wrapped := wrapTooltipLines(data.Lines, data.MaxWidth)
 	if len(wrapped) != 3 {
@@ -24,8 +23,8 @@ func TestWrapTooltipLinesAndDims(t *testing.T) {
 		t.Errorf("unexpected wrap result: %#v", wrapped)
 	}
 	w, h := tooltipDims(data)
-	if w != 6+4 || h != 3+2 {
-		t.Errorf("dims = (%d, %d), want (10, 5)", w, h)
+	if w != 6+5 || h != 3+1 {
+		t.Errorf("dims = (%d, %d), want (11, 4)", w, h)
 	}
 }
 

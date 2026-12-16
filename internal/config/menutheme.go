@@ -27,7 +27,7 @@ type MenuStyle struct {
 type MenuTheme struct {
 	MenuStyle
 	Opacity   *float64        `yaml:"opacity"`
-	Padding   MenuPadding     `yaml:"padding"`
+	Padding   module.Box      `yaml:"padding"`
 	Effects   *module.Effects `yaml:"effects"`
 	States    MenuStates      `yaml:"states"`
 	Separator MenuSeparator   `yaml:"separator"`
@@ -50,8 +50,8 @@ func (m MenuTheme) validate(n ast.Node, path string, issues *Issues) {
 	if m.Opacity != nil && (*m.Opacity < 0 || *m.Opacity > 1) {
 		issues.add(path+".opacity", subNodeOr(n, "opacity", n), "must be between 0 and 1, got %v", *m.Opacity)
 	}
-	if m.Padding.X < 0 || m.Padding.Y < 0 {
-		issues.add(path+".padding", subNodeOr(n, "padding", n), "cannot be negative, got %d, %d", m.Padding.X, m.Padding.Y)
+	if m.Padding.Negative() {
+		issues.add(path+".padding", subNodeOr(n, "padding", n), "cannot be negative")
 	}
 	color := func(at ast.Node, p, key, v string) {
 		if v == "" {

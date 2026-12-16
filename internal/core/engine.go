@@ -65,6 +65,7 @@ type Engine struct {
 	factory func(*config.Instance) module.Instance
 	vars    atomic.Pointer[map[string]string]
 	barFont atomic.Pointer[module.FontSpec]
+	rows    atomic.Int32
 	env     Env
 }
 
@@ -76,6 +77,10 @@ type Env struct {
 	Menus func(owner any, spawn func(func())) menu.Menus
 	// Monitor returns the bar's monitor as it is now.
 	Monitor func() module.Monitor
+	// IconBox backs module.CtxCore.IconBox; called from runner goroutines.
+	IconBox func(span, rows int, pads ...module.Box) int
+	// CellSize backs module.CtxCore.CellSize; called from runner goroutines.
+	CellSize func() (w, h float64)
 }
 
 // Vars returns the active theme variable map (without leading @).
@@ -172,6 +177,7 @@ func New(bar *config.Bar, log zerolog.Logger, env Env) *Engine {
 		f := bar.Settings.Font
 		e.barFont.Store(&f)
 	}
+	e.rows.Store(int32(max(bar.Settings.Layout.Rows, 1)))
 	build := func(side Side, insts []*config.Instance) []*runner {
 		rs := make([]*runner, len(insts))
 		for i, inst := range insts {
@@ -190,19 +196,18 @@ func (e *Engine) SlotCounts() (l, m, r int) {
 	return len(e.sides[Left]), len(e.sides[Middle]), len(e.sides[Right])
 }
 
-// SpacerSlots reports, per side, which slots are spacer modules (gap). The
-// layout uses this to donate a spacer's edge cells to adjacent modules.
-// Indexing matches SlotCounts / the snapshot tables.
-func (e *Engine) SpacerSlots() (l, m, r []bool) {
-	flags := func(side Side) []bool {
+// JoinSlots reports, per side, the join entry at each slot, nil for a
+// module. Indexing matches SlotCounts / the snapshot tables.
+func (e *Engine) JoinSlots() (l, m, r []*config.Join) {
+	joins := func(side Side) []*config.Join {
 		s := e.sides[side]
-		out := make([]bool, len(s))
+		out := make([]*config.Join, len(s))
 		for i, run := range s {
-			out[i] = run.in().Def.Spacer
+			out[i] = run.in().Join
 		}
 		return out
 	}
-	return flags(Left), flags(Middle), flags(Right)
+	return joins(Left), joins(Middle), joins(Right)
 }
 
 // SlotGroups returns each slot's enclosing group ID chain (outer to inner).
@@ -283,6 +288,16 @@ func (e *Engine) Stop() {
 	for _, side := range e.sides {
 		for i := len(side) - 1; i >= 0; i-- {
 			side[i].stop()
+		}
+	}
+}
+
+// Refresh re-renders every runner, for bar geometry modules read instead
+// of subscribe to.
+func (e *Engine) Refresh() {
+	for _, side := range e.sides {
+		for _, r := range side {
+			r.postNudge()
 		}
 	}
 }

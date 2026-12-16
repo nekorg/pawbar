@@ -156,6 +156,8 @@ func (h *fakeHost) Go(fn func())                      { fn() }
 func (h *fakeHost) SubscriptionAdded(s *Subscription) { h.subs = append(h.subs, s) }
 func (h *fakeHost) Menus() menu.Menus                 { return nil }
 func (h *fakeHost) Monitor() Monitor                  { return Monitor{} }
+func (h *fakeHost) IconBox(int, string) int           { return 0 }
+func (h *fakeHost) CellSize() (float64, float64)      { return 0, 0 }
 
 func TestChanWakeRunsItsHandlerOnResume(t *testing.T) {
 	ch := make(chan int, 1)

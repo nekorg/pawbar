@@ -29,9 +29,16 @@ type Segment struct {
 	Effects []Applied
 	// HoverGlow overrides the bar's hover glow on this segment, nil for default
 	HoverGlow *EffectSpec
+	// GlowWhole says HoverGlow is the module's own and spans all of it
+	GlowWhole bool
 	// PadLeftPx, PadRightPx are pixel padding edges on this segment (logical px)
 	PadLeftPx  int
 	PadRightPx int
+	// PadTop, PadBottom are the item's vertical padding and BoxTop,
+	// BoxBottom the module's around it; they add up. images inset by them,
+	// text on a multi-row bar moves by whole rows
+	PadTop, PadBottom Length
+	BoxTop, BoxBottom Length
 	// Active marks segments carrying the "active" or "focused" state for active_rect tracking
 	Active bool
 	// Tooltip is the resolved hover tooltip payload for this segment, or nil.
@@ -49,6 +56,8 @@ type Segment struct {
 func (s Segment) Equal(o Segment) bool {
 	if s.Style != o.Style || s.Region != o.Region || s.Shape != o.Shape ||
 		s.PadLeftPx != o.PadLeftPx || s.PadRightPx != o.PadRightPx || s.Active != o.Active ||
+		s.PadTop != o.PadTop || s.PadBottom != o.PadBottom || s.GlowWhole != o.GlowWhole ||
+		s.BoxTop != o.BoxTop || s.BoxBottom != o.BoxBottom ||
 		s.TextSize != o.TextSize || s.VAlign != o.VAlign || !s.Font.Equal(o.Font) ||
 		!sameEffects(s.Effects, o.Effects) || !sameEffectSpec(s.HoverGlow, o.HoverGlow) ||
 		!s.Tooltip.Equal(o.Tooltip) {
@@ -91,6 +100,28 @@ func (t Text) Equal(other Content) bool {
 	return ok && t == o
 }
 
+// a join stays intact until layout knows the cell size.
+type SepPiece struct {
+	Text  string
+	Style vaxis.Style
+}
+
+type Join struct {
+	Gap                Length
+	Sep                []SepPiece
+	SepPad             Box
+	PadStyle, GapStyle vaxis.Style
+	GapHit             float64
+}
+
+func (j Join) Empty() bool { return j.Gap.IsZero() && len(j.Sep) == 0 }
+func (Join) isContent()    {}
+func (j Join) Equal(other Content) bool {
+	o, ok := other.(Join)
+	return ok && j.Gap == o.Gap && j.GapHit == o.GapHit && j.SepPad == o.SepPad &&
+		j.PadStyle == o.PadStyle && j.GapStyle == o.GapStyle && slices.Equal(j.Sep, o.Sep)
+}
+
 // Image is a picture drawn as a Kitty graphic spanning Cells columns.
 type Image struct {
 	Img image.Image
@@ -128,7 +159,7 @@ func (s Segment) Str() string {
 type Resolved struct {
 	Style        vaxis.Style
 	Shape        vaxis.MouseShape
-	Padding      Padding
+	Padding      Box
 	Formatter    Formatter
 	ApplyEffects func([]Applied, P) []Applied
 	Glow         *EffectSpec
@@ -156,6 +187,13 @@ type WriterCore struct {
 	ops     []op
 	err     error
 	gap     []Segment
+	frame   *frame
+}
+
+// frame is an item module's own box around all its items.
+type frame struct {
+	r  Resolved
+	fx []Applied
 }
 
 // op is one recorded emission, and one item: the entry's `gap` goes
@@ -306,6 +344,32 @@ func (w *WriterCore) padSegments(segs []Segment, o segOpts, r Resolved, data P, 
 		return segs
 	}
 	pad := r.Padding
+	segs = padWith(segs, pad, func(n int, _ Segment) (Segment, bool) {
+		return w.segmentStyled(strings.Repeat(" ", n), 0, ElideEnd, r.Style, 0, o, r, data, tip)
+	})
+	if !pad.Top.IsZero() || !pad.Bottom.IsZero() {
+		for i := range segs {
+			segs[i].PadTop, segs[i].PadBottom = pad.Top, pad.Bottom
+		}
+	}
+	return segs
+}
+
+// padWith puts pad's left and right around segs: whole cells as segments mk
+// makes, next to the segment by, and px on the end segments. Text with
+// newlines gets the cells on every row.
+func padWith(segs []Segment, pad Box, mk func(n int, by Segment) (Segment, bool)) []Segment {
+	if len(segs) == 0 {
+		return segs
+	}
+	cellL := 0
+	if !pad.Left.Px && pad.Left.Value > 0 {
+		cellL = pad.Left.Value
+	}
+	cellR := 0
+	if !pad.Right.Px && pad.Right.Value > 0 {
+		cellR = pad.Right.Value
+	}
 	hasNL := false
 	for _, s := range segs {
 		if t, ok := s.Content.(Text); ok && strings.ContainsRune(t.S, '\n') {
@@ -313,16 +377,27 @@ func (w *WriterCore) padSegments(segs []Segment, o segOpts, r Resolved, data P, 
 			break
 		}
 	}
-	if hasNL && ((!pad.Left.Px && pad.Left.Value > 0) || (!pad.Right.Px && pad.Right.Value > 0)) {
-		// wrap each newline-separated row symmetrically with cell padding
-		var pL, pR Segment
-		var hasL, hasR bool
-		if !pad.Left.Px && pad.Left.Value > 0 {
-			pL, hasL = w.segmentStyled(strings.Repeat(" ", pad.Left.Value), 0, ElideEnd, r.Style, 0, o, r, data, tip)
+	// an empty row still gets its padding, beside nothing
+	wrap := func(row []Segment) []Segment {
+		var first, last Segment
+		if len(row) > 0 {
+			first, last = row[0], row[len(row)-1]
 		}
-		if !pad.Right.Px && pad.Right.Value > 0 {
-			pR, hasR = w.segmentStyled(strings.Repeat(" ", pad.Right.Value), 0, ElideEnd, r.Style, 0, o, r, data, tip)
+		out := make([]Segment, 0, len(row)+2)
+		if cellL > 0 {
+			if p, ok := mk(cellL, first); ok {
+				out = append(out, p)
+			}
 		}
+		out = append(out, row...)
+		if cellR > 0 {
+			if p, ok := mk(cellR, last); ok {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	if hasNL && (cellL > 0 || cellR > 0) {
 		var rows [][]Segment
 		cur := []Segment{}
 		for _, s := range segs {
@@ -351,26 +426,11 @@ func (w *WriterCore) padSegments(segs []Segment, o segOpts, r Resolved, data P, 
 			if ri > 0 {
 				out = append(out, nlSeg)
 			}
-			if hasL {
-				out = append(out, pL)
-			}
-			out = append(out, row...)
-			if hasR {
-				out = append(out, pR)
-			}
+			out = append(out, wrap(row)...)
 		}
 		segs = out
 	} else {
-		if !pad.Left.Px && pad.Left.Value > 0 {
-			if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Left.Value), 0, ElideEnd, r.Style, 0, o, r, data, tip); ok {
-				segs = append([]Segment{pseg}, segs...)
-			}
-		}
-		if !pad.Right.Px && pad.Right.Value > 0 {
-			if pseg, ok := w.segmentStyled(strings.Repeat(" ", pad.Right.Value), 0, ElideEnd, r.Style, 0, o, r, data, tip); ok {
-				segs = append(segs, pseg)
-			}
-		}
+		segs = wrap(segs)
 	}
 	if pad.Left.Px && pad.Left.Value > 0 {
 		segs[0].PadLeftPx += pad.Left.Value
@@ -384,6 +444,51 @@ func (w *WriterCore) padSegments(segs []Segment, o segOpts, r Resolved, data P, 
 // SetGap sets what goes between items: every Text, Raw and Icon call is
 // one, and an item that draws nothing gets no gap. Runtime use.
 func (w *WriterCore) SetGap(segs []Segment) { w.gap = segs }
+
+// SetFrame sets an item module's own box: r's padding goes once around
+// everything drawn, and fx and r's glow cover every item and gap.
+// Runtime use.
+func (w *WriterCore) SetFrame(r Resolved, fx []Applied) {
+	w.frame = &frame{r: r, fx: WholeModule(fx)}
+}
+
+// framed puts the frame around one level.
+func (w *WriterCore) framed(segs []Segment) []Segment {
+	f := w.frame
+	if f == nil || len(segs) == 0 {
+		return segs
+	}
+	segs = slices.Clone(segs)
+	for i := range segs {
+		if len(f.fx) > 0 {
+			segs[i].Effects = append(slices.Clip(segs[i].Effects), f.fx...)
+		}
+		if f.r.Glow != nil && segs[i].HoverGlow == nil {
+			segs[i].HoverGlow, segs[i].GlowWhole = f.r.Glow, true
+		}
+	}
+	pad := f.r.Padding
+	if pad.IsZero() {
+		return segs
+	}
+	mk := func(n int, _ Segment) (Segment, bool) {
+		s := Segment{
+			Style: f.r.Style, Shape: f.r.Shape, Content: Text{S: strings.Repeat(" ", n)},
+			VAlign: f.r.VAlign, Font: f.r.Font, Effects: f.fx,
+		}
+		if f.r.Glow != nil {
+			s.HoverGlow, s.GlowWhole = f.r.Glow, true
+		}
+		return s, true
+	}
+	segs = padWith(segs, pad, mk)
+	if !pad.Top.IsZero() || !pad.Bottom.IsZero() {
+		for i := range segs {
+			segs[i].BoxTop, segs[i].BoxBottom = pad.Top, pad.Bottom
+		}
+	}
+	return segs
+}
 
 // Levels returns the module's output at each detail level, widest first.
 // There is always at least one. Runtime use.
@@ -402,6 +507,7 @@ func (w *WriterCore) Levels() [][]Segment {
 			}
 			out[l] = append(out[l], segs...)
 		}
+		out[l] = w.framed(out[l])
 	}
 	return out
 }

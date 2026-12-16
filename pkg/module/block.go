@@ -24,7 +24,7 @@ type Block struct {
 	Reverse       *bool        `yaml:"reverse"`
 	Strikethrough *bool        `yaml:"strikethrough"`
 	Cursor        *Cursor      `yaml:"cursor"`
-	Padding       *Padding     `yaml:"padding"`
+	Padding       *Box         `yaml:"padding"`
 	Format        *Format      `yaml:"format"`
 	Effects       *Effects     `yaml:"effects"`
 	Tooltip       *TooltipSpec `yaml:"tooltip"`
@@ -32,6 +32,13 @@ type Block struct {
 	VAlign        *VAlign      `yaml:"valign"`
 	Font          *FontSpec    `yaml:"font"`
 	Maps          *Maps        `yaml:"maps"`
+}
+
+// ForItems is what of a module's block reaches each of its items: all but
+// padding and effects, which belong to the module's own box.
+func (b Block) ForItems() Block {
+	b.Padding, b.Effects = nil, nil
+	return b
 }
 
 // Over returns b layered on top of base: every field b sets wins, every
@@ -147,9 +154,9 @@ func (b Block) Shape() vaxis.MouseShape {
 }
 
 // Pad returns the resolved horizontal padding (zero when unset).
-func (b Block) Pad() Padding {
+func (b Block) Pad() Box {
 	if b.Padding == nil {
-		return Padding{}
+		return Box{}
 	}
 	return *b.Padding
 }

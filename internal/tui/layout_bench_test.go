@@ -35,11 +35,7 @@ func segs(parts ...string) []module.Segment {
 func benchBar(cols int) *Layout {
 	lay := New(nil, nil, cols, config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"right", "left", "middle"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}, ShrinkMin: 3}}, testGap(" "))
 	lay.SetSlotCounts(3, 1, 6)
-	lay.SetSpacerSlots(
-		[]bool{false, false, false},
-		[]bool{false},
-		[]bool{false, false, false, false, false, false},
-	)
+	lay.SetJoinSlots(nil, nil, nil)
 	lay.SetSlotPriorities(
 		[]int{0, 1, 2},
 		[]int{3},

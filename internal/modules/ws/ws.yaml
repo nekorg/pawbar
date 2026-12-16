@@ -1,14 +1,16 @@
-format: " {name} "
+format: "{name}"
 cursor: pointer
 current_only: false
 monitor: self
 persistent: []
 show: ""
 sort: compositor
-states:
-  urgent: { fg: "@black", bg: "@urgent" }
-  active: { fg: "@black", bg: "@active" }
-  visible: { fg: "@active" }
-  special: { fg: "@active", bg: "@special" }
+item:
+  padding: [0, 1]
+  states:
+    urgent: { fg: "@black", bg: "@urgent" }
+    active: { fg: "@black", bg: "@active" }
+    visible: { fg: "@active" }
+    special: { fg: "@active", bg: "@special" }
 on:
   left: goto

@@ -17,12 +17,12 @@ func TestNeighborColorsParse(t *testing.T) {
 	bar := mustClean(t, `
 bar:
   layout:
-    gap: { format: ">", fg: "@prev", bg: "@next" }
+    separator: { format: ">", fg: "@prev", bg: "@next" }
 right:
   - tclock: { format: "[on @prev]x[/]", fg: "@next" }
 `)
-	if g := bar.Gap[0].Style; g.Foreground != module.PrevColor || g.Background != module.NextColor {
-		t.Errorf("gap style %+v", g)
+	if g := bar.Join.Sep[0].Style; g.Foreground != module.PrevColor || g.Background != module.NextColor {
+		t.Errorf("separator style %+v", g)
 	}
 	b := bar.Right[0].Table.ResolveBlock(nil)
 	if b.Fg.Go() != module.NextColor {

@@ -42,6 +42,12 @@ type Host interface {
 	Menus() menu.Menus
 	// Monitor returns the bar's monitor as it is now.
 	Monitor() Monitor
+	// IconBox is the logical px side of the square a span-column icon is
+	// drawn into, 0 until the terminal reports its cell size.
+	IconBox(span int, region string) int
+	// CellSize is the logical px size of one bar cell, 0s until the
+	// terminal reports it.
+	CellSize() (w, h float64)
 }
 
 // Monitor is the output a bar sits on. Lengths are compositor-logical units
@@ -80,6 +86,15 @@ func (c *CtxCore) Menus() menu.Menus { return c.host.Menus() }
 // Monitor returns this module's bar's monitor. It is always current, so
 // read it when needed rather than caching it across a mode change.
 func (c *CtxCore) Monitor() Monitor { return c.host.Monitor() }
+
+// IconBox is the logical px side of the square a span-column icon is drawn
+// into, 0 until the terminal reports its cell size. every module on the bar
+// is re-rendered when it changes, so read it in Render instead of caching.
+func (c *CtxCore) IconBox(span int, region string) int { return c.host.IconBox(span, region) }
+
+// CellSize is the logical px size of one bar cell, 0s until the terminal
+// reports it. like IconBox, read it in Render.
+func (c *CtxCore) CellSize() (w, h float64) { return c.host.CellSize() }
 
 // Name returns the module's registered name.
 func (c *CtxCore) Name() string { return c.host.Name() }

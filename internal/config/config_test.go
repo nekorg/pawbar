@@ -61,6 +61,15 @@ on:
   left: toggle-mute
 `),
 		})
+		module.Register(module.Def{
+			Name:            "titems",
+			New:             func() module.Instance { return module.Erase(nopModule{}) },
+			Items:           true,
+			States:          []module.StateDef{{Name: "active"}},
+			AttachedEffects: []string{"spring"},
+			Placeholders:    []module.Placeholder{{Name: "num", Kind: module.KindNumber}},
+			Defaults:        []byte(`format: "{num}"`),
+		})
 		module.Register(module.Static("tsep", "|"))
 		module.Register(module.Def{
 			Name:     "topen",
@@ -256,16 +265,16 @@ func TestUnknownModule(t *testing.T) {
 	}
 }
 
-// sep and space are gone; a config still using them gets told what to
+// sep, space and gap are gone; a config still using them gets told what to
 // write rather than a did-you-mean for whatever happens to be closest.
-func TestRemovedModulesPointAtGap(t *testing.T) {
-	_, issues := compileString(t, "right: [sep, space]\n")
-	if len(issues) != 2 {
+func TestRemovedModulesPointAtJoin(t *testing.T) {
+	_, issues := compileString(t, "right: [sep, space, gap]\n")
+	if len(issues) != 3 {
 		t.Fatalf("want an issue per entry, got %v", issues.Err())
 	}
 	for _, i := range issues {
-		if !strings.Contains(i.Hint, "gap") {
-			t.Errorf("hint should point at gap, got %+v", i)
+		if !strings.Contains(i.Hint, "join") {
+			t.Errorf("hint should point at join, got %+v", i)
 		}
 	}
 }
@@ -525,7 +534,7 @@ right:
 }
 
 // A scalar entry value is shorthand for the format, which is what keeps
-// punctuation entries (`- gap: " │ "`) to one line.
+// entries like `- clock: "{time}"` to one line.
 func TestScalarEntryIsFormatShorthand(t *testing.T) {
 	bar, issues := compileString(t, `
 right:

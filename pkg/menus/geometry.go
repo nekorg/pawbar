@@ -100,7 +100,7 @@ func (m *Menus) clampRoot(at menu.Anchor, wCells, hCells int) (int, int, wire.Ge
 	ppcX, ppcY := m.cellMetrics()
 	edge, mT, mB, mL, mR, thickPx, bx, by := m.barGeom()
 
-	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad}
+	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad, Inset: m.currentTheme().Pad}
 	mon, hasMon := m.mon.Info()
 	if hasMon {
 		geo.MonW, geo.MonH = mon.ScaledWidth, mon.ScaledHeight
@@ -151,13 +151,13 @@ const tooltipGap = 4
 
 // clampTooltip positions a floating tooltip centered on at (horizontally for
 // top/bottom bars) with a small gap away from the bar edge, clamped onto the monitor.
-func (m *Menus) clampTooltip(at menu.Anchor, wCells, hCells int) (int, int, wire.Geometry) {
+func (m *Menus) clampTooltip(at menu.Anchor, wCells, hCells int, inset wire.Pad) (int, int, wire.Geometry) {
 	f := m.mon.Scale()
 	x, y := m.mon.Logical(at.XPixel, at.YPixel)
 	ppcX, ppcY := m.cellMetrics()
 	edge, mT, mB, mL, mR, thickPx, bx, by := m.barGeom()
 
-	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad}
+	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad, Inset: inset}
 	mon, hasMon := m.mon.Info()
 	if hasMon {
 		geo.MonW, geo.MonH = mon.ScaledWidth, mon.ScaledHeight
@@ -216,8 +216,8 @@ func clampAt(x, y, wCells, hCells int, geo wire.Geometry) (int, int) {
 	if geo.MonW <= 0 || geo.Scale <= 0 {
 		return x, y
 	}
-	wLog := cellsToLogical(wCells, geo.PPCX, geo.Scale)
-	hLog := cellsToLogical(hCells, geo.PPCY, geo.Scale)
+	wLog := cellsToLogical(wCells, geo.PPCX, geo.Scale) + geo.Inset.PxLeft + geo.Inset.PxRight
+	hLog := cellsToLogical(hCells, geo.PPCY, geo.Scale) + geo.Inset.PxTop + geo.Inset.PxBottom
 	w := wLog + 2*geo.Pad
 	h := hLog + 2*geo.Pad
 	if geo.Centered {
@@ -243,15 +243,17 @@ func clampAt(x, y, wCells, hCells int, geo wire.Geometry) (int, int) {
 // submenu can run this again itself when its own size changes.
 func placeSubmenu(parent wire.Geometry, parentWCells, row, subWCells, subHCells int) (int, int, wire.Geometry) {
 	f := parent.Scale
-	pW := cellsToLogical(parentWCells, parent.PPCX, f)
-	sW := cellsToLogical(subWCells, parent.PPCX, f)
-	sH := cellsToLogical(subHCells, parent.PPCY, f)
+	// a submenu shares its parent's theme, so the same inset
+	in := parent.Inset
+	pW := cellsToLogical(parentWCells, parent.PPCX, f) + in.PxLeft + in.PxRight
+	sW := cellsToLogical(subWCells, parent.PPCX, f) + in.PxLeft + in.PxRight
+	sH := cellsToLogical(subHCells, parent.PPCY, f) + in.PxTop + in.PxBottom
 
 	x := parent.PanelX + pW
 	// Compute the row's position in physical pixels and round once, so
 	// the only remaining error is the compositor's logical-pixel
 	// granularity.
-	y := int(math.Round((float64(parent.PanelY)*f + float64(row)*parent.PPCY) / f))
+	y := int(math.Round((float64(parent.PanelY+in.PxTop)*f + float64(row)*parent.PPCY) / f))
 
 	geo := parent
 	geo.AnchorX, geo.AnchorY = 0, 0

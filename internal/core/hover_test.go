@@ -20,6 +20,7 @@ func (itemsMod) Render(w *module.Writer[module.None]) {
 
 func init() {
 	module.Define(func() itemsMod { return itemsMod{} }, module.Def{Name: "coreitems"})
+	module.Define(func() itemsMod { return itemsMod{} }, module.Def{Name: "coreboxes", Items: true})
 }
 
 var (
@@ -80,4 +81,24 @@ right:
 
 	e.PointerLeft()
 	waitFgs(t, e, map[string]vaxis.Color{"a": 0, "b": 0, "x": 0})
+}
+
+func TestModuleHoverAndItemHover(t *testing.T) {
+	e, _ := startTestEngine(t, `
+right:
+  - coreboxes:
+      states:
+        hover: {fg: "#00ff00"}
+      item:
+        states:
+          hover: {fg: "#0000ff"}
+`)
+	waitUpdate(t, e, 2*time.Second)
+	motion := vaxis.Mouse{EventType: vaxis.EventMotion}
+	e.Mouse(Right, 0, "a", motion, true)
+	waitFgs(t, e, map[string]vaxis.Color{"a": pressFg, "b": hoverFg})
+	e.Mouse(Right, 0, "b", motion, true)
+	waitFgs(t, e, map[string]vaxis.Color{"a": hoverFg, "b": pressFg})
+	e.PointerLeft()
+	waitFgs(t, e, map[string]vaxis.Color{"a": 0, "b": 0})
 }

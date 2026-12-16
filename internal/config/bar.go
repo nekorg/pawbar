@@ -67,13 +67,13 @@ type LayoutSettings struct {
 	Height SizeSpec `yaml:"height"`
 	// Rows is the number of logical cell rows in the bar (default 1).
 	Rows int `yaml:"rows"`
-	// Margin offsets the bar from monitor edges in logical pixels.
-	Margin MarginSettings `yaml:"margin"`
+	// Margin is room between the bar and the monitor's edges, cells or px.
+	Margin module.Box `yaml:"margin"`
 	// ExclusiveZone controls Wayland layer-shell space reservation (auto, none, or int).
 	ExclusiveZone ExclusiveZoneSpec `yaml:"exclusive_zone"`
-	// Gap is inserted between adjacent non-empty modules on a side. An
-	// explicit `gap` entry is never padded with it.
-	Gap GapSpec `yaml:"gap"`
+	// Spacing is how a side spaces its modules: gap, separator, gap_hit.
+	// groups inherit it, a `join` entry overrides it at one place.
+	Spacing `yaml:",inline"`
 }
 
 // OverflowSettings decide what gives when the sides do not fit.
@@ -417,7 +417,9 @@ func (b *BarSettings) validate(n ast.Node, issues *Issues) {
 		issues.add("bar.layout.edge", at("layout", "edge"),
 			`invalid edge %q, valid options are: ["top", "bottom", "left", "right"]`, l.Edge)
 	}
-	l.Margin.validate(at("layout", "margin"), issues)
+	if l.Margin.Negative() {
+		issues.add("bar.layout.margin", at("layout", "margin"), "cannot be negative: kitty clamps panel margins to 0")
+	}
 	l.Height.validate(at("layout", "height"), issues)
 	if l.Rows < 1 || l.Rows > 8 {
 		issues.add("bar.layout.rows", at("layout", "rows"), "must be between 1 and 8, got %d", l.Rows)

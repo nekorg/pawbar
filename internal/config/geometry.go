@@ -18,61 +18,6 @@ import (
 	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
-// MarginSettings sets layer-shell outer margins in logical pixels.
-type MarginSettings struct {
-	Top    int `yaml:"top"`
-	Bottom int `yaml:"bottom"`
-	Left   int `yaml:"left"`
-	Right  int `yaml:"right"`
-}
-
-func (m *MarginSettings) UnmarshalYAML(n ast.Node) error {
-	switch yamlx.KindOf(n) {
-	case yamlx.Scalar, yamlx.Null:
-		if yamlx.IsNull(n) {
-			*m = MarginSettings{}
-			return nil
-		}
-		var v int
-		if err := yamlx.Decode(n, &v); err != nil {
-			return errors.New("margin must be an integer or {top, bottom, left, right} mapping")
-		}
-		*m = MarginSettings{Top: v, Bottom: v, Left: v, Right: v}
-		return nil
-	case yamlx.Map:
-		type raw MarginSettings
-		var r raw
-		for key := range yamlx.Pairs(n) {
-			k := yamlx.KeyText(key)
-			if k != "top" && k != "bottom" && k != "left" && k != "right" {
-				return fmt.Errorf("unknown margin key %q (valid: top, bottom, left, right)", k)
-			}
-		}
-		if err := yamlx.Decode(n, &r); err != nil {
-			return err
-		}
-		*m = MarginSettings(r)
-		return nil
-	default:
-		return errors.New("margin must be an integer or {top, bottom, left, right} mapping")
-	}
-}
-
-func (m MarginSettings) validate(n ast.Node, issues *Issues) {
-	if m.Top < 0 {
-		issues.add("bar.margin.top", n, "cannot be negative, got %d", m.Top)
-	}
-	if m.Bottom < 0 {
-		issues.add("bar.margin.bottom", n, "cannot be negative, got %d", m.Bottom)
-	}
-	if m.Left < 0 {
-		issues.add("bar.margin.left", n, "cannot be negative, got %d", m.Left)
-	}
-	if m.Right < 0 {
-		issues.add("bar.margin.right", n, "cannot be negative, got %d", m.Right)
-	}
-}
-
 // SizeSpec is a bar thickness in terminal cells or logical pixels ("36px").
 type SizeSpec struct {
 	Value int
@@ -178,60 +123,6 @@ func (e *ExclusiveZoneSpec) UnmarshalYAML(n ast.Node) error {
 func (e *ExclusiveZoneSpec) fillDefaults() {
 	if !e.set {
 		e.Auto = true
-	}
-}
-
-// MenuPadding is horizontal/vertical cell padding inside popup menus.
-type MenuPadding struct {
-	X int `yaml:"x"`
-	Y int `yaml:"y"`
-}
-
-func (p *MenuPadding) UnmarshalYAML(n ast.Node) error {
-	switch yamlx.KindOf(n) {
-	case yamlx.Scalar, yamlx.Null:
-		if yamlx.IsNull(n) {
-			*p = MenuPadding{}
-			return nil
-		}
-		var v int
-		if err := yamlx.Decode(n, &v); err != nil {
-			return errors.New("menu padding must be an integer, [x, y] list, or {x, y} mapping")
-		}
-		*p = MenuPadding{X: v, Y: v}
-		return nil
-	case yamlx.Seq:
-		if yamlx.Len(n) < 1 || yamlx.Len(n) > 2 {
-			return fmt.Errorf("menu padding list must have 1 or 2 entries, got %d", yamlx.Len(n))
-		}
-		var x int
-		if err := yamlx.Decode(yamlx.Items(n)[0], &x); err != nil {
-			return err
-		}
-		y := x
-		if yamlx.Len(n) == 2 {
-			if err := yamlx.Decode(yamlx.Items(n)[1], &y); err != nil {
-				return err
-			}
-		}
-		*p = MenuPadding{X: x, Y: y}
-		return nil
-	case yamlx.Map:
-		for key := range yamlx.Pairs(n) {
-			k := yamlx.KeyText(key)
-			if k != "x" && k != "y" {
-				return fmt.Errorf("unknown menu padding key %q (valid: x, y)", k)
-			}
-		}
-		type raw MenuPadding
-		var r raw
-		if err := yamlx.Decode(n, &r); err != nil {
-			return err
-		}
-		*p = MenuPadding(r)
-		return nil
-	default:
-		return errors.New("menu padding must be an integer, [x, y] list, or {x, y} mapping")
 	}
 }
 
