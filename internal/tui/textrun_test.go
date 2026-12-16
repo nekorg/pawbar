@@ -14,6 +14,62 @@ import (
 	"go.rockorager.dev/vaxis"
 )
 
+func TestRasterModesOnReload(t *testing.T) {
+	sh := readyTestShaper(t)
+	for _, tc := range []struct {
+		name                  string
+		seg                   module.Segment
+		rows                  int
+		complex, layout, full bool
+	}{
+		{"script", module.Txt("हिन्दी"), 1, true, true, true},
+		{"padding", module.Segment{Content: module.Text{S: "VOL"}, PadLeftPx: 3}, 1, false, true, true},
+		{"font", module.Segment{Content: module.Text{S: "Fri"}, Font: &module.FontSpec{Proportional: true}}, 1, false, true, true},
+		{"center", module.Txt("Fri"), 2, false, true, true},
+		{"plain", module.Txt("Fri"), 1, false, false, true},
+		{"kitty size", module.Segment{Content: module.Text{S: "Fri"}, TextSize: vaxis.Scaled(2, 0)}, 2, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := config.BarSettings{
+				Layout:   config.LayoutSettings{Rows: tc.rows},
+				Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}},
+			}
+			lay := New(nil, sh, 40, settings, config.Join{})
+			lay.SetSlotCounts(1, 0, 0)
+			tc.seg.Style.Foreground = vaxis.RGBColor(200, 200, 200)
+			lay.SetSnapshot(0, 0, [][]module.Segment{{tc.seg}})
+			for _, step := range []struct {
+				mode config.RasterMode
+				want bool
+			}{
+				{config.RasterComplex, tc.complex},
+				{config.RasterLayout, tc.layout},
+				{config.RasterFull, tc.full},
+				{config.RasterOff, false},
+				{config.RasterComplex, tc.complex},
+			} {
+				settings.Text.Rasterize = step.mode
+				lay.Configure(40, settings, config.Join{})
+				lay.layout()
+				left, right, ok := lay.Span(Hit{Side: 0, Index: 0})
+				if !ok {
+					t.Fatalf("%s: missing text", step.mode)
+				}
+				if width := lay.SegmentsWidth([]module.Segment{tc.seg}); width != right-left {
+					t.Errorf("%s: measured %d columns, drew %d", step.mode, width, right-left)
+				}
+				raster := false
+				for _, c := range lay.state[0] {
+					raster = raster || c.txt != nil
+				}
+				if raster != step.want {
+					t.Errorf("%s: rasterized = %v, want %v", step.mode, raster, step.want)
+				}
+			}
+		})
+	}
+}
+
 // The shaper comes up in the background and may never come up at all (no
 // kitty, no fonts). Layout has to keep working meanwhile, falling back to
 // what the terminal makes of the text.

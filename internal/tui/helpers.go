@@ -17,15 +17,6 @@ import (
 	"go.rockorager.dev/vaxis"
 )
 
-// splitOrWhole is [textrun.Split] for callers that only want to walk the
-// parts, whether or not any of them need rasterising.
-func splitOrWhole(s string) []textrun.Part {
-	if parts := textrun.Split(s); parts != nil {
-		return parts
-	}
-	return []textrun.Part{{Text: s}}
-}
-
 func anchorOf(s string) anchor {
 	switch s {
 	case "left":
@@ -769,9 +760,16 @@ func canCoalesceRich(a, b module.Segment) bool {
 	return a.Font.Equal(b.Font)
 }
 
+func (lay *Layout) rasterLayout() bool {
+	return lay.raster == config.RasterLayout || lay.raster == config.RasterFull
+}
+
 func (lay *Layout) wantsRich(seg module.Segment, txt string, yOffPx int) bool {
-	if lay.shaper == nil || seg.TextSize != 0 {
+	if lay.shaper == nil || seg.TextSize != 0 || !lay.rasterLayout() {
 		return false
+	}
+	if lay.raster == config.RasterFull || seg.PadLeftPx > 0 || seg.PadRightPx > 0 {
+		return true
 	}
 	if seg.Font != nil && seg.Font.Active() {
 		return true
@@ -1057,6 +1055,9 @@ func (lay *Layout) textToCells(s string, style vaxis.Style, hit Hit, hasMod, spa
 }
 
 func (lay *Layout) textToCellsRows(s string, style vaxis.Style, hit Hit, hasMod, spacer bool, runRows int) []cell {
+	if lay.raster == config.RasterOff {
+		return lay.plainCellsWithSize(s, style, 0, hit, hasMod, spacer, runRows)
+	}
 	parts := textrun.Split(s)
 	if parts == nil {
 		return lay.plainCellsWithSize(s, style, 0, hit, hasMod, spacer, runRows)
@@ -1086,7 +1087,7 @@ func (lay *Layout) plainCellsWithSize(s string, style vaxis.Style, ts vaxis.Text
 	chars := lay.characters(s)
 	out := make([]cell, 0, len(chars))
 	for _, ch := range chars {
-		if ts == 0 && ch.Width == 2 && lay.shaper != nil && isIcon(ch.Grapheme) {
+		if lay.rasterLayout() && ts == 0 && ch.Width == 2 && lay.shaper != nil && isIcon(ch.Grapheme) {
 			r, _ := utf8.DecodeRuneInString(ch.Grapheme)
 			if run := lay.shaper.IconRows(r, 2, runRows); run != nil {
 				out = append(out, runCells(run, style, hit, hasMod, spacer)...)
@@ -1179,45 +1180,10 @@ func (lay *Layout) pxCells(px int) int {
 
 // SegmentsWidth measures rendered segments in bar columns.
 func (lay *Layout) SegmentsWidth(segs []module.Segment) int {
-	w := 0
-	for _, seg := range segs {
-		var text string
-		switch c := seg.Content.(type) {
-		case module.Join:
-			gap := lay.boxCells(module.Length{Value: abs(c.Gap.Value), Px: c.Gap.Px}) * sign(c.Gap.Value)
-			w = max(0, w+gap)
-			if len(c.Sep) > 0 {
-				w += lay.boxCells(c.SepPad.Left) + lay.boxCells(c.SepPad.Right)
-				for _, p := range c.Sep {
-					w += totalWidth(lay.textToCells(p.Text, p.Style, Hit{}, false, true))
-				}
-				w = max(0, w+gap)
-			}
-			continue
-		case module.Image:
-			if c.Img != nil && c.Cells > 0 {
-				w += c.Cells + lay.pxCells(lay.padPxPhys(seg.PadLeftPx)) + lay.pxCells(lay.padPxPhys(seg.PadRightPx))
-			}
-			continue
-		case module.Text:
-			text = c.S
-			w += lay.pxCells(lay.padPxPhys(seg.PadLeftPx)) + lay.pxCells(lay.padPxPhys(seg.PadRightPx))
-		default:
-			continue
-		}
-		for _, p := range splitOrWhole(text) {
-			if p.Complex {
-				if r := lay.shaper.Shape(p.Text, false, false); r != nil {
-					w += r.Cells()
-					continue
-				}
-			}
-			for _, ch := range lay.characters(p.Text) {
-				w += ch.Width
-			}
-		}
+	if rows := lay.rowCount(); rows > 1 {
+		return runsWidth(lay.multiRowSlotRuns(0, 0, false, nil, 0, segs, rows))
 	}
-	return w
+	return runsWidth(lay.rowRuns(0, 0, false, nil, 0, segs, 0, 1))
 }
 
 // characters splits s into graphemes with the widths the bar draws them at.

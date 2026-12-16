@@ -281,9 +281,31 @@ func (e *RevealEffectConfig) UnmarshalYAML(n ast.Node) error {
 	}
 }
 
-// TextSettings tune the rasterised runs pawbar draws for scripts a terminal
-// cell grid cannot express.
+type RasterMode string
+
+const (
+	RasterOff     RasterMode = "false"
+	RasterComplex RasterMode = "complex"
+	RasterLayout  RasterMode = "layout"
+	RasterFull    RasterMode = "full"
+)
+
+func (m *RasterMode) UnmarshalYAML(n ast.Node) error {
+	if on, ok := yamlx.Bool(n); ok && !on {
+		*m = RasterOff
+		return nil
+	}
+	switch v := RasterMode(yamlx.Text(n)); v {
+	case RasterComplex, RasterLayout, RasterFull:
+		*m = v
+		return nil
+	default:
+		return fmt.Errorf("must be false, complex, layout or full")
+	}
+}
+
 type TextSettings struct {
+	Rasterize RasterMode `yaml:"rasterize"`
 	// BaselineNudge shifts a rasterised run up (negative) or down by this
 	// many pixels. Only needed when kitty cannot be asked for its own
 	// metrics and the derived baseline lands a pixel out.
@@ -346,6 +368,7 @@ func newBar() BarSettings {
 			Effect:    RevealEffectConfig{Name: DefaultFullscreenRevealEffect},
 		}}},
 		Layout: LayoutSettings{Edge: "top", Rows: 1},
+		Text:   TextSettings{Rasterize: RasterLayout},
 		Overflow: OverflowSettings{
 			Priority:  []string{"right", "left", "middle"},
 			Ellipsis:  Toggle[Ellipsis]{On: true, Val: Ellipsis{Text: "…"}},

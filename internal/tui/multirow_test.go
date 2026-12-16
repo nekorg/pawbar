@@ -128,7 +128,8 @@ func TestMultiRowEffectRunsMergeVertically(t *testing.T) {
 	}
 }
 
-func TestProportionalCoalescingAndEvenRowCentering(t *testing.T) {
+func readyTestShaper(t *testing.T) *textrun.Shaper {
+	t.Helper()
 	done := make(chan struct{}, 1)
 	sh := textrun.New(textrun.Options{
 		FontSize: 12,
@@ -146,7 +147,11 @@ func TestProportionalCoalescingAndEvenRowCentering(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("shaper did not become ready")
 	}
+	return sh
+}
 
+func TestProportionalCoalescingAndEvenRowCentering(t *testing.T) {
+	sh := readyTestShaper(t)
 	settings := config.BarSettings{Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}}, Layout: config.LayoutSettings{Rows: 2}}
 	lay := New(nil, sh, 40, settings, config.Join{})
 	lay.SetSlotCounts(1, 0, 0)

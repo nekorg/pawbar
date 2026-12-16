@@ -54,6 +54,7 @@ bar:
   font: ""
   effects: ~
   text:
+    rasterize: layout
     baseline_nudge: 0
   motion:
     hover_in: 45ms
@@ -112,8 +113,11 @@ nonnegative lengths in CSS order. Mix units as you deem fit.
 | `[1, 2, 3, 4]` | top, right, bottom, left |
 | `{x: 2, y: 0, left: "4px"}` | `x` sets left and right, `y` sets top and bottom. Named sides win. |
 
-In the bar, text and plain backgrounds occupy whole cells. A positive
-pixel length rounds up. Effects can use the exact pixel boundary.
+In the bar, text and plain backgrounds occupy whole cells. Ordinarily
+each positive pixel length rounds up. With `bar.text.rasterize: layout`
+or `full`, pawbar packs a text run and its horizontal pixel padding
+into the same graphic. The **sum** takes whole columns. Effects can
+use the exact pixel boundary.
 Vertical padding comes out of the available height. Images use the
 remaining pixels, text uses whole rows and `valign` positions it in
 what remains. One row of text on a one-row bar has nowhere the hell
@@ -151,6 +155,7 @@ there must always be visible. The full order of events is in
 | `opacity` | kitty's | background opacity of the bar window, `0` to `1` |
 | `font` | kitty's | font family every panel draws with; see [Complex scripts](#complex-scripts) |
 | `effects` | none | shader effects over the whole bar; see [Shader effects](/docs/effects) |
+| `text.rasterize` | `layout` | how much [bar text](#complex-scripts) pawbar draws itself |
 | `text.baseline_nudge` | `0` | shift drawn complex-script runs by this many pixels, -64 to 64 |
 
 ## `motion`
@@ -884,6 +889,20 @@ Buttons without double or triple bindings never wait.
 
 # Complex scripts
 
+**Who draws the ink?** `bar.text.rasterize` sets the division of labor
+between pawbar and kitty. Each level includes the preceding one.
+
+| Value | What pawbar draws |
+|---|---|
+| `false` | No text whatsoever. Even the tricky bits go to kitty. Leave the boolean unquoted. |
+| `complex` | Runs in the scripts listed below. |
+| `layout` (default) | Also module fonts, supported icon glyphs, text centered between rows and text with horizontal pixel padding. |
+| `full` | All eligible module text, down to the last ASCII digit. |
+
+Explicit `text_size` uses kitty's text sizing protocol at every level.
+Tray images remain images. The cell grid still owns backgrounds and
+clicks. Asking for `full` doesn't make a damn bit of difference to that.
+
 A terminal cell grid cannot hold Devanagari and its neighbours. Their
 marks reorder, stack and join, and the spacing ones carry real width that
 every terminal width table scores as zero, so the terminal allots a
@@ -901,9 +920,9 @@ ink.
 
 Covered: Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu,
 Kannada, Malayalam, Sinhala, Thai, Lao, Khmer, Myanmar, Tibetan, Arabic,
-Hebrew, Syriac and Thaana. Everything else is left to the terminal, which
-places it correctly: Latin, Greek, Cyrillic, CJK, Hangul, emoji, box
-drawing and Nerd Font glyphs are untouched.
+Hebrew, Syriac and Thaana. At `complex`, kitty gets the rest, including
+Latin, Greek, Cyrillic, CJK, Hangul, emoji, box drawing and Nerd Font
+glyphs.
 
 Nothing here normally needs setting. pawbar asks kitty for the cell size,
 em and baseline it draws at, which honours your `kitty.conf` including

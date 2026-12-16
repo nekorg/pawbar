@@ -97,6 +97,25 @@ func mustClean(t *testing.T, src string) *Bar {
 	return bar
 }
 
+func TestTextRasterize(t *testing.T) {
+	const prefix = "right: [tclock]\nbar:\n  text:\n    rasterize: "
+	if mode := mustClean(t, "right: [tclock]\n").Settings.Text.Rasterize; mode != RasterLayout {
+		t.Errorf("default rasterization = %q, want layout", mode)
+	}
+	for _, mode := range []RasterMode{RasterOff, RasterComplex, RasterLayout, RasterFull} {
+		bar := mustClean(t, prefix+string(mode)+"\n")
+		if got := bar.Settings.Text.Rasterize; got != mode {
+			t.Errorf("rasterize = %q, want %q", got, mode)
+		}
+	}
+	for _, bad := range []string{"auto", "true", "null", "{layout: true}", "[full]", `"false"`} {
+		_, issues := compileString(t, prefix+bad+"\n")
+		if len(issues) == 0 || !strings.Contains(issues.Err().Error(), "bar.text.rasterize") {
+			t.Errorf("rasterize: %s, want a positioned error, got %v", bad, issues)
+		}
+	}
+}
+
 func TestCompileMinimal(t *testing.T) {
 	bar := mustClean(t, "right: [tclock]\n")
 	if len(bar.Right) != 1 || bar.Right[0].Name != "tclock" {

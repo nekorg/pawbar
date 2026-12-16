@@ -162,9 +162,9 @@ type Layout struct {
 	// scale is the bar's monitor scale, physical px per logical px. nil in
 	// tests, which lay out at 1.
 	scale func() float64
-	// shaper rasterises the scripts a cell grid cannot hold. nil in tests,
-	// and in any bar that never meets one.
+	// keep cell metrics available even when kitty draws all the text.
 	shaper *textrun.Shaper
+	raster config.RasterMode
 
 	width int
 	rows  int
@@ -271,6 +271,7 @@ func (lay *Layout) allocState() {
 func (lay *Layout) Configure(w int, settings config.BarSettings, join config.Join) {
 	lay.width = w
 	lay.rows = max(settings.Layout.Rows, 1)
+	lay.raster = cmp.Or(settings.Text.Rasterize, config.RasterLayout)
 	lay.truncOrder = settings.Overflow.Priority
 	lay.useEllipsis = settings.Overflow.Ellipsis.On
 	lay.ellipsisCells = lay.textToCells(settings.Overflow.Ellipsis.Val.Text, vaxis.Style{}, Hit{}, false, false)
