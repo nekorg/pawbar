@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/codelif/outputs"
@@ -131,33 +132,36 @@ func TestBackoffKeepAndReset(t *testing.T) {
 }
 
 func TestPoolBacksOffAFailingKitty(t *testing.T) {
-	var starts atomic.Int32
-	b := NewPool(nil, PoolSettings{Target: 2, Max: 2})
-	b.start = func(outputs.Monitor, string, uint64) (*spare, error) {
-		starts.Add(1)
-		return nil, errRefused
-	}
-	b.monitors = func() ([]outputs.Monitor, error) { return testMonitors[:1], nil }
-	bo, clk := testBackoff(10)
-	b.SetBackoff(bo)
-	t.Cleanup(b.Close)
+	synctest.Test(t, func(t *testing.T) {
+		var starts atomic.Int32
+		b := NewPool(nil, PoolSettings{Target: 2, Max: 2})
+		b.start = func(outputs.Monitor, string, uint64) (*spare, error) {
+			starts.Add(1)
+			return nil, errRefused
+		}
+		b.monitors = func() ([]outputs.Monitor, error) { return testMonitors[:1], nil }
+		bo, clk := testBackoff(10)
+		b.SetBackoff(bo)
+		t.Cleanup(b.Close)
 
-	b.SetOutputs([]string{"DP-1"})
-	waitFor(t, "first warm", func() bool { return starts.Load() > 0 })
-	first := starts.Load()
-	for range 5 {
-		b.SetOutputs([]string{"DP-1"})
-		time.Sleep(2 * settleDelay)
-	}
-	if n := starts.Load(); n != first {
-		t.Fatalf("warmed %d more times while backed off", n-first)
-	}
-	clk.add(time.Second)
-	b.SetOutputs([]string{"DP-1"})
-	waitFor(t, "retry once the wait is over", func() bool { return starts.Load() > first })
-	if _, err := b.Acquire("DP-1"); err == nil {
-		t.Fatal("acquired a panel from a kitty that refuses them")
-	}
+		checkStarts := func(want int32) {
+			t.Helper()
+			b.SetOutputs([]string{"DP-1"})
+			time.Sleep(2 * settleDelay)
+			if got := starts.Load(); got != want {
+				t.Fatalf("got %d starts, want %d", got, want)
+			}
+		}
+		checkStarts(2)
+		for range 5 {
+			checkStarts(2)
+		}
+		clk.add(time.Second)
+		checkStarts(4)
+		if _, err := b.Acquire("DP-1"); err == nil {
+			t.Fatal("acquired a panel from a kitty that refuses them")
+		}
+	})
 }
 
 func TestCatchersBackOffAFailingKitty(t *testing.T) {
