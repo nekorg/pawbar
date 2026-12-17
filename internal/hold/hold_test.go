@@ -7,6 +7,8 @@
 package hold
 
 import (
+	"bytes"
+	"encoding/base64"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,14 +28,15 @@ func TestImageIsNative(t *testing.T) {
 	}
 }
 
-// run outside kitty: no tty on stdin, so it announces nothing, and it must
-// still name itself and sit until a signal it does not ignore
+// the holder reports its stdin path even outside kitty.
 func TestImageRuns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pawbar-hold")
 	if err := os.WriteFile(path, image, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	var out bytes.Buffer
 	cmd := exec.Command(path)
+	cmd.Stdout = &out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -55,5 +58,9 @@ func TestImageRuns(t *testing.T) {
 	_ = cmd.Process.Signal(syscall.SIGHUP)
 	if err := cmd.Wait(); err == nil || !strings.Contains(err.Error(), "hangup") {
 		t.Fatalf("SIGHUP: %v", err)
+	}
+	want := "\x1b[?25l\x1b]1337;SetUserVar=katnip_tty=" + base64.StdEncoding.EncodeToString([]byte(os.DevNull)) + "\a"
+	if got := out.String(); got != want {
+		t.Fatalf("startup sequence = %q, want %q", got, want)
 	}
 }

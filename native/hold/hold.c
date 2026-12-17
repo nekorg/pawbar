@@ -67,7 +67,8 @@ void _start(void) {
 	char tty[64];
 	long n = sys(NR_readlinkat, AT_FDCWD, (long)"/proc/self/fd/0", (long)tty, sizeof tty);
 	if (n > 0 && n < (long)sizeof tty) {
-		static const char pre[] = "\033]1337;SetUserVar=katnip_tty=";
+		// hide the cursor before pawbar can open the tty.
+		static const char pre[] = "\033[?25l\033]1337;SetUserVar=katnip_tty=";
 		char out[sizeof pre - 1 + 88 + 1];
 		long o = 0;
 		for (long i = 0; i < (long)sizeof pre - 1; i++)
