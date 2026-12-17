@@ -10,10 +10,10 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/nekorg/pawbar/internal/fontlib"
 	"golang.org/x/image/math/fixed"
@@ -38,7 +38,7 @@ type StyledSpan struct {
 
 type richCached struct {
 	img  *image.NRGBA
-	used bool
+	last uint64
 }
 
 type richChunk struct {
@@ -84,7 +84,7 @@ func (sh *Shaper) shapeRich(spans []StyledSpan, fs FontStyle, padL, padR, yOffPx
 		return nil
 	}
 	r.used = true
-	sweep(s.richRuns, cacheCap, func(v *Run) *bool { return &v.used })
+	sweep(s.richRuns, 64, func(v *Run) *bool { return &v.used })
 	s.richRuns[key] = r
 	return r
 }
@@ -249,9 +249,15 @@ func (s *fontset) shapeRichChunks(runes []rune, aspects []aspect, fams []string,
 
 func (s *fontset) measureRich(key string, spans []StyledSpan, fs FontStyle, padL, padR, yOffPx, rows int, exact bool) *Run {
 	var textBuf strings.Builder
-	var runes []rune
-	var colors []color.NRGBA
-	var aspects []aspect
+	n, size := 0, 0
+	for _, sp := range spans {
+		size += len(sp.Text)
+		n += utf8.RuneCountInString(sp.Text)
+	}
+	runes := make([]rune, 0, n)
+	colors := make([]color.NRGBA, 0, n)
+	aspects := make([]aspect, 0, n)
+	textBuf.Grow(size)
 
 	for _, sp := range spans {
 		if sp.Text == "" {
@@ -292,7 +298,9 @@ func (s *fontset) measureRich(key string, spans []StyledSpan, fs FontStyle, padL
 	}
 
 	chunks := s.shapeRichChunks(runes, aspects, r.fams, emSize)
-	adv := map[int]fixed.Int26_6{}
+	r.chunks = chunks
+	adv := make([]fixed.Int26_6, n)
+	seen := make([]bool, n)
 	for _, ch := range chunks {
 		for _, out := range ch.line {
 			scale := float32(em) / float32(out.Face.Upem())
@@ -302,17 +310,20 @@ func (s *fontset) measureRich(key string, spans []StyledSpan, fs FontStyle, padL
 				if ri >= 0 && ri < len(runes) && isPUAIcon(runes[ri]) {
 					_, xAdv = s.puaAdjust(out.Face, g.GlyphID, scale, xAdv)
 				}
+				seen[ri] = true
 				adv[ri] += xAdv
 				r.width += xAdv
 			}
 		}
 	}
-	for idx := range adv {
-		r.cuts = append(r.cuts, idx)
-	}
-	sort.Ints(r.cuts)
-	for _, idx := range r.cuts {
-		r.adv = append(r.adv, adv[idx])
+	r.cuts = make([]int, 0, n+1)
+	// compact in place, keeping a cut even for a zero advance.
+	r.adv = adv[:0]
+	for i, ok := range seen {
+		if ok {
+			r.cuts = append(r.cuts, i)
+			r.adv = append(r.adv, adv[i])
+		}
 	}
 	r.cuts = append(r.cuts, len(runes))
 
@@ -397,10 +408,22 @@ func (r *Run) richImage(lo, hi, width int, dropStart, dropEnd bool, fallbackFg c
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c, ok := s.richImages[key]; ok {
-		c.used = true
+		s.tick++
+		c.last = s.tick
 		return c.img, key
 	}
 
+	if len(r.chunks) > 0 && r.whole(lo, hi, dropStart, dropEnd) {
+		colors := r.runeColor
+		if r.neighbor {
+			colors = make([]color.NRGBA, len(r.runes))
+			for i := range colors {
+				colors[i] = fallbackFg
+			}
+		}
+		img := s.rasterRich(r.chunks, r.runes, colors, width, r.Rows(), ox, r.em, r.baseline, r.squeeze)
+		return s.keepRich(key, img)
+	}
 	ellRunes := []rune(s.ellipse)
 	var runes []rune
 	var colors []color.NRGBA
@@ -451,14 +474,23 @@ func (r *Run) richImage(lo, hi, width int, dropStart, dropEnd bool, fallbackFg c
 	}
 	chunks := s.shapeRichChunks(runes, aspects, r.fams, r.emSize)
 	img := s.rasterRich(chunks, runes, colors, width, r.Rows(), ox, r.em, r.baseline, r.squeeze)
-	c := &richCached{img: img, used: true}
-	sweep(s.richImages, cacheCap, func(v *richCached) *bool { return &v.used })
-	s.richImages[key] = c
+	return s.keepRich(key, img)
+}
+
+func (s *fontset) keepRich(key string, img *image.NRGBA) (*image.NRGBA, string) {
+	s.cachePixels(s.richImages, &s.richBytes, richBudget, key, img)
 	return img, key
 }
 
 func (s *fontset) rasterRich(chunks []richChunk, runes []rune, colors []color.NRGBA, width, rows, originX int, em float64, baseline, squeeze float32) *image.NRGBA {
 	out := image.NewNRGBA(image.Rect(0, 0, width, max(rows, 1)*s.cellH))
+	s.walkRich(chunks, runes, colors, originX, em, baseline, squeeze, func(g glyphMask, fg color.NRGBA) {
+		blitColor(out, g.mask, g.offset, fg)
+	})
+	return out
+}
+
+func (s *fontset) walkRich(chunks []richChunk, runes []rune, colors []color.NRGBA, originX int, em float64, baseline, squeeze float32, paint func(glyphMask, color.NRGBA)) {
 	x := float32(originX)
 	y := baseline
 	for _, ch := range chunks {
@@ -477,12 +509,38 @@ func (s *fontset) rasterRich(chunks []richChunk, runes []rune, colors []color.NR
 				}
 				gx := x + shiftX + fixedToFloat(g.XOffset)
 				gy := y - fixedToFloat(g.YOffset)
-				if cov, at, ok := glyphAt(outRun.Face, g.GlyphID, em, float64(gx), float64(gy)); ok {
-					blitColor(out, cov, at, fg)
+				if glyph, ok := s.glyphAt(outRun.Face, g.GlyphID, em, float64(gx), float64(gy)); ok {
+					paint(glyph, fg)
 				}
 				x += fixedToFloat(xAdv) * squeeze
 			}
 		}
 	}
-	return out
+}
+
+const (
+	richBudget  = 512 << 10
+	stripBudget = 256 << 10
+)
+
+// only misses under pressure need to scan. the fontset mutex covers both tables.
+func (s *fontset) cachePixels(m map[string]*richCached, used *int, budget int, key string, img *image.NRGBA) {
+	n := len(img.Pix)
+	if n > budget {
+		return
+	}
+	for len(m) > 0 && (len(m) >= cacheCap || *used+n > budget) {
+		var oldest string
+		age := s.tick + 1
+		for k, c := range m {
+			if c.last < age {
+				oldest, age = k, c.last
+			}
+		}
+		*used -= len(m[oldest].img.Pix)
+		delete(m, oldest)
+	}
+	*used += n
+	s.tick++
+	m[key] = &richCached{img: img, last: s.tick}
 }

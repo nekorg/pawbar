@@ -142,6 +142,7 @@ func (fm *fontmap) resolve(r rune, families []string, a aspect) *fontlib.Face {
 
 // glyph is one shaped glyph, positioned in 26.6 pixels at the line's size.
 type glyph struct {
+	unsafe       bool
 	GlyphID      uint32
 	ClusterIndex int
 	XAdvance     fixed.Int26_6
@@ -173,6 +174,16 @@ func (s *fontset) shapeLineAtSize(runes []rune, families []string, a aspect, siz
 	if len(runes) == 0 {
 		return nil
 	}
+	key, eligible := numericKey(runes, families, a, size)
+	if eligible {
+		if len(runes) == 1 {
+			if l := s.ellipseLines[key]; l != nil {
+				return l
+			}
+		} else if l := s.incrementalLine(key, runes, families); l != nil {
+			return l
+		}
+	}
 	items := s.itemize(runes, families, a)
 	out := make(line, 0, len(items))
 	for _, it := range items {
@@ -180,24 +191,37 @@ func (s *fontset) shapeLineAtSize(runes []rune, families []string, a aspect, siz
 			continue
 		}
 		rtl := it.level%2 == 1
-		shaped := it.face.Shape(runes, it.start, it.end-it.start, rtl, it.script)
+		shaped := it.face.ShapeFlags(runes, it.start, it.end-it.start, rtl, it.script, eligible && len(runes) > 1 && len(items) == 1 && !rtl)
 		upem := int64(it.face.Upem())
-		px := func(v int) fixed.Int26_6 {
-			n := int64(v) * int64(size)
-			if n >= 0 {
-				return fixed.Int26_6((n + upem/2) / upem)
-			}
-			return fixed.Int26_6((n - upem/2) / upem)
-		}
 		o := output{Face: it.face, Glyphs: make([]glyph, len(shaped))}
 		for i, g := range shaped {
-			o.Glyphs[i] = glyph{GlyphID: g.GID, ClusterIndex: g.Cluster,
-				XAdvance: px(g.XAdv), XOffset: px(g.XOff), YOffset: px(g.YOff)}
+			o.Glyphs[i] = scaleGlyph(g, size, upem)
 			o.Advance += o.Glyphs[i].XAdvance
 		}
 		out = append(out, o)
 	}
+	if eligible && len(items) == 1 && len(out) == 1 && items[0].level%2 == 0 {
+		if len(runes) == 1 && runes[0] == '…' {
+			if s.ellipseLines == nil || len(s.ellipseLines) >= 64 {
+				s.ellipseLines = map[numberKey]line{}
+			}
+			s.ellipseLines[key] = out
+		} else {
+			s.rememberNumber(key, runes, out, items[0].script)
+		}
+	}
 	return out
+}
+
+func scaleGlyph(g fontlib.Shaped, size fixed.Int26_6, upem int64) glyph {
+	px := func(v int) fixed.Int26_6 {
+		n := int64(v) * int64(size)
+		if n >= 0 {
+			return fixed.Int26_6((n + upem/2) / upem)
+		}
+		return fixed.Int26_6((n - upem/2) / upem)
+	}
+	return glyph{unsafe: g.Unsafe, GlyphID: g.GID, ClusterIndex: g.Cluster, XAdvance: px(g.XAdv), XOffset: px(g.XOff), YOffset: px(g.YOff)}
 }
 
 // itemize splits runes into items and returns them in visual order.

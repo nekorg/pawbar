@@ -378,3 +378,27 @@ func TestPixelItemInsetsAreIndependent(t *testing.T) {
 		}
 	}
 }
+
+func TestIncrementalTextPlacements(t *testing.T) {
+	sh := readyTestShaper(t)
+	win := vaxis.NewOffscreenWindowPixels(80, 1, 9, 20)
+	lay := pixelLayout(sh, 80, config.Join{}, module.Txt(""))
+	render := func(text string) []vaxis.PlacementSnapshot {
+		seg := module.Txt(text)
+		seg.Style.Foreground = vaxis.RGBColor(200, 200, 200)
+		seg.PadLeftPx = 3
+		lay.SetSnapshot(0, 0, [][]module.Segment{{seg}})
+		win.Vx.BeginGraphicsFrame()
+		lay.Render(win)
+		return win.Vx.Snapshot().Placements()
+	}
+	baseline := render("a long changing title x")
+	a := render("a long changing title y")
+	b := render("a long changing title z")
+	if len(baseline) != 1 || len(a) != 2 || len(b) != 2 || a[0] != b[0] || a[0].ImageID != baseline[0].ImageID || a[0].SourceWidth <= 0 || a[1].ImageID == b[1].ImageID || a[0].XOffset != baseline[0].XOffset {
+		t.Fatalf("placements: %v -> %v -> %v", baseline, a, b)
+	}
+	if got := render("short"); len(got) != 1 {
+		t.Fatalf("stale placements: %v", got)
+	}
+}

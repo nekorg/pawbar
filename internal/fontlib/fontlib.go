@@ -30,15 +30,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"unsafe"
 )
 
 var (
-	loadOnce sync.Once
-	loadErr  error
-	loaded   bool
+	loadOnce  sync.Once
+	canConcat bool
+	loadErr   error
+	loaded    bool
 
 	// freetype faces are not safe to share between threads, and fontconfig
 	// is cheaper to serialise than to reason about
@@ -79,6 +81,9 @@ func Load(kitty string) error {
 			return
 		}
 		loaded = true
+		major, _, _ := strings.Cut(Version(), ".")
+		v, _ := strconv.Atoi(major)
+		canConcat = v >= 4
 		hinting = defaultHinting()
 	})
 	return loadErr
@@ -256,6 +261,7 @@ func (f *Face) Extents(gid uint32) (x0, y0, x1, y1 int, ok bool) {
 
 // Glyph positions from [Face.Shape], in font units.
 type Shaped struct {
+	Unsafe  bool
 	GID     uint32
 	Cluster int
 	XAdv    int
@@ -267,6 +273,13 @@ type Shaped struct {
 // joining at the edges comes out right. Clusters index text. rtl runs come
 // back in visual order, as harfbuzz gives them.
 func (f *Face) Shape(text []rune, start, n int, rtl bool, script uint32) []Shaped {
+	return f.ShapeFlags(text, start, n, rtl, script, false)
+}
+
+// harfbuzz added unsafe-to-concat markers in 4.0.
+func SupportsConcat() bool { return canConcat }
+
+func (f *Face) ShapeFlags(text []rune, start, n int, rtl bool, script uint32, trackConcat bool) []Shaped {
 	if n <= 0 {
 		return nil
 	}
@@ -277,14 +290,14 @@ func (f *Face) Shape(text []rune, start, n int, rtl bool, script uint32) []Shape
 	out := make([]C.fl_glyph, n+n/2+4)
 	for {
 		cnt := int(C.fl_shape(f.font, &in[0], C.int(len(in)), C.int(start), C.int(n),
-			cbool(rtl), C.uint32_t(script), &out[0], C.int(len(out))))
+			cbool(rtl), cbool(trackConcat && canConcat), C.uint32_t(script), &out[0], C.int(len(out))))
 		if cnt > len(out) {
 			out = make([]C.fl_glyph, cnt)
 			continue
 		}
 		res := make([]Shaped, cnt)
 		for i, g := range out[:cnt] {
-			res[i] = Shaped{GID: uint32(g.gid), Cluster: int(g.cluster),
+			res[i] = Shaped{Unsafe: g.flags != 0, GID: uint32(g.gid), Cluster: int(g.cluster),
 				XAdv: int(g.x_advance), XOff: int(g.x_offset), YOff: int(g.y_offset)}
 		}
 		return res

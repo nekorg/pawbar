@@ -120,6 +120,10 @@ func (lay *Layout) drawTextRun(win vaxis.Window, col, row int, group []cell) {
 		}
 		hi = c.txt.idx
 	}
+	if lo == 0 && hi == run.Cells()-1 && span == run.Cells() &&
+		lay.paintStrips(win, cellPx{cellW, cellH}, run, span*cellW, col*cellW, row, 0) {
+		return
+	}
 	// A second trim can leave the ellipsis columns standing with none of the
 	// text they were cutting short; draw the ellipsis alone rather than a gap.
 	fg := lay.fgOf(group[0].c.Style)
@@ -135,13 +139,8 @@ func (lay *Layout) drawTextRun(win vaxis.Window, col, row int, group []cell) {
 	}
 
 	cacheKey := imgKey{key: key, w: cellW, h: cellH * runRows}
-	entry, cached := lay.icons[cacheKey]
-	if !cached {
-		entry = iconEntry{img: win.Vx.NewKittyPixels(img)}
-	}
-	entry.lastFrame = lay.iconFrame
-	lay.icons[cacheKey] = entry
-	entry.img.Draw(win.New(col, row, span, runRows))
+	k := lay.cachedPixels(win, cacheKey, func() image.Image { return img })
+	k.Draw(win.New(col, row, span, runRows))
 }
 
 // fgOf is the colour a run's ink takes. A rasterised run needs real rgb where

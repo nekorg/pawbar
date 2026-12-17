@@ -27,6 +27,7 @@
 	X(hb_buffer_t *, hb_buffer_create, (void)) \
 	X(void, hb_buffer_destroy, (hb_buffer_t *)) \
 	X(void, hb_buffer_add_utf32, (hb_buffer_t *, const uint32_t *, int, unsigned int, int)) \
+	X(void, hb_buffer_set_flags, (hb_buffer_t *, unsigned)) \
 	X(void, hb_buffer_set_direction, (hb_buffer_t *, int)) \
 	X(void, hb_buffer_set_script, (hb_buffer_t *, uint32_t)) \
 	X(void, hb_buffer_guess_segment_properties, (hb_buffer_t *)) \
@@ -145,8 +146,10 @@ uint32_t fl_hb_script(uint32_t cp) { return p_hb_unicode_script(hb_ufuncs, cp); 
 int fl_hb_script_rtl(uint32_t script) { return p_hb_script_get_horizontal_direction(script) == 5; }
 
 int fl_shape(hb_font_t *font, const uint32_t *text, int text_len, int start, int n,
-	int rtl, uint32_t script, fl_glyph *out, int cap) {
+	int rtl, int track_concat, uint32_t script, fl_glyph *out, int cap) {
 	hb_buffer_t *buf = p_hb_buffer_create();
+	// hb_buffer_flag_produce_unsafe_to_concat
+	if (track_concat) p_hb_buffer_set_flags(buf, 0x40);
 	p_hb_buffer_add_utf32(buf, text, text_len, (unsigned int)start, n);
 	// HB_DIRECTION_LTR / HB_DIRECTION_RTL
 	p_hb_buffer_set_direction(buf, rtl ? 5 : 4);
@@ -159,6 +162,8 @@ int fl_shape(hb_font_t *font, const uint32_t *text, int text_len, int start, int
 	fl_hb_glyph_position *pos = p_hb_buffer_get_glyph_positions(buf, &count);
 	if ((int)count <= cap) {
 		for (unsigned int i = 0; i < count; i++) {
+			// unsafe to break or concatenate
+			out[i].flags = track_concat ? info[i].mask & 3 : 0;
 			out[i].gid = info[i].codepoint;
 			out[i].cluster = info[i].cluster;
 			out[i].x_advance = pos[i].x_advance;

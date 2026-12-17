@@ -110,7 +110,7 @@ int fl_hb_script_rtl(uint32_t script);
 
 // one shaped glyph, positions in font units
 typedef struct {
-	uint32_t gid, cluster;
+	uint32_t gid, cluster, flags;
 	int32_t x_advance, x_offset, y_offset;
 } fl_glyph;
 
@@ -119,7 +119,7 @@ typedef struct {
 // indices into text. returns the glyph count, which may exceed cap: call
 // again with room for that many.
 int fl_shape(hb_font_t *font, const uint32_t *text, int text_len, int start, int n,
-	int rtl, uint32_t script, fl_glyph *out, int cap);
+	int rtl, int track_concat, uint32_t script, fl_glyph *out, int cap);
 
 // freetype
 FT_Face fl_ft_new_face(const char *path, long index, int *err);

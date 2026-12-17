@@ -14,7 +14,7 @@ DIST := pawbar-$(VERSION)-linux-$(ARCH)
 TAG ?= $(shell git describe --tags --abbrev=0 2>/dev/null)
 SIGNKEY ?= 808E666A17023046!
 
-.PHONY: all pawbar resvg hold test test-race dist packages vendored sign-release sign-packages aur copr bump install uninstall init-config clean
+.PHONY: all pawbar resvg hold test test-race bench-render dist packages vendored sign-release sign-packages aur copr bump install uninstall init-config clean
 
 all: pawbar
 
@@ -44,6 +44,11 @@ pawbar: resvg hold
 
 test: resvg hold
 	CGO_LDFLAGS="$(CURDIR)/$(RESVG) $(CGO_LDFLAGS)" go test ./...
+
+BENCH ?= .
+BENCHPKGS ?= ./internal/textrun ./internal/tui
+bench-render: resvg hold
+	CGO_LDFLAGS="$(CURDIR)/$(RESVG) $(CGO_LDFLAGS)" go test -tags '$(TAGS)' -run '^$$' -bench '$(BENCH)' -benchmem $(BENCHFLAGS) $(BENCHPKGS)
 
 test-race: resvg hold
 	CGO_LDFLAGS="$(CURDIR)/$(RESVG) $(CGO_LDFLAGS)" go test -race ./...

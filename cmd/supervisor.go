@@ -184,6 +184,11 @@ func (s *supervisor) barFor(output string) config.BarSettings {
 // arrives. It never exits on its own: a bar whose monitor was unplugged
 // comes back when the monitor does.
 func (s *supervisor) run() int {
+	// give short-lived frame buffers room between collections.
+	if _, set := os.LookupEnv("GOGC"); !set {
+		debug.SetGCPercent(200)
+	}
+
 	sigs := make(chan os.Signal, 2)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
 

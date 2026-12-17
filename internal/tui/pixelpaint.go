@@ -20,7 +20,10 @@ func (lay *Layout) placeGraphic(win vaxis.Window, cp cellPx, x, y int, z int32, 
 func (lay *Layout) cachedPixels(win vaxis.Window, key imgKey, makeImage func() image.Image) *vaxis.KittyImage {
 	entry, ok := lay.icons[key]
 	if !ok {
-		entry.img = win.Vx.NewKittyPixels(makeImage())
+		img := makeImage()
+		entry.img = win.Vx.NewKittyPixels(img)
+		entry.pixels = img.Bounds().Dx() * img.Bounds().Dy() * 4
+		lay.pixelBytes += entry.pixels
 	}
 	entry.lastFrame = lay.iconFrame
 	lay.icons[key] = entry
@@ -43,6 +46,9 @@ func (lay *Layout) paintRect(win vaxis.Window, cp cellPx, x, y, w, h int, ink co
 
 func (lay *Layout) paintTextPixels(win vaxis.Window, cp cellPx, c cell, row int, z int32) {
 	t := c.txt
+	if !t.cutLeft && !t.cutRight && lay.paintStrips(win, cp, t.run, c.advance, c.x, row, z) {
+		return
+	}
 	fg := lay.fgOf(c.c.Style)
 	var img *image.NRGBA
 	var name string

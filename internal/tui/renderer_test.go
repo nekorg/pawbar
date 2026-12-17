@@ -332,3 +332,46 @@ func TestIconCacheRetainsToggledIconsAndEvictsLRU(t *testing.T) {
 		t.Fatalf("icons after cell resize = %d, want 1", len(lay.icons))
 	}
 }
+
+func TestBlockScratchReleasesOldCells(t *testing.T) {
+	lay := benchBar(240)
+	lay.layout()
+	old := lay.scratch[left]
+	lay.SetSnapshot(0, 1, [][]module.Segment{segs("X")})
+	lay.layout()
+	short := lay.scratch[left]
+	if len(short) == 0 || len(short) >= len(old) || &short[0] != &old[0] {
+		t.Fatal("shorter title did not reuse the left row")
+	}
+	for _, c := range old[len(short):] {
+		if c.hasMod || c.c.Grapheme != "" || c.txt != nil || c.img != nil {
+			t.Fatal("old cells retained past the shorter row")
+		}
+	}
+	lay.Invalidate()
+	for _, side := range lay.scratch {
+		if side != nil {
+			t.Fatal("scratch survived invalidation")
+		}
+	}
+}
+
+func TestIconCacheKeepsVisibleOverflow(t *testing.T) {
+	win := vaxis.NewOffscreenWindowPixels(20, 1, 8, 16)
+	lay := &Layout{icons: make(map[imgKey]iconEntry), iconFrame: 2}
+	for i := range iconCacheCap + 1 {
+		lay.icons[imgKey{w: i}] = iconEntry{img: win.Vx.NewKittyPixels(image.NewNRGBA(image.Rect(0, 0, 1, 1))), lastFrame: 2}
+	}
+	lay.pruneIcons(cellPx{8, 16})
+	if len(lay.icons) != iconCacheCap+1 {
+		t.Fatal("evicted a visible graphic")
+	}
+	stale := imgKey{w: 12}
+	e := lay.icons[stale]
+	e.lastFrame = 1
+	lay.icons[stale] = e
+	lay.pruneIcons(cellPx{8, 16})
+	if _, ok := lay.icons[stale]; ok || len(lay.icons) != iconCacheCap {
+		t.Fatal("failed to evict the stale graphic")
+	}
+}

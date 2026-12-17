@@ -118,6 +118,7 @@ type cachedRuns struct {
 // change re-scales the icon rather than reusing a bitmap sized for the old
 // cell. Comparable, so indexing costs no formatting.
 type imgKey struct {
+	strip           *image.NRGBA
 	key             string
 	w, h            int
 	span, box, rows int
@@ -126,8 +127,10 @@ type imgKey struct {
 }
 
 const iconCacheCap = 256
+const placementBudget = 768 << 10
 
 type iconEntry struct {
+	pixels    int
 	img       *vaxis.KittyImage
 	lastFrame uint64
 	// at is where a spilled icon sits in its slot; centered ones leave it
@@ -156,6 +159,16 @@ var blankChar = vaxis.Character{Grapheme: " ", Width: 1}
 func (lay *Layout) SetScale(fn func() float64) { lay.scale = fn }
 
 type Layout struct {
+	holds   []retained
+	painted int
+
+	natural    [3][]run
+	positioned bool
+	dirty      [3]bool
+	ranges     [3][2]int
+	sideWidths [3]int
+	scratch    [3][]cell
+
 	// term is the terminal we lay out for. Grapheme widths have to be
 	// measured the way it will render them; uucode's numbers are only right
 	// if the terminal happens to segment the same way. nil in tests, which
@@ -211,6 +224,7 @@ type Layout struct {
 	occ []bool
 
 	icons       map[imgKey]iconEntry
+	pixelBytes  int
 	iconFrame   uint64
 	lastCellPx  cellPx
 	evictUnseen bool
@@ -320,6 +334,7 @@ func (lay *Layout) SetDrawerOpen(groupID int, open bool) bool {
 	if lay.drawerOpen[groupID] == open {
 		return false
 	}
+	lay.Invalidate()
 	if open {
 		lay.drawerOpen[groupID] = true
 	} else {
@@ -389,6 +404,8 @@ func (lay *Layout) GroupAncestors(groupID int) []int {
 // SetSlotCounts sizes the snapshot store: one slot per module instance.
 func (lay *Layout) SetSlotCounts(l, m, r int) {
 	for side, n := range [3]int{l, m, r} {
+		lay.natural[side] = nil
+		lay.positioned = false
 		lay.snapshots[side] = make([][][]module.Segment, n)
 		lay.levels[side] = make([]int, n)
 		lay.slotCache[side] = make([][]cachedRuns, n)
@@ -419,6 +436,8 @@ func (lay *Layout) SetSnapshot(side, idx int, slotLevels [][]module.Segment) {
 	if side < 0 || side > 2 || idx < 0 || idx >= len(lay.snapshots[side]) {
 		return
 	}
+	lay.dirty[side] = true
+	lay.natural[side] = nil
 	lay.snapshots[side][idx] = slotLevels
 	lay.slotCache[side][idx] = nil
 }
@@ -446,6 +465,11 @@ func (lay *Layout) slotLevels(side, idx int) []cachedRuns {
 // segment rasterises rather than what it says has to call this: the cache is
 // keyed on the snapshot, and none of that is in the snapshot.
 func (lay *Layout) Invalidate() {
+	lay.holds = nil
+	lay.natural = [3][]run{}
+	lay.positioned = false
+	clear(lay.scratch[:])
+
 	for side := range lay.slotCache {
 		clear(lay.slotCache[side])
 	}
@@ -971,12 +995,21 @@ func (lay *Layout) EffectRuns() []EffectRun {
 // Render lays all snapshots out and writes them to the window.
 func (lay *Layout) Render(win vaxis.Window) {
 	lay.layout()
+	lay.painted = 0
 	lay.paint(win)
+	if lay.painted < len(lay.holds) {
+		clear(lay.holds[lay.painted:])
+		lay.holds = lay.holds[:lay.painted]
+	}
 }
 
 // state is a grid in cell mode and a list of placed spans per row in pixel mode.
 func (lay *Layout) layout() {
 	lay.prepareGeometry()
+	if lay.reposition() {
+		return
+	}
+	lay.positioned = false
 	extent := lay.extent()
 	for r := range lay.state {
 		if lay.px > 0 {
@@ -990,6 +1023,25 @@ func (lay *Layout) layout() {
 	}
 
 	blocks := lay.buildBlocks()
+	if lay.px > 0 && lay.rowCount() == 1 {
+		lay.positioned = true
+		lay.ranges = [3][2]int{}
+		for _, b := range blocks {
+			if len(b.rows) == 0 {
+				continue
+			}
+			lay.sideWidths[b.side] = occupiedWidth(b.rows[0])
+			if lay.sideWidths[b.side] != runsWidth(lay.natural[b.side]) {
+				lay.positioned = false
+			}
+			for _, l := range lay.levels[b.side] {
+				if l != 0 {
+					lay.positioned = false
+				}
+			}
+		}
+		lay.dirty = [3]bool{}
+	}
 	clear(lay.occ)
 	occ := lay.occ
 
@@ -1000,6 +1052,9 @@ func (lay *Layout) layout() {
 	}
 
 	for _, block := range blocks {
+		if lay.positioned {
+			lay.ranges[block.side][0] = len(lay.state[0])
+		}
 		if len(block.rows) == 0 || len(block.rows[0]) == 0 {
 			continue
 		}
@@ -1107,6 +1162,13 @@ func (lay *Layout) layout() {
 				break
 			}
 			lay.placeBlock(visible, extent-occupiedWidth(visible[0]), mark)
+		}
+		if lay.positioned {
+			lay.ranges[block.side][1] = len(lay.state[0])
+			start, end := lay.ranges[block.side][0], lay.ranges[block.side][1]
+			if end <= start || len(block.rows[0]) != end-start || lay.state[0][end-1].x+lay.state[0][end-1].advance-lay.state[0][start].x != lay.sideWidths[block.side] {
+				lay.positioned = false
+			}
 		}
 	}
 }
@@ -1336,12 +1398,38 @@ func (lay *Layout) pruneIcons(cp cellPx) {
 		lay.evictUnseen = false
 		for key, entry := range lay.icons {
 			if entry.lastFrame != lay.iconFrame {
-				entry.img.Destroy()
-				delete(lay.icons, key)
+				lay.discard(key, entry)
 			}
 		}
 	}
+	// visible placements may exceed the budget until the next frame.
+	for lay.pixelBytes > placementBudget {
+		age := lay.iconFrame
+		var oldest imgKey
+		for key, e := range lay.icons {
+			if e.pixels > 0 && e.lastFrame < age {
+				oldest, age = key, e.lastFrame
+			}
+		}
+		if age == lay.iconFrame {
+			break
+		}
+		lay.discard(oldest, lay.icons[oldest])
+	}
 	if len(lay.icons) <= iconCacheCap {
+		return
+	}
+	if len(lay.icons) == iconCacheCap+1 {
+		var oldest imgKey
+		age := lay.iconFrame
+		for key, e := range lay.icons {
+			if e.lastFrame < age {
+				oldest, age = key, e.lastFrame
+			}
+		}
+		if age < lay.iconFrame {
+			lay.discard(oldest, lay.icons[oldest])
+		}
 		return
 	}
 	type stale struct {
@@ -1361,7 +1449,12 @@ func (lay *Layout) pruneIcons(cp cellPx) {
 		if len(lay.icons) <= iconCacheCap {
 			break
 		}
-		lay.icons[s.key].img.Destroy()
-		delete(lay.icons, s.key)
+		lay.discard(s.key, lay.icons[s.key])
 	}
+}
+
+func (lay *Layout) discard(key imgKey, e iconEntry) {
+	lay.pixelBytes -= e.pixels
+	e.img.Destroy()
+	delete(lay.icons, key)
 }

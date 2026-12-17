@@ -181,7 +181,7 @@ func (lay *Layout) fit() [3][]run {
 	for side := range lay.levels {
 		clear(lay.levels[side])
 	}
-	runs := [3][]run{lay.flatten(0), lay.flatten(1), lay.flatten(2)}
+	runs := [3][]run{lay.initial(0), lay.initial(1), lay.initial(2)}
 	for !lay.shrink(&runs) && lay.stepDown() {
 		runs = [3][]run{lay.flatten(0), lay.flatten(1), lay.flatten(2)}
 	}

@@ -198,15 +198,17 @@ type barLoop struct {
 	haveLastHit bool
 	mouseShape  vaxis.MouseShape
 
-	fx       barEffects
-	revAnim  revealAnim
-	ptr      pointerState
-	springs  springPool
-	drawers  drawerCtrl
-	tooltips tooltipCtrl
-	drawerAt deadline
-	tipAt    deadline
-	frames   frameClock
+	fx         barEffects
+	revAnim    revealAnim
+	ptr        pointerState
+	springs    springPool
+	drawers    drawerCtrl
+	tooltips   tooltipCtrl
+	lastUpdate time.Time
+	updateAt   deadline
+	drawerAt   deadline
+	tipAt      deadline
+	frames     frameClock
 
 	clicks  clicks
 	clickAt deadline
@@ -1062,17 +1064,33 @@ func (l *barLoop) reveal(rev revealSignal) {
 func (l *barLoop) updates(u core.Update) {
 	l.lay.SetSnapshot(int(u.Side), u.Index, u.Levels)
 	l.ctl.updatesSeen++
-	// Coalesce whatever else is already queued before rendering.
-	for {
-		select {
-		case u = <-l.engine.Updates():
-			l.lay.SetSnapshot(int(u.Side), u.Index, u.Levels)
-			l.ctl.updatesSeen++
-			continue
-		default:
-		}
-		break
+	// bound the drain so a busy producer cannot starve input or timers.
+	updates := l.engine.Updates()
+	for range len(updates) {
+		u = <-updates
+		l.lay.SetSnapshot(int(u.Side), u.Index, u.Levels)
+		l.ctl.updatesSeen++
 	}
+	if !l.deferSnapshot(time.Now()) {
+		l.paintSnapshot()
+	}
+}
+
+// draw isolated updates immediately. a burst shares one deadline anchored
+// to the last paint, so continuous updates cannot push it back.
+func (l *barLoop) deferSnapshot(now time.Time) bool {
+	if now.Sub(l.lastUpdate) >= 6*time.Millisecond {
+		return false
+	}
+	if l.updateAt.c == nil {
+		l.updateAt.arm(l.lastUpdate.Add(8*time.Millisecond), true)
+	}
+	return true
+}
+
+func (l *barLoop) paintSnapshot() {
+	l.updateAt.stop()
+	l.lastUpdate = time.Now()
 	l.render()
 	now := time.Now()
 	l.tooltips.onRefresh(max(l.vx.Size().YPixel/2, 1), l.cellWidthPx(), l.lay, l.cfg, now)
@@ -1081,6 +1099,7 @@ func (l *barLoop) updates(u core.Update) {
 }
 
 func (l *barLoop) loop(userSignals <-chan os.Signal, resumeCh <-chan ResumeEvent) int {
+	defer l.updateAt.stop()
 	b := l.b
 
 	for {
@@ -1102,6 +1121,8 @@ func (l *barLoop) loop(userSignals <-chan os.Signal, resumeCh <-chan ResumeEvent
 
 		case u := <-l.engine.Updates():
 			l.updates(u)
+		case <-l.updateAt.c:
+			l.paintSnapshot()
 
 		case s := <-userSignals:
 			l.log.Debug().Msgf("full render: %s", canonicalSignalName(s))

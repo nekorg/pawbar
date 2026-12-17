@@ -24,9 +24,10 @@ const cacheCap = 256
 // coverage in each colour it has been asked for. Colour is not part of the
 // raster, so a theme change or a hover style costs a memcpy.
 type cached struct {
-	mask *image.Alpha
-	imgs map[color.NRGBA]*image.NRGBA
-	used bool
+	mask  *image.Alpha
+	imgs  map[color.NRGBA]*image.NRGBA
+	last  uint64
+	bytes int
 }
 
 // Image rasterises the part of r that fits in cells columns, at fg.
@@ -70,14 +71,40 @@ func (r *Run) iconImage(fg color.NRGBA) (*image.NRGBA, string) {
 			mask: s.iconMask(r.iconFace, r.iconGID, r.cells, rows),
 			imgs: map[color.NRGBA]*image.NRGBA{},
 		}
-		sweep(s.images, cacheCap, func(v *cached) *bool { return &v.used })
-		s.images[key] = c
 	}
-	c.used = true
+	return s.coloured(key, c, fg)
+}
+
+// account for both the coverage and every requested foreground.
+const plainBudget = 512 << 10
+
+func (s *fontset) coloured(key string, c *cached, fg color.NRGBA) (*image.NRGBA, string) {
+	s.tick++
+	c.last = s.tick
 	img, ok := c.imgs[fg]
 	if !ok {
 		img = colourise(c.mask, fg)
-		c.imgs[fg] = img
+		n := len(img.Pix)
+		if c.bytes == 0 {
+			n += len(c.mask.Pix)
+		}
+		if n+c.bytes <= plainBudget && len(c.imgs) < cacheCap {
+			for (c.bytes == 0 && len(s.images) >= cacheCap) || s.plainBytes+n > plainBudget {
+				var oldest string
+				age := s.tick
+				for k, v := range s.images {
+					if v.last < age {
+						oldest, age = k, v.last
+					}
+				}
+				s.plainBytes -= s.images[oldest].bytes
+				delete(s.images, oldest)
+			}
+			s.images[key] = c
+			c.imgs[fg] = img
+			c.bytes += n
+			s.plainBytes += n
+		}
 	}
 	return img, key + "\x00" + strconv.Itoa(int(fg.R)) + "," + strconv.Itoa(int(fg.G)) +
 		"," + strconv.Itoa(int(fg.B)) + "," + strconv.Itoa(int(fg.A))
@@ -95,6 +122,11 @@ func (r *Run) Ellipsis(cells int, fg color.NRGBA) (*image.NRGBA, string) {
 	return r.image(0, 0, cells, false, true, fg)
 }
 
+// a cut or an ellipsis can change the shaping of adjacent glyphs.
+func (r *Run) whole(lo, hi int, dropStart, dropEnd bool) bool {
+	return lo == 0 && hi == len(r.adv) && !dropStart && !dropEnd && len(r.cuts) > 0 && r.cuts[0] == 0
+}
+
 func (r *Run) image(lo, hi, cells int, dropStart, dropEnd bool, fg color.NRGBA) (*image.NRGBA, string) {
 	s := r.s
 	ox := r.originX
@@ -110,29 +142,23 @@ func (r *Run) image(lo, hi, cells int, dropStart, dropEnd bool, fg color.NRGBA) 
 	defer s.mu.Unlock()
 	c, ok := s.images[key]
 	if !ok {
-		text := ""
-		if dropStart {
-			text += s.ellipse
-		}
-		text += string(r.runes[r.cuts[lo]:r.cuts[hi]])
-		if dropEnd {
-			text += s.ellipse
+		shaped := r.shaped
+		if len(shaped) == 0 || !r.whole(lo, hi, dropStart, dropEnd) {
+			text := string(r.runes[r.cuts[lo]:r.cuts[hi]])
+			if dropStart {
+				text = s.ellipse + text
+			}
+			if dropEnd {
+				text += s.ellipse
+			}
+			shaped = s.shapeLine([]rune(text), r.fams, r.aspect)
 		}
 		c = &cached{
-			mask: s.mask(s.shapeLine([]rune(text), r.fams, r.aspect), cells, ox),
+			mask: s.mask(shaped, cells, ox),
 			imgs: map[color.NRGBA]*image.NRGBA{},
 		}
-		sweep(s.images, cacheCap, func(v *cached) *bool { return &v.used })
-		s.images[key] = c
 	}
-	c.used = true
-	img, ok := c.imgs[fg]
-	if !ok {
-		img = colourise(c.mask, fg)
-		c.imgs[fg] = img
-	}
-	return img, key + "\x00" + strconv.Itoa(int(fg.R)) + "," + strconv.Itoa(int(fg.G)) +
-		"," + strconv.Itoa(int(fg.B)) + "," + strconv.Itoa(int(fg.A))
+	return s.coloured(key, c, fg)
 }
 
 // fit picks the widest cluster range that still fits in cells columns, once
@@ -198,9 +224,7 @@ func (r *Run) fitPixels(width int, dropStart, dropEnd, ellipsis bool) (int, int)
 	return lo, hi
 }
 
-// sweep keeps a cache from growing without bound: once it is over cap,
-// everything untouched since the last sweep goes, and the rest is put back on
-// probation. Cheap, and it never evicts what the bar is currently drawing.
+// give recently used entries a second chance, but always leave one free slot.
 func sweep[K comparable, V any](m map[K]V, cap int, used func(V) *bool) {
 	if len(m) < cap {
 		return
@@ -209,6 +233,12 @@ func sweep[K comparable, V any](m map[K]V, cap int, used func(V) *bool) {
 		if p := used(v); *p {
 			*p = false
 			continue
+		}
+		delete(m, k)
+	}
+	for k := range m {
+		if len(m) < cap {
+			break
 		}
 		delete(m, k)
 	}

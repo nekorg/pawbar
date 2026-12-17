@@ -34,11 +34,14 @@ func (lay *Layout) buildBlocks() []block {
 	runs := lay.fit()
 	nrows := lay.rowCount()
 
-	sides := map[string]int{"left": 0, "middle": 1, "right": 2}
 	blocks := make([]block, 0, 3)
 	for _, name := range lay.truncOrder {
 		rows := make([][]cell, nrows)
-		for _, r := range runs[sides[name]] {
+		side := anchorOf(name)
+		if nrows == 1 {
+			rows[0] = lay.scratch[side][:0]
+		}
+		for _, r := range runs[side] {
 			if len(r.grid) == nrows {
 				for row := range nrows {
 					rows[row] = append(rows[row], r.grid[row]...)
@@ -50,10 +53,20 @@ func (lay *Layout) buildBlocks() []block {
 				rows[row] = append(rows[row], blankRowLike(r.cells)...)
 			}
 		}
+		if nrows == 1 {
+			if cap(rows[0]) <= max(512, 2*lay.width) {
+				if old := lay.scratch[side]; len(old) > len(rows[0]) {
+					clear(old[len(rows[0]):])
+				}
+				lay.scratch[side] = rows[0]
+			} else {
+				lay.scratch[side] = nil
+			}
+		}
 		for _, row := range rows {
 			lay.resolveNeighbors(row)
 		}
-		blocks = append(blocks, block{rows: rows, side: anchorOf(name)})
+		blocks = append(blocks, block{rows: rows, side: side})
 	}
 	return blocks
 }
@@ -121,7 +134,7 @@ func (lay *Layout) flatten(side int) []run {
 		return nil
 	}
 
-	var out []run
+	out := make([]run, 0, 2*len(visible)-1)
 	var prevPath []int
 	prevSpacer := false
 

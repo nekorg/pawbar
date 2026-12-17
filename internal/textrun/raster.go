@@ -29,8 +29,8 @@ func (s *fontset) mask(l line, cells, originX int) *image.Alpha {
 	y := float64(s.met.baseline)
 	for _, out := range l {
 		for _, g := range out.Glyphs {
-			if cov, at, ok := glyphAt(out.Face, g.GlyphID, s.met.em, x+fx(g.XOffset), y-fx(g.YOffset)); ok {
-				blitAlpha(m, cov, at)
+			if glyph, ok := s.glyphAt(out.Face, g.GlyphID, s.met.em, x+fx(g.XOffset), y-fx(g.YOffset)); ok {
+				blitAlpha(m, glyph.mask, glyph.offset)
 			}
 			x += fx(g.XAdvance)
 		}
@@ -61,21 +61,31 @@ func (s *fontset) iconMask(face *fontlib.Face, gid uint32, cells, rows int) *ima
 	}
 	penX := float64(w)*0.5 - 0.5*float64(x0+x1)*scale
 	penY := float64(h)*0.5 + 0.5*float64(y0+y1)*scale
-	if cov, at, ok := glyphAt(face, gid, scale*float64(face.Upem()), penX, penY); ok {
-		blitAlpha(m, cov, at)
+	if glyph, ok := s.glyphAt(face, gid, scale*float64(face.Upem()), penX, penY); ok {
+		blitAlpha(m, glyph.mask, glyph.offset)
 	}
 	return m
 }
 
 // glyphAt renders gid with its pen at x, y (y down) and says where the
 // coverage's top left lands.
-func glyphAt(face *fontlib.Face, gid uint32, em, x, y float64) (*image.Alpha, image.Point, bool) {
+func (s *fontset) glyphAt(face *fontlib.Face, gid uint32, em, x, y float64) (glyphMask, bool) {
 	px, py := math.Floor(x), math.Floor(y)
-	cov, left, top, ok := face.Render(gid, em, x-px, y-py)
+	dx, dy := x-px, y-py
+	key := glyphKey{face, gid, em, dx, dy}
+	base := image.Pt(int(px), int(py))
+	g, ok := s.glyphs.entries[key]
 	if !ok {
-		return nil, image.Point{}, false
+		cov, left, top, ok := face.Render(gid, em, dx, dy)
+		if !ok || cov == nil {
+			return glyphMask{}, false
+		}
+		s.glyphs.next++
+		g = glyphMask{id: s.glyphs.next, mask: cov, offset: image.Pt(left, -top)}
+		s.glyphs.put(key, g)
 	}
-	return cov, image.Pt(int(px)+left, int(py)-top), true
+	g.offset = g.offset.Add(base)
+	return g, true
 }
 
 // blitAlpha composites cov over dst at at.

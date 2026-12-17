@@ -7,6 +7,7 @@
 package textrun
 
 import (
+	"image"
 	"image/color"
 	"math"
 	"sort"
@@ -58,20 +59,29 @@ var scriptFamilies = []struct {
 // Everything on it is read-only once built except the caches, which have
 // their own lock.
 type fontset struct {
-	fm         *fontmap
-	met        metrics
-	cellW      int
-	cellH      int
-	baseFontPt float64
-	size       fixed.Int26_6
-	ellipse    string
+	sheets       map[sheetKey]*image.NRGBA
+	lastNumeric  map[numberKey]numericLine
+	ellipseLines map[numberKey]line
+	fm           *fontmap
+	met          metrics
+	cellW        int
+	cellH        int
+	baseFontPt   float64
+	size         fixed.Int26_6
+	ellipse      string
 
-	mu         sync.Mutex
-	runs       map[runKey]*Run
-	richRuns   map[string]*Run
-	icons      map[iconKey]*Run
-	images     map[string]*cached
-	richImages map[string]*richCached
+	mu                                sync.Mutex
+	runs                              map[runKey]*Run
+	richRuns                          map[string]*Run
+	icons                             map[iconKey]*Run
+	images                            map[string]*cached
+	richImages                        map[string]*richCached
+	plainBytes, richBytes, stripBytes int
+	tick                              uint64
+	stripScratch                      []stripGlyph
+	keyScratch                        []byte
+	glyphs                            glyphCache
+	strips                            map[string]*richCached
 }
 
 type runKey struct {
@@ -234,6 +244,9 @@ type Run struct {
 	baseline   float32
 	runeColor  []color.NRGBA
 	runeAspect []aspect
+	chunks     []richChunk
+
+	shaped line
 }
 
 // Icon resolves a lone symbol glyph for ink-centered rasterization across
@@ -388,6 +401,7 @@ func (s *fontset) measure(text string, aspect aspect, padL, padR int) *Run {
 	r.fams = s.families(text)
 
 	line := s.shapeLine(r.runes, r.fams, aspect)
+	r.shaped = line
 
 	// Cluster indices are rune offsets into the input, and they are the only
 	// places it is safe to cut: reordering never crosses one.
