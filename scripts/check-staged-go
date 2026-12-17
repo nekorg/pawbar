@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# gofmt on stdin sees only the staged hunks and never rewrites a file.
+git diff --cached --no-renames --name-only --diff-filter=AMT -z -- '*.go' |
+while IFS= read -r -d '' file; do
+    if ! bad=$(git cat-file blob ":0:$file" | gofmt -l) || [[ -n $bad ]]; then
+        printf 'gofmt failed for staged file %q, format it and stage the fix\n' "$file" >&2
+        exit 1
+    fi
+done

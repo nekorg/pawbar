@@ -10,7 +10,7 @@
     # the vaxis submodule: github: fetches leave submodules empty, so it comes
     # in as an input pinned to the same commit (ci checks they agree)
     pawxis = {
-      url = "github:nekorg/pawxis/44001b85dc9f86d7fa48549675d957a8ec3a9584";
+      url = "github:nekorg/pawxis/b083bf18060ca1cd8e9b8eb8faee1a3557dd20ba";
       flake = false;
     };
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

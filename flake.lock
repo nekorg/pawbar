@@ -58,17 +58,17 @@
     "pawxis": {
       "flake": false,
       "locked": {
-        "lastModified": 1797299109,
-        "narHash": "sha256-rrx1u75MlbQdDJ3WTQ+w48/WbHktQjBaTI4t8urFab8=",
+        "lastModified": 1797494133,
+        "narHash": "sha256-h0QAPcmBvtQcEm9V3cig9M3VDPskXJKHBQkqK43eq9c=",
         "owner": "nekorg",
         "repo": "pawxis",
-        "rev": "44001b85dc9f86d7fa48549675d957a8ec3a9584",
+        "rev": "b083bf18060ca1cd8e9b8eb8faee1a3557dd20ba",
         "type": "github"
       },
       "original": {
         "owner": "nekorg",
         "repo": "pawxis",
-        "rev": "44001b85dc9f86d7fa48549675d957a8ec3a9584",
+        "rev": "b083bf18060ca1cd8e9b8eb8faee1a3557dd20ba",
         "type": "github"
       }
     },

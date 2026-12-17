@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# read the index in both a hook and a fresh ci checkout.
+rev=$(git ls-files --stage -- vaxis | awk '$1 == "160000" && $3 == 0 && $4 == "vaxis" {print $2}')
+if [[ -z $rev ]]; then
+    echo 'missing staged vaxis submodule' >&2
+    exit 1
+fi
+
+url=$(git show :flake.nix | sed -nE 's|^[[:space:]]*url[[:space:]]*=[[:space:]]*"github:nekorg/pawxis/([0-9a-f]+)"[[:space:]]*;.*|\1|p')
+if [[ $url != "$rev" ]] || ! git show :flake.lock | jq -es --arg rev "$rev" '
+    length == 1 and (.[0] | .nodes[.nodes[.root].inputs.pawxis] |
+        .locked.rev == $rev and .original.rev == $rev)
+' >/dev/null; then
+    echo "staged vaxis ($rev) disagrees with the pawxis pins" >&2
+    echo "set the pawxis url in flake.nix to github:nekorg/pawxis/$rev" >&2
+    echo 'run nix flake lock, then stage flake.nix and flake.lock' >&2
+    exit 1
+fi

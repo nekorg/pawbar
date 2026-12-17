@@ -18,6 +18,20 @@ SIGNKEY ?= 808E666A17023046!
 
 all: pawbar
 
+.PHONY: check-pawxis check-staged install-hooks
+
+check-pawxis:
+	@bash scripts/check-pawxis
+
+check-staged: check-pawxis
+	@git diff --cached --check
+	@bash scripts/check-staged-go
+
+install-hooks:
+	@git config --local hook.pawbar.command 'make --no-print-directory check-staged'
+	@git config --local hook.pawbar.event pre-commit
+	@git hook list --show-scope pre-commit
+
 resvg:
 	cargo build --release --manifest-path native/resvg/Cargo.toml
 

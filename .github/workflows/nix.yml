@@ -36,13 +36,7 @@ jobs:
           persist-credentials: false
 
       - name: Check pawxis pin
-        run: |
-          sub=$(git rev-parse HEAD:vaxis)
-          pin=$(jq -r .nodes.pawxis.locked.rev flake.lock)
-          if [ "$sub" != "$pin" ]; then
-            echo "::error::the vaxis submodule is at $sub but flake.nix pins pawxis at $pin, put $sub in the pawxis url and run nix flake lock"
-            exit 1
-          fi
+        run: make check-pawxis
 
       - name: Install Nix
         uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
