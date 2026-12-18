@@ -329,7 +329,7 @@ func (r *listRenderer) renderIcon(it *wire.Item, row, padX int, defaultColor col
 }
 
 func loadIcon(path, name string, c color.Color) (image.Image, error) {
-	isSymbolic := IsSymbolic(name)
+	isSymbolic := IsSymbolic(name) || IsSymbolic(path)
 	ext := strings.ToLower(filepath.Ext(path))
 
 	f, err := os.Open(path)

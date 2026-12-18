@@ -8,6 +8,9 @@ package menus
 
 import (
 	"bytes"
+	"image/color"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -200,5 +203,29 @@ func TestSubmenuLevelsAreIndependent(t *testing.T) {
 	c.drop(sub)
 	if _, ok := c.levels[sub]; ok {
 		t.Error("dropped level still present")
+	}
+}
+
+func TestResolvedSymbolicIconUsesMenuForeground(t *testing.T) {
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#444444" d="M0 0h16v16H0z"/></svg>`
+	fg := color.RGBA{0xe6, 0xe4, 0xdf, 0xff}
+	for _, tc := range []struct {
+		file string
+		want color.RGBA
+	}{
+		{"system-run-symbolic.svg", fg},
+		{"system-run.svg", color.RGBA{0x44, 0x44, 0x44, 0xff}},
+	} {
+		path := filepath.Join(t.TempDir(), tc.file)
+		if err := os.WriteFile(path, []byte(svg), 0600); err != nil {
+			t.Fatal(err)
+		}
+		img, err := loadIcon(path, "system-run", fg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := img.At(24, 24); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.file, got, tc.want)
+		}
 	}
 }
