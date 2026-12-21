@@ -259,6 +259,12 @@ func listApp(s *Session) int {
 
 	fg := s.Foreground()
 	r := newListRenderer(s.Window(), fg, theme)
+	defer func() { r.release() }()
+	reset := func() {
+		r.release()
+		r = newListRenderer(s.Window(), fg, theme)
+		r.win.Clear()
+	}
 
 	var (
 		frameTicker *time.Ticker
@@ -312,6 +318,18 @@ func listApp(s *Session) int {
 		select {
 		case <-frameTick:
 			draw()
+		case palette := <-r.resolved:
+			r.resolved = nil
+			if r.palette != palette {
+				r.palette = palette
+				for key, img := range r.icons {
+					if src := r.sources[key.id]; src != nil && src.Semantic() {
+						img.Destroy()
+						delete(r.icons, key)
+					}
+				}
+				draw()
+			}
 
 		case ev, ok := <-s.Events():
 			if !ok {
@@ -323,9 +341,12 @@ func listApp(s *Session) int {
 				// async encode; redraw so cached images get placed.
 				draw()
 
+			case vaxis.ColorThemeUpdate:
+				fg = queryForeground(s.Vx())
+				reset()
+				draw()
 			case vaxis.Resize:
-				r = newListRenderer(s.Window(), fg, theme)
-				r.win.Clear()
+				reset()
 				draw()
 
 			case vaxis.Mouse:
@@ -404,8 +425,7 @@ func listApp(s *Session) int {
 			st.items = m.Items
 			st.rebind()
 			// New items mean new wire IDs; drop the stale icon cache.
-			r = newListRenderer(s.Window(), fg, theme)
-			r.win.Clear()
+			reset()
 			draw()
 			w, h := listDimsPadded(st.items, theme.Pad)
 			cols, rows := r.win.Size()

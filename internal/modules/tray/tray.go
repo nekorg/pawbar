@@ -10,10 +10,12 @@ import (
 	_ "embed"
 	"fmt"
 	"image"
+	"math"
 	"path/filepath"
 	"strconv"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/icon"
 	"github.com/nekorg/pawbar/internal/services/sni"
 	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/dbusmenukitty"
@@ -56,9 +58,8 @@ type trayModule struct {
 	items []sni.Item
 	// icons caches decoded images by content key across renders, so Render
 	// neither re-decodes nor hands the runtime a fresh pointer for an
-	// unchanged icon (which would defeat snapshot de-duplication). A cached
-	// nil marks an icon that failed to decode, so it falls back to text.
-	icons map[string]image.Image
+	// unchanged icon (which would defeat snapshot de-duplication).
+	icons map[string]*icon.Image
 	// vis is each cached icon's visible bounds.
 	vis map[string]image.Rectangle
 	// logos is the smallest visible bounds seen per item and icon name.
@@ -74,7 +75,7 @@ func (m *trayModule) Init(ctx *module.Ctx[Options]) error {
 	}
 	m.svc = svc
 	m.ctx = ctx
-	m.icons = make(map[string]image.Image)
+	m.icons = make(map[string]*icon.Image)
 	m.vis = make(map[string]image.Rectangle)
 	m.logos = make(map[string]logoBounds)
 
@@ -123,7 +124,8 @@ func (m *trayModule) OnMouse(ctx *module.Ctx[Options], ev module.Mouse) {
 }
 
 func (m *trayModule) Render(w *module.Writer[module.None]) {
-	look := iconLook{fg: iconColor(m.ctx)}
+	look := iconLook{}
+	look.Scale = max(1, m.ctx.Monitor().Scale)
 	drawing := m.ctx.Options().Fit == "drawing"
 	cellW, _ := m.ctx.CellSize()
 	live := make(map[string]struct{}, len(m.items))
@@ -132,19 +134,24 @@ func (m *trayModule) Render(w *module.Writer[module.None]) {
 		id := strconv.Itoa(i)
 		region := module.Region(id)
 		side := m.ctx.IconBox(iconCells, id)
-		look.size = side
-		if look.size <= 0 {
-			look.size = fallbackSize
+		look.Size = side
+		if look.Size <= 0 {
+			look.Size = fallbackSize
 		}
-		img, key := m.icon(it, look)
-		if key != "" {
-			live[key] = struct{}{}
+		look.pixels = max(1, int(math.Round(float64(look.Size)*look.Scale)))
+		if drawing {
+			// leave room to enlarge a small drawing inside a padded canvas.
+			look.pixels = max(128, look.pixels)
 		}
+		img, key := m.icon(it, look, live)
 		switch {
 		case img == nil:
 			w.Raw(labelFor(it), region)
 		case drawing && !m.vis[key].Empty():
 			id := it.BusName + string(it.Path) + "|" + it.IconName
+			if it.Status == "NeedsAttention" {
+				id += "|" + it.Attention + "|attention"
+			}
 			liveLogos[id] = struct{}{}
 			b := img.Bounds()
 			if l := toLogo(m.vis[key], b); m.logos[id] == (logoBounds{}) || l.area() < m.logos[id].area() {
@@ -168,25 +175,6 @@ func (m *trayModule) Render(w *module.Writer[module.None]) {
 			delete(m.logos, id)
 		}
 	}
-}
-
-// icon returns the decoded image and cache key for an item, decoding on a
-// cache miss. A cached nil (decode failed / no icon) returns nil so the
-// caller falls back to a text label.
-func (m *trayModule) icon(it sni.Item, look iconLook) (image.Image, string) {
-	key := iconKey(it, look)
-	if key == "" {
-		return nil, ""
-	}
-	if img, ok := m.icons[key]; ok {
-		return img, key
-	}
-	img := decodeIcon(it, look)
-	m.icons[key] = img
-	if img != nil {
-		m.vis[key] = visibleBounds(img)
-	}
-	return img, key
 }
 
 func labelFor(it sni.Item) string {

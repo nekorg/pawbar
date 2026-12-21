@@ -7,18 +7,15 @@
 package menus
 
 import (
-	"bytes"
-	"fmt"
+	"context"
 	"image"
 	"image/color"
-	"image/png"
-	"os"
-	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/codelif/xdgicons/missing"
+	"github.com/nekorg/pawbar/internal/icon"
 	"github.com/nekorg/pawbar/internal/logging"
-	"github.com/nekorg/pawbar/internal/svg"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 	"go.rockorager.dev/vaxis"
 	"golang.org/x/image/colornames"
@@ -30,7 +27,6 @@ import (
 // column gutterCells, in every menu.
 const (
 	iconSize       = 32
-	iconCellWidth  = 2
 	iconCellHeight = 1
 	gutterCells    = 3
 	rightPadCells  = 2
@@ -51,7 +47,11 @@ type listRenderer struct {
 	// asynchronously (Draw no-ops until ready, then a Redraw event
 	// fires), so re-draws must place the same image, not encode a new
 	// one.
-	icons map[int32]*vaxis.KittyImage
+	icons    map[menuIconKey]*vaxis.KittyImage
+	sources  map[int32]*icon.Image
+	palette  icon.Palette
+	queried  bool
+	resolved chan icon.Palette
 }
 
 func newListRenderer(win vaxis.Window, fg color.Color, theme wire.MenuTheme) *listRenderer {
@@ -63,7 +63,7 @@ func newListRenderer(win vaxis.Window, fg color.Color, theme wire.MenuTheme) *li
 			A: 255,
 		}
 	}
-	r := &listRenderer{win: win, fg: fg, theme: theme, icons: make(map[int32]*vaxis.KittyImage)}
+	r := &listRenderer{win: win, fg: fg, theme: theme, icons: make(map[menuIconKey]*vaxis.KittyImage), sources: make(map[int32]*icon.Image), palette: icon.DefaultPalette(fg)}
 	if size := win.Vx.Size(); size.Cols > 0 && size.Rows > 0 {
 		r.cellW = size.XPixel / size.Cols
 		r.cellH = size.YPixel / size.Rows
@@ -268,85 +268,93 @@ func gutterText(it *wire.Item) string {
 	return strings.Repeat(" ", left) + mark + strings.Repeat(" ", gutterCells-left-1)
 }
 
-func (r *listRenderer) renderIcon(it *wire.Item, row, padX int, defaultColor color.Color) {
-	kimg, cached := r.icons[it.ID]
-
-	var img image.Image
-	if !cached {
-		var err error
-		switch {
-		case it.IconData != nil:
-			img, err = png.Decode(bytes.NewReader(it.IconData))
-			if err != nil {
-				img = missing.GenerateMissingIconBroken(iconSize, defaultColor)
-			}
-		case it.IconPath != "":
-			img, err = loadIcon(it.IconPath, it.IconName, defaultColor)
-			if err != nil {
-				img = missing.GenerateMissingIcon(iconSize, defaultColor)
-			}
-		default:
-			return
-		}
-	}
-
-	if r.cellW > 0 && r.cellH > 0 {
-		// Scale the icon to fit one row (with a small inset) and
-		// center it pixel-precisely across the gutter. The absolute
-		// offset splits into an anchor cell plus an intra-cell rest,
-		// because the kitty X placement key must stay below one cell.
-		gutterW := gutterCells * r.cellW
-		if !cached {
-			kimg = r.win.Vx.NewKittyGraphic(img)
-			kimg.ResizePixels(gutterW-2*iconInset, r.cellH-2*iconInset)
-			r.icons[it.ID] = kimg
-		}
-		pw, ph := kimg.PixelSize()
-		ox := (gutterW - pw) / 2
-		col := ox / r.cellW
-		xOff := ox % r.cellW
-		yOff := (r.cellH - ph) / 2
-		logging.Log.Debug().Msgf(
-			"menus: icon cell=%dx%d px=%dx%d gutter=%d col=%d off=(%d,%d)",
-			r.cellW, r.cellH, pw, ph, gutterW, col, xOff, yOff)
-		r.win.New(padX+col, row, gutterCells-col, iconCellHeight).Place(kimg, vaxis.Placement{Offset: image.Pt(xOff, yOff)})
-		return
-	}
-
-	// No pixel metrics: fall back to cell-level placement, biased
-	// toward the label side when the leftover space is odd.
-	if !cached {
-		kimg = r.win.Vx.NewKittyGraphic(img)
-		kimg.Resize(iconCellWidth, iconCellHeight)
-		r.icons[it.ID] = kimg
-	}
-	iw, ih := kimg.CellSize()
-	x := 0
-	if iw < gutterCells {
-		x = (gutterCells - iw + 1) / 2
-	}
-	kimg.Draw(r.win.New(padX+x, row, iw, ih))
+type menuIconKey struct {
+	id int32
+	fg color.NRGBA
 }
 
-func loadIcon(path, name string, c color.Color) (image.Image, error) {
-	isSymbolic := IsSymbolic(name) || IsSymbolic(path)
-	ext := strings.ToLower(filepath.Ext(path))
-
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("error opening file %s: %w", path, err)
+func (r *listRenderer) release() {
+	for _, graphic := range r.icons {
+		graphic.Destroy()
 	}
-	defer func() { _ = f.Close() }()
+}
 
-	switch ext {
-	case ".svg":
-		if isSymbolic {
-			return svg.DecodeWithColor(f, 48, 48, c)
+func menuSource(it *wire.Item, size int) *icon.Image {
+	if it.IconData != nil {
+		if src, err := icon.PNG(it.IconData); err == nil {
+			return src
 		}
-		return svg.Decode(f, 48, 48)
-	case ".png":
-		return png.Decode(f)
-	default:
-		return nil, fmt.Errorf("unsupported image format: %s", ext)
 	}
+	for _, path := range []string{it.IconPath, it.IconFallback} {
+		if path != "" {
+			if src, err := icon.Load(path, size); err == nil {
+				return src
+			}
+		}
+	}
+	return nil
+}
+
+func (r *listRenderer) key(it *wire.Item, fg color.Color) menuIconKey {
+	src, ok := r.sources[it.ID]
+	if !ok {
+		side := min(gutterCells*r.cellW, r.cellH) - 2*iconInset
+		if side < 1 {
+			side = iconSize
+		}
+		src = menuSource(it, side)
+		r.sources[it.ID] = src
+	}
+	key := menuIconKey{id: it.ID}
+	if src == nil || src.Symbolic() {
+		key.fg = color.NRGBAModel.Convert(fg).(color.NRGBA)
+	}
+	return key
+}
+
+func (r *listRenderer) paint(it *wire.Item, key menuIconKey) image.Image {
+	src := r.sources[it.ID]
+	if src == nil {
+		if it.IconData != nil {
+			return missing.GenerateMissingIconBroken(iconSize, key.fg)
+		}
+		return missing.GenerateMissingIcon(iconSize, key.fg)
+	}
+	if src.Semantic() && !r.queried {
+		r.queried = true
+		r.resolved = make(chan icon.Palette, 1)
+		go func(vx *vaxis.Vaxis, p icon.Palette, ready chan<- icon.Palette) {
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+			p.Resolve(func(c vaxis.Color) vaxis.Color { return vx.QueryColorContext(ctx, c) })
+			ready <- p
+		}(r.win.Vx, r.palette, r.resolved)
+	}
+	palette := r.palette
+	palette.Foreground = key.fg
+	return src.Paint(palette)
+}
+
+func (r *listRenderer) renderIcon(it *wire.Item, row, padX int, defaultColor color.Color) {
+	if r.cellW <= 0 || r.cellH <= 0 {
+		return
+	}
+	gutterW := gutterCells * r.cellW
+	key := r.key(it, defaultColor)
+	kimg, cached := r.icons[key]
+	if !cached {
+		kimg = r.win.Vx.NewKittyGraphic(r.paint(it, key))
+		kimg.ResizePixels(gutterW-2*iconInset, r.cellH-2*iconInset)
+		r.icons[key] = kimg
+	}
+	// kitty needs a cell anchor and an offset smaller than a cell.
+	pw, ph := kimg.PixelSize()
+	ox := (gutterW - pw) / 2
+	col := ox / r.cellW
+	xOff := ox % r.cellW
+	yOff := (r.cellH - ph) / 2
+	logging.Log.Debug().Msgf(
+		"menus: icon cell=%dx%d px=%dx%d gutter=%d col=%d off=(%d,%d)",
+		r.cellW, r.cellH, pw, ph, gutterW, col, xOff, yOff)
+	r.win.New(padX+col, row, gutterCells-col, iconCellHeight).Place(kimg, vaxis.Placement{Offset: image.Pt(xOff, yOff)})
 }

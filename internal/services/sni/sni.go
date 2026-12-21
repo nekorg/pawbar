@@ -85,7 +85,9 @@ type Item struct {
 	// IconPixmap is the item's best embedded icon frame, decoded from the
 	// SNI IconPixmap property. It is a fallback for items that ship no
 	// themed IconName (e.g. many Electron apps). Nil when absent.
-	IconPixmap image.Image
+	IconPixmap      image.Image
+	OverlayPixmap   image.Image
+	AttentionPixmap image.Image
 }
 
 type Service struct {
@@ -1015,12 +1017,16 @@ func (s *Service) refreshItem(it *Item) {
 	grab("AttentionIconName", &it.Attention)
 	grab("IconThemePath", &it.IconThemeDir)
 
-	var pmv dbus.Variant
-	if err := obj.Call("org.freedesktop.DBus.Properties.Get", 0, ifaceItem, "IconPixmap").Store(&pmv); err == nil {
-		if img := decodePixmap(pmv); img != nil {
-			it.IconPixmap = img
+	pixmap := func(prop string) image.Image {
+		var v dbus.Variant
+		if err := obj.Call("org.freedesktop.DBus.Properties.Get", 0, ifaceItem, prop).Store(&v); err != nil {
+			return nil
 		}
+		return decodePixmap(v)
 	}
+	it.IconPixmap = pixmap("IconPixmap")
+	it.OverlayPixmap = pixmap("OverlayIconPixmap")
+	it.AttentionPixmap = pixmap("AttentionIconPixmap")
 
 	var catv dbus.Variant
 	if err := obj.Call("org.freedesktop.DBus.Properties.Get", 0, ifaceItem, "Category").Store(&catv); err == nil {
@@ -1080,8 +1086,8 @@ func decodePixmap(v dbus.Variant) image.Image {
 var itemSignals = map[string][]string{
 	"NewTitle":         {"Title"},
 	"NewIcon":          {"IconName", "IconPixmap"},
-	"NewAttentionIcon": {"AttentionIconName"},
-	"NewOverlayIcon":   {"OverlayIconName"},
+	"NewAttentionIcon": {"AttentionIconName", "AttentionIconPixmap"},
+	"NewOverlayIcon":   {"OverlayIconName", "OverlayIconPixmap"},
 	"NewStatus":        {"Status"},
 	"NewIconThemePath": {"IconThemePath"},
 }
@@ -1319,6 +1325,10 @@ func (s *Service) applyChanges(it *Item, changed map[string]dbus.Variant) {
 			}
 		case "IconPixmap":
 			it.IconPixmap = decodePixmap(v)
+		case "OverlayIconPixmap":
+			it.OverlayPixmap = decodePixmap(v)
+		case "AttentionIconPixmap":
+			it.AttentionPixmap = decodePixmap(v)
 		case "Menu":
 			if p, ok := v.Value().(dbus.ObjectPath); ok {
 				it.MenuPath = p

@@ -6,7 +6,7 @@
 
 use resvg::{tiny_skia, usvg};
 
-/// renders svg stretched to w*h into premultiplied rgba. returns null on
+/// fits the canvas into w*h and returns premultiplied rgba. returns null on
 /// failure; free the result with pawbar_svg_free(p, w*h*4).
 #[no_mangle]
 pub unsafe extern "C" fn pawbar_svg_render(
@@ -33,7 +33,10 @@ pub unsafe extern "C" fn pawbar_svg_render(
         return std::ptr::null_mut();
     };
     let sz = tree.size();
-    let ts = tiny_skia::Transform::from_scale(w as f32 / sz.width(), h as f32 / sz.height());
+    let scale = (w as f32 / sz.width()).min(h as f32 / sz.height());
+    let x = (w as f32 - sz.width() * scale) * 0.5;
+    let y = (h as f32 - sz.height() * scale) * 0.5;
+    let ts = tiny_skia::Transform::from_scale(scale, scale).post_translate(x, y);
     resvg::render(&tree, ts, &mut pm.as_mut());
     // boxed slice so capacity == len and free can rebuild it exactly
     Box::into_raw(pm.take().into_boxed_slice()) as *mut u8

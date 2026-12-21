@@ -10,20 +10,11 @@ import (
 	"fmt"
 	"hash/fnv"
 	"image"
-	"image/color"
-	"image/png"
 	"math"
 	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
-	"sync"
 
-	"github.com/codelif/xdgicons"
+	"github.com/nekorg/pawbar/internal/icon"
 	"github.com/nekorg/pawbar/internal/services/sni"
-	"github.com/nekorg/pawbar/internal/svg"
-	"github.com/nekorg/pawbar/pkg/menus"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // iconCells is how many bar columns a rendered tray icon spans.
@@ -38,81 +29,114 @@ const trimAlpha = 16
 // maxIconCells caps how wide a trimmed wide icon may get.
 const maxIconCells = 3
 
-// iconLook is everything besides the item that a decoded icon depends on.
 type iconLook struct {
-	fg   color.Color
-	size int
+	icon.Request
+	pixels int
 }
 
-// iconLookup is built on first use, not at init: every pawbar panel re-execs
-// this binary, so a package-level lookup is paid by every bar and every menu
-// panel, most of which never resolve a tray icon at all.
-var iconLookup = sync.OnceValue(func() *xdgicons.IconLookup {
-	return xdgicons.NewIconLookupWithConfig(xdgicons.LookupConfig{FallbackTheme: "Adwaita"})
-})
-
-// iconColor is the color symbolic icons are recolored to: the module's
-// resolved foreground, falling back to white when it is not a plain RGB
-// color (e.g. terminal-default).
-func iconColor(ctx *module.Ctx[Options]) color.Color {
-	if ctx != nil {
-		if p := ctx.ActiveBlock().Style().Foreground.Params(); len(p) == 3 {
-			return color.RGBA{R: p[0], G: p[1], B: p[2], A: 255}
-		}
-	}
-	return color.White
-}
-
-// iconKey is a cache key fully determined by what the decoded icon depends
-// on, so an unchanged icon reuses the same decoded image. Empty when the
-// item carries no icon.
-func iconKey(it sni.Item, look iconLook) string {
-	var key string
-	switch {
-	case it.IconName != "":
-		key = "name:" + it.IconThemeDir + "|" + it.IconName + "|" + strconv.Itoa(look.size)
-		if menus.IsSymbolic(it.IconName) {
-			key += "|" + colorKey(look.fg)
-		}
-	case it.IconPixmap != nil:
-		key = "pix:" + it.BusName + "|" + pixmapHash(it.IconPixmap)
-	default:
+func (l iconLook) fileKey(path string) string {
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
-	return key
-}
-
-func colorKey(c color.Color) string {
-	r, g, b, _ := c.RGBA()
-	return fmt.Sprintf("%02x%02x%02x", uint8(r>>8), uint8(g>>8), uint8(b>>8))
+	return fmt.Sprintf("file:%q/%d/%d/%d", path, l.pixels, st.Size(), st.ModTime().UnixNano())
 }
 
 func pixmapHash(img image.Image) string {
 	h := fnv.New64a()
-	if nrgba, ok := img.(*image.NRGBA); ok {
-		h.Write(nrgba.Pix)
-	}
-	b := img.Bounds()
-	_, _ = fmt.Fprintf(h, "%dx%d", b.Dx(), b.Dy())
-	return fmt.Sprintf("%x", h.Sum64())
-}
-
-// decodeIcon resolves and decodes an item's icon: a themed IconName first
-// (honoring the item's IconThemePath), then its embedded IconPixmap. Nil
-// when neither yields a usable image.
-func decodeIcon(it sni.Item, look iconLook) image.Image {
-	var img image.Image
-	if it.IconName != "" {
-		if path := resolveIconPath(it.IconName, it.IconThemeDir, look.size); path != "" {
-			if li, err := loadIcon(path, it.IconName, look.fg); err == nil {
-				img = li
+	switch src := img.(type) {
+	case *image.NRGBA:
+		h.Write(src.Pix)
+	case *image.RGBA:
+		h.Write(src.Pix)
+	default:
+		b := img.Bounds()
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				r, g, bl, a := img.At(x, y).RGBA()
+				h.Write([]byte{byte(r >> 8), byte(g >> 8), byte(bl >> 8), byte(a >> 8)})
 			}
 		}
 	}
-	if img == nil && it.IconPixmap != nil {
-		img = it.IconPixmap
+	b := img.Bounds()
+	_, _ = fmt.Fprintf(h, "%T/%dx%d", img, b.Dx(), b.Dy())
+	return fmt.Sprintf("%x", h.Sum64())
+}
+
+func (m *trayModule) source(name, dir string, pixmap image.Image, look iconLook, live map[string]struct{}) (*icon.Image, string) {
+	load := func(path string) (*icon.Image, string) {
+		if path == "" {
+			return nil, ""
+		}
+		key := look.fileKey(path)
+		if key == "" {
+			return nil, ""
+		}
+		img := m.icons[key]
+		if img == nil {
+			var err error
+			img, err = icon.Load(path, look.pixels)
+			if err != nil {
+				return nil, ""
+			}
+			m.icons[key] = img
+		}
+		live[key] = struct{}{}
+		return img, key
 	}
-	return img
+	for _, candidate := range []string{name, icon.Alternate(name)} {
+		if candidate != "" {
+			for _, path := range look.Local(dir, candidate) {
+				if img, key := load(path); img != nil {
+					return img, key
+				}
+			}
+			if img, key := load(look.Exact(candidate)); img != nil {
+				return img, key
+			}
+		}
+		if pixmap != nil {
+			key := "pix:" + pixmapHash(pixmap)
+			if m.icons[key] == nil {
+				m.icons[key] = icon.Plain(pixmap)
+			}
+			live[key] = struct{}{}
+			return m.icons[key], key
+		}
+	}
+	return nil, ""
+}
+
+func (m *trayModule) icon(it sni.Item, look iconLook, live map[string]struct{}) (*icon.Image, string) {
+	var img *icon.Image
+	var key string
+	if it.Status == "NeedsAttention" {
+		img, key = m.source(it.Attention, it.IconThemeDir, it.AttentionPixmap, look, live)
+	}
+	if img == nil {
+		img, key = m.source(it.IconName, it.IconThemeDir, it.IconPixmap, look, live)
+	}
+	if img == nil {
+		return nil, ""
+	}
+	if _, ok := m.vis[key]; !ok {
+		m.vis[key] = visibleBounds(img.Image)
+	}
+	if it.OverlayName != "" || it.OverlayPixmap != nil {
+		badgeLook := look
+		badgeLook.Size = max(1, look.Size/2)
+		badgeLook.pixels = max(1, look.pixels/2)
+		if badge, badgeKey := m.source(it.OverlayName, it.IconThemeDir, it.OverlayPixmap, badgeLook, live); badge != nil {
+			combined := key + "|overlay:" + badgeKey
+			if m.icons[combined] == nil {
+				m.icons[combined] = img.WithOverlay(badge, m.vis[key])
+				m.vis[combined] = m.vis[key]
+			}
+			live[combined] = struct{}{}
+			return m.icons[combined], combined
+		}
+	}
+	return img, key
 }
 
 // visibleBounds is the bounds of img's pixels above trimAlpha, empty when
@@ -161,66 +185,4 @@ func iconSpan(fit image.Rectangle, side int, cellW float64) int {
 	}
 	need := float64(side) * float64(fit.Dx()) / float64(fit.Dy())
 	return min(max(int(math.Ceil(need/cellW-1e-9)), iconCells), maxIconCells)
-}
-
-// resolveIconPath finds a file for name, checking the item's own theme dir
-// before the XDG icon themes. Mirrors the menu resolver.
-func resolveIconPath(name, themeDir string, size int) string {
-	if name == "" {
-		return ""
-	}
-	if p, ok := menus.IconFile(name); ok {
-		return p
-	}
-	if p := lookupInDir(themeDir, name); p != "" {
-		return p
-	}
-	var icon xdgicons.Icon
-	if strings.HasSuffix(name, "-symbolic") {
-		icon, _ = iconLookup().FindIcon(name, size, 1)
-	} else {
-		icon, _ = iconLookup().FindBestIcon([]string{name + "-symbolic", name}, size, 1)
-	}
-	return icon.Path
-}
-
-// lookupInDir checks an SNI IconThemePath for a flat name.{svg,png} file.
-func lookupInDir(dir, name string) string {
-	if dir == "" {
-		return ""
-	}
-	for _, cand := range []string{name + ".svg", name + ".png", name + "-symbolic.svg"} {
-		p := filepath.Join(dir, cand)
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p
-		}
-	}
-	return ""
-}
-
-// loadIcon decodes an icon file, recoloring symbolic SVGs to c. Mirrors the
-// menu icon loader.
-func loadIcon(path, name string, c color.Color) (image.Image, error) {
-	isSymbolic := menus.IsSymbolic(name)
-	ext := strings.ToLower(filepath.Ext(path))
-
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
-	}
-	defer func() { _ = f.Close() }()
-
-	switch ext {
-	case ".svg":
-		// Rasterize larger than the drawn size so the renderer's
-		// high-quality downscale has detail to work with.
-		if isSymbolic {
-			return svg.DecodeWithColor(f, 128, 128, c)
-		}
-		return svg.Decode(f, 128, 128)
-	case ".png":
-		return png.Decode(f)
-	default:
-		return nil, fmt.Errorf("unsupported image format: %s", ext)
-	}
 }

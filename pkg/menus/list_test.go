@@ -15,8 +15,10 @@ import (
 	"testing"
 
 	"github.com/fxamacker/cbor/v2"
+	"github.com/nekorg/pawbar/internal/icon"
 	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
+	"go.rockorager.dev/vaxis"
 )
 
 func TestWireLevelAssignsUniqueResolvableIDs(t *testing.T) {
@@ -220,12 +222,63 @@ func TestResolvedSymbolicIconUsesMenuForeground(t *testing.T) {
 		if err := os.WriteFile(path, []byte(svg), 0600); err != nil {
 			t.Fatal(err)
 		}
-		img, err := loadIcon(path, "system-run", fg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := img.At(24, 24); got != tc.want {
+		r := newListRenderer(vaxis.NewOffscreenWindowPixels(5, 1, 12, 36), fg, wire.MenuTheme{})
+		it := &wire.Item{ID: 1, IconPath: path, IconName: "system-run"}
+		img := r.paint(it, r.key(it, fg))
+		if got := img.At(iconSize/2, iconSize/2); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.file, got, tc.want)
+		}
+	}
+}
+
+func TestIconVariantsFollowMenuState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "open-symbolic.svg")
+	if err := os.WriteFile(path, []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	it := &wire.Item{ID: 1, IconPath: path, IconData: []byte("bad png")}
+	theme := wire.MenuTheme{}
+	theme.Hover = wire.MenuStyle{HasFg: true, Fg: 0x00ff00}
+	theme.Pressed = wire.MenuStyle{HasFg: true, Fg: 0xff0000}
+	r := newListRenderer(vaxis.NewOffscreenWindowPixels(5, 1, 10, 24), color.White, theme)
+	defer r.release()
+	st := newListState()
+	var prev *icon.Image
+	for _, tc := range []struct {
+		row     int
+		pressed bool
+		want    color.RGBA
+	}{
+		{-1, false, color.RGBA{255, 255, 255, 255}},
+		{0, false, color.RGBA{0, 255, 0, 255}},
+		{0, true, color.RGBA{255, 0, 0, 255}},
+		{-1, false, color.RGBA{255, 255, 255, 255}},
+	} {
+		st.row, st.mousePressed = tc.row, tc.pressed
+		fg := r.itemFg(it, 0, st)
+		r.renderIcon(it, 0, 0, fg)
+		key := r.key(it, fg)
+		img := r.paint(it, key)
+		if img.Bounds().Dx() != 20 || img.At(10, 10) != tc.want {
+			t.Fatalf("state %+v: size %v color %v", tc, img.Bounds(), img.At(10, 10))
+		}
+		if prev != nil && r.sources[it.ID] != prev {
+			t.Fatal("redecoded source on hover")
+		}
+		prev = r.sources[it.ID]
+	}
+	if len(r.icons) != 3 {
+		t.Fatalf("got %d graphics, want one per distinct foreground", len(r.icons))
+	}
+}
+
+func TestMenuIconWaitsForCellMetrics(t *testing.T) {
+	for _, size := range [][2]int{{21, 0}, {0, 30}, {0, 0}} {
+		win := vaxis.NewOffscreenWindowPixels(5, 1, size[0], size[1])
+		r := newListRenderer(win, color.White, wire.MenuTheme{})
+		r.renderIcon(&wire.Item{ID: 1, IconName: "test"}, 0, 0, color.White)
+		if len(r.icons) != 0 || len(r.sources) != 0 {
+			t.Fatal("loaded icon before panel had a usable cell size")
 		}
 	}
 }

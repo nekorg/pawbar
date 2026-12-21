@@ -53,17 +53,18 @@ const (
 // Item is the renderable projection of a menu item. Toggle, Glyph and
 // the icon are alternative gutter contents, in that priority order.
 type Item struct {
-	ID         int32
-	Label      string
-	Disabled   bool
-	Separator  bool
-	Toggle     Toggle
-	Checked    bool
-	HasSubmenu bool
-	Glyph      string // text glyph shown in the gutter
-	IconName   string // for symbolic-detection in the renderer
-	IconPath   string // resolved icon file path (parent does the xdg lookup)
-	IconData   []byte // raw png, wins over IconPath
+	ID           int32
+	Label        string
+	Disabled     bool
+	Separator    bool
+	Toggle       Toggle
+	Checked      bool
+	HasSubmenu   bool
+	Glyph        string // text glyph shown in the gutter
+	IconName     string
+	IconFallback string
+	IconPath     string // resolved icon file path (parent does the xdg lookup)
+	IconData     []byte // raw png, wins over IconPath
 }
 
 // Geometry gives a panel everything it needs to place itself after a live

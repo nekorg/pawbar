@@ -7,9 +7,12 @@
 package tui
 
 import (
+	"context"
 	"image"
 	"image/color"
+	"time"
 
+	"github.com/nekorg/pawbar/internal/icon"
 	"github.com/nekorg/pawbar/internal/textrun"
 	"go.rockorager.dev/vaxis"
 )
@@ -157,34 +160,63 @@ func (lay *Layout) fgOf(st vaxis.Style) color.NRGBA {
 		return color.NRGBA{R: p[0], G: p[1], B: p[2], A: 0xff}
 	}
 
+	if v, ok := lay.lookupColor(c); ok {
+		return v
+	}
+	return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+}
+
+func (lay *Layout) iconPalette(st vaxis.Style, semantic bool) icon.Palette {
+	fg := lay.fgOf(st)
+	if !semantic {
+		return icon.Palette{Foreground: fg}
+	}
+	p := icon.DefaultPalette(fg)
+	p.Resolve(func(c vaxis.Color) vaxis.Color {
+		value, known := lay.lookupColor(c)
+		if !known {
+			return vaxis.ColorDefault
+		}
+		return vaxis.RGBColor(value.R, value.G, value.B)
+	})
+	return p
+}
+
+func (lay *Layout) lookupColor(c vaxis.Color) (color.NRGBA, bool) {
 	lay.colorMu.Lock()
 	defer lay.colorMu.Unlock()
 	if v, ok := lay.colorCache[c]; ok {
-		return v
+		return v, true
 	}
 	if !lay.colorPending[c] {
 		lay.colorPending[c] = true
-		go lay.resolveColor(c)
+		go lay.resolveColor(c, lay.colorRevision)
 	}
-	return color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+	return color.NRGBA{}, false
 }
 
-func (lay *Layout) resolveColor(c vaxis.Color) {
+func (lay *Layout) resolveColor(c vaxis.Color, revision uint64) {
 	vx := lay.term
 	if vx == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
 	var got vaxis.Color
 	if len(c.Params()) == 0 {
-		got = vx.QueryForeground()
+		got = vx.QueryForegroundContext(ctx)
 	} else {
-		got = vx.QueryColor(c)
+		got = vx.QueryColorContext(ctx, c)
 	}
 	p := got.Params()
 	if len(p) != 3 {
 		return
 	}
 	lay.colorMu.Lock()
+	if revision != lay.colorRevision {
+		lay.colorMu.Unlock()
+		return
+	}
 	lay.colorCache[c] = color.NRGBA{R: p[0], G: p[1], B: p[2], A: 0xff}
 	lay.colorMu.Unlock()
 	vx.PostEvent(vaxis.Redraw{})
@@ -194,6 +226,7 @@ func (lay *Layout) resolveColor(c vaxis.Color) {
 // terminal's answers to those queries have just changed.
 func (lay *Layout) ForgetColors() {
 	lay.colorMu.Lock()
+	lay.colorRevision++
 	clear(lay.colorCache)
 	clear(lay.colorPending)
 	lay.colorMu.Unlock()

@@ -9,10 +9,14 @@ package tui
 import (
 	"fmt"
 	"image"
+	"image/color"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/icon"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
 )
@@ -373,5 +377,46 @@ func TestIconCacheKeepsVisibleOverflow(t *testing.T) {
 	lay.pruneIcons(cellPx{8, 16})
 	if _, ok := lay.icons[stale]; ok || len(lay.icons) != iconCacheCap {
 		t.Fatal("failed to evict the stale graphic")
+	}
+}
+
+func TestTrayIconUsesResolvedItemStyle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test-symbolic.svg")
+	if err := os.WriteFile(path, []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	src, err := icon.Load(path, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	win := vaxis.NewOffscreenWindowPixels(2, 1, 8, 16)
+	lay := New(nil, nil, 2, config.BarSettings{}, config.Join{})
+	lay.colorCache[vaxis.ColorDefault] = color.NRGBA{R: 1, G: 2, B: 3, A: 255}
+	style := vaxis.Style{Background: vaxis.RGBColor(4, 5, 6)}
+	for _, attr := range []vaxis.AttributeMask{0, vaxis.AttrReverse, 0} {
+		style.Attribute = attr
+		cells := imageCells(module.Image{Img: src, Key: path, Cells: 2}, style, Hit{}, false, 1)
+		lay.drawIcon(win, 0, 0, cells[0].img, cellPx{8, 16})
+	}
+	if len(lay.icons) != 2 {
+		t.Fatalf("expected two variants, got %d", len(lay.icons))
+	}
+	for key := range lay.icons {
+		fg := key.palette.Foreground
+		if fg != lay.colorCache[vaxis.ColorDefault] && fg != (color.NRGBA{R: 4, G: 5, B: 6, A: 255}) {
+			t.Errorf("wrong palette %v", fg)
+		}
+	}
+}
+
+func TestIconWaitsForCellMetrics(t *testing.T) {
+	lay := &Layout{icons: make(map[imgKey]iconEntry)}
+	ic := &imgCell{span: 2, img: image.NewRGBA(image.Rect(0, 0, 16, 16))}
+	for _, size := range []cellPx{{21, 0}, {0, 30}, {0, 0}, {21, 30}} {
+		win := vaxis.NewOffscreenWindowPixels(2, 1, size.w, size.h)
+		lay.drawIcon(win, 0, 0, ic, size)
+		if (len(lay.icons) == 1) != (size.w > 0 && size.h > 0) {
+			t.Fatalf("size %v cached %d icons", size, len(lay.icons))
+		}
 	}
 }

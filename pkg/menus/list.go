@@ -7,12 +7,11 @@
 package menus
 
 import (
-	"os"
+	"math"
 	"path/filepath"
-	"strings"
 	"sync"
 
-	"github.com/codelif/xdgicons"
+	"github.com/nekorg/pawbar/internal/icon"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
@@ -107,56 +106,27 @@ func newListCtrl(m *Menus) *listCtrl {
 	}
 }
 
-// iconLookup builds the xdg icon index lazily: only the bar resolves icon
-// paths (menu children receive already-resolved paths), so warm menu
-// spares never pay the icon-theme scan at process start.
-var iconLookup = sync.OnceValue(func() *xdgicons.IconLookup {
-	return xdgicons.NewIconLookupWithConfig(xdgicons.LookupConfig{FallbackTheme: "Adwaita"})
-})
-
-// themeIconSize is the nominal size to ask the theme for. A menu icon is
-// drawn one row tall, so this is the size band a theme draws its small icons
-// at; asking for something much larger gets artwork drawn with more padding,
-// which lands smaller in the same box.
-const themeIconSize = 24
-
-// IconFile returns name itself when it is an absolute path to an existing
-// file. sni items and dbusmenu entries often put a path in their icon name
-// instead of a theme name.
 func IconFile(name string) (string, bool) {
-	if !filepath.IsAbs(name) {
-		return "", false
-	}
-	if st, err := os.Stat(name); err != nil || st.IsDir() {
+	if !filepath.IsAbs(name) || !icon.RegularFile(name) {
 		return "", false
 	}
 	return name, true
 }
 
-// IsSymbolic reports whether an icon name or icon file path names a
-// symbolic icon, the kind recolored to the foreground.
-func IsSymbolic(name string) bool {
-	if filepath.IsAbs(name) {
-		// only for paths: theme names like org.foo.Bar-symbolic have dots too
-		name = strings.TrimSuffix(name, filepath.Ext(name))
-	}
-	return strings.HasSuffix(name, "-symbolic")
-}
+func IsSymbolic(name string) bool { return icon.IsSymbolic(name) }
 
-func resolveIconPath(name string) string {
-	if name == "" {
-		return ""
+func (c *listCtrl) iconRequest() icon.Request {
+	req := icon.Request{Size: 24, Scale: 1}
+	if c.m != nil && c.m.mon != nil {
+		req.Scale = max(1, c.m.mon.Scale())
+		c.m.geoMu.Lock()
+		x, y := c.m.geo.ppcX, c.m.geo.ppcY
+		c.m.geoMu.Unlock()
+		if px := min(gutterCells*x, y) - 2*iconInset; px > 0 {
+			req.Size = max(1, int(math.Round(px/req.Scale)))
+		}
 	}
-	if p, ok := IconFile(name); ok {
-		return p
-	}
-	var icon xdgicons.Icon
-	if strings.HasSuffix(name, "-symbolic") {
-		icon, _ = iconLookup().FindIcon(name, themeIconSize, 1)
-	} else {
-		icon, _ = iconLookup().FindBestIcon([]string{name + "-symbolic", name}, themeIconSize, 1)
-	}
-	return icon.Path
+	return req
 }
 
 // wireLevel installs items as level lvl and projects them to the wire.
@@ -184,6 +154,7 @@ func (c *listCtrl) register(lvl int32, items []menu.Item) []wire.Item {
 	st.items = items
 	st.ids = make([]int32, 0, len(items))
 
+	req := c.iconRequest()
 	out := make([]wire.Item, 0, len(items))
 	for i := range items {
 		it := &items[i]
@@ -191,18 +162,29 @@ func (c *listCtrl) register(lvl int32, items []menu.Item) []wire.Item {
 		id := c.nextID
 		c.reg[id] = listEntry{level: lvl, idx: i}
 		st.ids = append(st.ids, id)
+		var path, fallback string
+		if it.IconName != "" && it.Glyph == "" && it.Toggle == wire.ToggleNone {
+			paths := req.Menu(it.IconName)
+			if len(paths) > 0 {
+				path = paths[0]
+			}
+			if len(paths) > 1 {
+				fallback = paths[1]
+			}
+		}
 		out = append(out, wire.Item{
-			ID:         id,
-			Label:      it.Label,
-			Disabled:   it.Disabled,
-			Separator:  it.Separator,
-			Toggle:     it.Toggle,
-			Checked:    it.Checked,
-			HasSubmenu: it.HasSubmenu || len(it.Submenu) > 0,
-			Glyph:      it.Glyph,
-			IconName:   it.IconName,
-			IconPath:   resolveIconPath(it.IconName),
-			IconData:   it.IconData,
+			ID:           id,
+			Label:        it.Label,
+			Disabled:     it.Disabled,
+			Separator:    it.Separator,
+			Toggle:       it.Toggle,
+			Checked:      it.Checked,
+			HasSubmenu:   it.HasSubmenu || len(it.Submenu) > 0,
+			Glyph:        it.Glyph,
+			IconName:     it.IconName,
+			IconPath:     path,
+			IconFallback: fallback,
+			IconData:     it.IconData,
 		})
 	}
 	return out

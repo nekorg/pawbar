@@ -722,8 +722,12 @@ func drainEvents(vx *vaxis.Vaxis) {
 }
 
 func queryForeground(vx *vaxis.Vaxis) color.RGBA {
-	c := vx.QueryForeground()
-	rgb := c.Params()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	rgb := vx.QueryForegroundContext(ctx).Params()
+	if len(rgb) != 3 {
+		return color.RGBA{255, 255, 255, 255}
+	}
 	return color.RGBA{R: rgb[0], G: rgb[1], B: rgb[2], A: 255}
 }
 

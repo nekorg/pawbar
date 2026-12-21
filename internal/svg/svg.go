@@ -22,15 +22,12 @@ import "C"
 
 import (
 	"errors"
-	"fmt"
 	"image"
-	"image/color"
 	"io"
-	"strings"
 	"unsafe"
 )
 
-// Decode renders an svg stretched to w*h.
+// center the artwork in the requested box.
 func Decode(r io.Reader, w, h int) (image.Image, error) {
 	buf, err := io.ReadAll(r)
 	if err != nil {
@@ -39,26 +36,9 @@ func Decode(r io.Reader, w, h int) (image.Image, error) {
 	return render(buf, "", w, h)
 }
 
-// DecodeWithColor renders a symbolic icon tinted with c.
-func DecodeWithColor(r io.Reader, w, h int, c color.Color) (image.Image, error) {
-	buf, err := io.ReadAll(r)
-	if err != nil {
-		return nil, err
-	}
-	cr, cg, cb, _ := c.RGBA()
-	hex := fmt.Sprintf("#%02x%02x%02x", uint8(cr>>8), uint8(cg>>8), uint8(cb>>8))
-	// symbolic icons hardcode black, either inline or through currentColor
-	buf = []byte(strings.NewReplacer(
-		"fill:#000000", "fill:"+hex,
-		`fill="#000000`, `fill="`+hex,
-	).Replace(string(buf)))
-	css := "path { fill: " + hex + " !important; } svg { color: " + hex + "; }"
-	return render(buf, css, w, h)
-}
-
 func render(data []byte, css string, w, h int) (image.Image, error) {
-	if len(data) == 0 || w <= 0 || h <= 0 {
-		return nil, errors.New("svg: empty input")
+	if len(data) == 0 || w <= 0 || h <= 0 || w > 4096 || h > 4096 {
+		return nil, errors.New("svg: invalid input or dimensions")
 	}
 	var cp *C.uint8_t
 	if css != "" {

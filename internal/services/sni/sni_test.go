@@ -104,3 +104,18 @@ func TestSubscriptionStopDetachesItsListener(t *testing.T) {
 		t.Errorf("listeners after stop = %d, want 0 (the reload leak)", n)
 	}
 }
+
+func TestOverlayAndAttentionPixmapUpdates(t *testing.T) {
+	s := &Service{}
+	item := &Item{}
+	pm := dbus.MakeVariant([][]any{{int32(1), int32(1), []byte{255, 255, 0, 0}}})
+	s.applyChanges(item, map[string]dbus.Variant{"OverlayIconPixmap": pm, "AttentionIconPixmap": pm})
+	if item.OverlayPixmap == nil || item.AttentionPixmap == nil {
+		t.Fatal("missing pixmaps")
+	}
+	empty := dbus.MakeVariant([][]any{})
+	s.applyChanges(item, map[string]dbus.Variant{"OverlayIconPixmap": empty, "AttentionIconPixmap": empty})
+	if item.OverlayPixmap != nil || item.AttentionPixmap != nil {
+		t.Fatal("stale pixmaps")
+	}
+}

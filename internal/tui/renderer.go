@@ -20,6 +20,7 @@ import (
 	"sync"
 
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/icon"
 	"github.com/nekorg/pawbar/internal/textrun"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
@@ -37,12 +38,13 @@ type Hit struct {
 // imgCell marks the first reserved column of an icon segment: the runtime
 // draws img as a Kitty graphic spanning span columns from this cell.
 type imgCell struct {
-	img  image.Image
-	key  string
-	span int
-	rows int
-	fit  image.Rectangle
-	box  int
+	style vaxis.Style
+	img   image.Image
+	key   string
+	span  int
+	rows  int
+	fit   image.Rectangle
+	box   int
 	// padT, padB inset the drawing from the top and bottom of its rows, in
 	// physical px; va places it in what is left
 	padT, padB int
@@ -118,6 +120,7 @@ type cachedRuns struct {
 // change re-scales the icon rather than reusing a bitmap sized for the old
 // cell. Comparable, so indexing costs no formatting.
 type imgKey struct {
+	palette         icon.Palette
 	strip           *image.NRGBA
 	key             string
 	w, h            int
@@ -231,9 +234,10 @@ type Layout struct {
 
 	// The rgb the terminal reports for indexed and default colours, which a
 	// rasterised run needs and a cell does not.
-	colorMu      sync.Mutex
-	colorCache   map[vaxis.Color]color.NRGBA
-	colorPending map[vaxis.Color]bool
+	colorMu       sync.Mutex
+	colorCache    map[vaxis.Color]color.NRGBA
+	colorPending  map[vaxis.Color]bool
+	colorRevision uint64
 }
 
 // New builds a layout for one surface. vx measures grapheme widths and owns
@@ -1295,56 +1299,51 @@ func (lay *Layout) drawIcon(win vaxis.Window, col, row int, ic *imgCell, cp cell
 
 func (lay *Layout) drawIconAt(win vaxis.Window, col, row int, ic *imgCell, cp cellPx, offset int, z int32) {
 	cellW, cellH := cp.w, cp.h
-	rows := max(ic.rows, 1)
-
-	// the drawing gets one row's height at most, placed by va inside what
-	// the padding leaves of its rows
-	areaY, areaH := 0, rows*cellH
-	if cellH > 0 {
-		areaY, areaH = ic.padT, rows*cellH-ic.padT-ic.padB
-		if areaH <= 0 {
-			return
-		}
-		boxH := min(cellH, areaH)
-		switch ic.va {
-		case module.VAlignBottom:
-			areaY += areaH - boxH
-		case module.VAlignTop, module.VAlignScale:
-		default:
-			areaY += (areaH - boxH) / 2
-		}
-		areaH = boxH
+	// kitty can report zero cell height while rearranging panels.
+	if cellW <= 0 || cellH <= 0 {
+		return
 	}
+	rows := max(ic.rows, 1)
+	areaY, areaH := ic.padT, rows*cellH-ic.padT-ic.padB
+	if areaH <= 0 {
+		return
+	}
+	boxH := min(cellH, areaH)
+	switch ic.va {
+	case module.VAlignBottom:
+		areaY += areaH - boxH
+	case module.VAlignTop, module.VAlignScale:
+	default:
+		areaY += (areaH - boxH) / 2
+	}
+	areaH = boxH
 
 	cacheKey := imgKey{key: ic.key, w: cellW, h: cellH, span: ic.span, box: ic.box, rows: rows, fit: ic.fit, y: areaY, ah: areaH}
+	img := ic.img
+	artwork, ok := img.(*icon.Image)
+	if ok && artwork.Symbolic() {
+		cacheKey.palette = lay.iconPalette(ic.style, artwork.Semantic())
+	}
 	entry, cached := lay.icons[cacheKey]
-	if !cached && cellW > 0 && cellH > 0 && !ic.fit.Empty() && ic.box > 0 {
+	if !cached && ok {
+		img = artwork.Paint(cacheKey.palette)
+	}
+	if !cached && !ic.fit.Empty() && ic.box > 0 {
 		side := min(ic.box*cellW, areaH)
 		centerY := float64(areaY) + float64(areaH)/2
-		src, w, h, at := spill(ic.img.Bounds(), ic.fit, ic.span*cellW, rows*cellH, side, centerY)
-		kimg := win.Vx.NewKittyGraphic(cropped(ic.img, src))
+		src, w, h, at := spill(img.Bounds(), ic.fit, ic.span*cellW, rows*cellH, side, centerY)
+		kimg := win.Vx.NewKittyGraphic(cropped(img, src))
 		kimg.ResizePixels(w, h)
 		entry, cached = iconEntry{img: kimg, at: at, placed: true}, true
 	}
 	if !cached {
-		kimg := win.Vx.NewKittyGraphic(ic.img)
-		if cellW > 0 && cellH > 0 {
-			// vaxis resamples with a high-quality filter, so this yields a
-			// crisp icon fitted to the gutter box.
-			kimg.ResizePixels(ic.span*cellW, areaH)
-		} else {
-			kimg.Resize(ic.span, 1)
-		}
+		kimg := win.Vx.NewKittyGraphic(img)
+		kimg.ResizePixels(ic.span*cellW, areaH)
 		entry = iconEntry{img: kimg}
 	}
 	entry.lastFrame = lay.iconFrame
 	lay.icons[cacheKey] = entry
 	kimg := entry.img
-
-	if cellW <= 0 || cellH <= 0 {
-		kimg.Draw(win.New(col, row, ic.span, rows))
-		return
-	}
 
 	// Center within the span: absolute offset splits into anchor cell plus
 	// intra-cell remainder, since kitty's X/Y placement offsets must stay below one cell.

@@ -21,6 +21,7 @@ import (
 	"github.com/nekorg/pawbar/internal/core"
 	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/glow"
+	"github.com/nekorg/pawbar/internal/icon"
 	"github.com/nekorg/pawbar/internal/lookup/colors"
 	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/internal/preview"
@@ -807,6 +808,8 @@ func (l *barLoop) screen(ev vaxis.Event) bool {
 	case vaxis.ColorThemeUpdate:
 		// Indexed and default colours are resolved by asking the terminal,
 		// and it has just changed its mind.
+		icon.ResetTheme()
+		l.engine.Refresh()
 		l.lay.ForgetColors()
 		l.fullResize()
 	case vaxis.Key:
@@ -987,6 +990,7 @@ func (l *barLoop) reload(rl barReload) {
 		l.setLayer(layer)
 	}
 	l.shaper.Configure(l.shaperOptions())
+	icon.ResetTheme()
 	l.engine.Reload(next)
 	l.lay.Configure(l.w, s, next.Join)
 	l.syncLayout()
