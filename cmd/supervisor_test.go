@@ -286,3 +286,39 @@ func TestExitWithoutMonitorsIgnoresAFailedQuery(t *testing.T) {
 		t.Fatalf("running = %v, want the unpinned fallback bar", got)
 	}
 }
+
+func TestNextPollOnlyWhenSomethingIsDue(t *testing.T) {
+	f := newFake(t, config.OutputSel{All: true}, "eDP-1", "HDMI-A-1")
+	f.reconcile()
+	if d, ok := f.nextPoll(true); ok {
+		t.Fatalf("polling in %v with every bar up and hotplug watched", d)
+	}
+	if d, ok := f.nextPoll(false); !ok || d != pollInterval {
+		t.Fatalf("nextPoll unwatched = %v %v, want the poll", d, ok)
+	}
+
+	f.crash("eDP-1")
+	if d, ok := f.nextPoll(true); !ok || d <= 0 || d > respawnBase {
+		t.Fatalf("nextPoll after a crash = %v %v, want the respawn", d, ok)
+	}
+	f.retryAt["eDP-1"] = time.Now().Add(-time.Second)
+	if d, ok := f.nextPoll(true); !ok || d <= 0 {
+		t.Fatalf("nextPoll for an overdue respawn = %v %v", d, ok)
+	}
+	f.reconcile()
+	if d, ok := f.nextPoll(true); ok {
+		t.Fatalf("polling in %v after the bar came back", d)
+	}
+
+	f.fails["eDP-1"] = maxFails - 1
+	f.crash("eDP-1")
+	if d, ok := f.nextPoll(true); ok {
+		t.Fatalf("polling in %v for a bar that was given up on", d)
+	}
+
+	f.listErr = errors.New("no display")
+	f.reconcile()
+	if d, ok := f.nextPoll(true); !ok || d != pollInterval {
+		t.Fatalf("nextPoll after a failed query = %v %v, want the poll", d, ok)
+	}
+}

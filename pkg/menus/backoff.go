@@ -22,9 +22,10 @@ type Backoff struct {
 	base, max, steady time.Duration
 	limit             int
 
-	mu   sync.Mutex
-	outs map[string]*outBackoff
-	now  func() time.Time
+	mu    sync.Mutex
+	outs  map[string]*outBackoff
+	now   func() time.Time
+	retry func(wait time.Duration)
 }
 
 type outBackoff struct {
@@ -37,6 +38,21 @@ type outBackoff struct {
 // lives for steady clears the count.
 func NewBackoff(base, max time.Duration, limit int, steady time.Duration) *Backoff {
 	return &Backoff{base: base, max: max, steady: steady, limit: limit, outs: make(map[string]*outBackoff), now: time.Now}
+}
+
+// OnRetry sets what hears that panels are missing, and how long until starting
+// them is allowed again. nothing here retries by itself. fn must not block.
+func (b *Backoff) OnRetry(fn func(wait time.Duration)) {
+	b.mu.Lock()
+	b.retry = fn
+	b.mu.Unlock()
+}
+
+// missing is called with b.mu held.
+func (b *Backoff) missing(wait time.Duration) {
+	if b.retry != nil {
+		b.retry(max(wait, 0))
+	}
 }
 
 // allow reports whether a background start on output may go ahead.
@@ -67,6 +83,9 @@ func (b *Backoff) failed(output string, err error) {
 	// the spares and the catcher all fail on the same tick, that is one attempt
 	if now.Before(s.retryAt) || s.fails >= b.limit {
 		logging.Log.Debug().Msgf("menus: %s: %v", output, err)
+		if s.fails < b.limit {
+			b.missing(s.retryAt.Sub(now))
+		}
 		return
 	}
 	s.fails++
@@ -76,6 +95,7 @@ func (b *Backoff) failed(output string, err error) {
 	}
 	wait := min(b.base<<(s.fails-1), b.max)
 	s.retryAt = now.Add(wait)
+	b.missing(wait)
 	if s.fails == 1 {
 		logging.Log.Warn().Msgf("menus: %s: %v", output, err)
 		return
@@ -107,6 +127,9 @@ func (b *Backoff) ended(output string, lived time.Duration, own bool) {
 	if lived >= b.steady {
 		b.mu.Lock()
 		delete(b.outs, output)
+		if own {
+			b.missing(0)
+		}
 		b.mu.Unlock()
 		return
 	}
@@ -137,6 +160,7 @@ func (b *Backoff) Reset() {
 	}
 	b.mu.Lock()
 	clear(b.outs)
+	b.missing(0)
 	b.mu.Unlock()
 }
 

@@ -162,8 +162,8 @@ func (cs *Catchers) SetStripHandler(fn func(output string, on bool, origin float
 	cs.mu.Unlock()
 }
 
-// SetOutputs names the outputs with a bar. it runs on every reconcile, so it
-// is also what brings back a catcher that died.
+// SetOutputs names the outputs with a bar. it is also what brings back a
+// catcher that died, see [Backoff.OnRetry].
 func (cs *Catchers) SetOutputs(names []string) {
 	cs.mu.Lock()
 	if cs.closed {

@@ -8,6 +8,7 @@ package menus
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -192,4 +193,38 @@ func TestCatchersBackOffAFailingKitty(t *testing.T) {
 	if n := opens.Load(); n != 2 {
 		t.Fatalf("opened %d catchers after the wait, want 2", n)
 	}
+}
+
+func TestBackoffSaysWhenToRetry(t *testing.T) {
+	b, clk := testBackoff(3)
+	var got []time.Duration
+	b.OnRetry(func(wait time.Duration) { got = append(got, wait) })
+	check := func(what string, want ...time.Duration) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: retries %v, want %v", what, got, want)
+		}
+		got = nil
+	}
+
+	b.failed("DP-1", errRefused)
+	check("first failure", time.Second)
+	clk.add(400 * time.Millisecond)
+	b.failed("DP-1", errRefused)
+	check("same attempt", 600*time.Millisecond)
+	clk.add(time.Second)
+	b.ended("DP-1", time.Second, true)
+	check("died young", 2*time.Second)
+	clk.add(2 * time.Second)
+	b.failed("DP-1", errRefused)
+	b.failed("DP-1", errRefused)
+	check("given up")
+	b.Reset()
+	check("config change", 0)
+
+	b.ended("DP-1", time.Hour, true)
+	check("died after a good run", 0)
+	b.ended("DP-1", time.Hour, false)
+	b.ended("DP-1", time.Second, false)
+	check("stopped on purpose")
 }

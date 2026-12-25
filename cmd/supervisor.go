@@ -22,14 +22,15 @@ import (
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/core"
 	"github.com/nekorg/pawbar/internal/fontlib"
+	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/rs/zerolog"
 )
 
 const (
 	// pollInterval is how often the supervisor re-reads the connected
-	// outputs. Monitor hotplug is the only thing it can miss, and a couple
-	// of seconds to notice a plugged-in screen is imperceptible.
+	// outputs while nothing tells it about hotplug: no display server to
+	// watch, or a query that failed.
 	pollInterval = 2 * time.Second
 	// respawnBase/respawnMax bound the backoff after a panel dies.
 	respawnBase = time.Second
@@ -238,7 +239,20 @@ func (s *supervisor) run() int {
 		effectsCh = watchEffects(ctx.Done(), s.effectsDir, s.log)
 	}
 
-	tick := time.NewTicker(pollInterval)
+	// watch before the first query, or a monitor can slip in between
+	hotplug := s.watchOutputs(ctx)
+	menusDue := make(chan struct{}, 1)
+	s.desk.backoff.OnRetry(func(wait time.Duration) {
+		// a dead panel is still being cleared away when this is called
+		time.AfterFunc(max(wait, respawnBase), func() {
+			select {
+			case menusDue <- struct{}{}:
+			default:
+			}
+		})
+	})
+
+	tick := time.NewTimer(pollInterval)
 	defer tick.Stop()
 
 	s.reconcile()
@@ -248,8 +262,27 @@ func (s *supervisor) run() int {
 			s.shutdown()
 			return 0
 		}
+		if wait, ok := s.nextPoll(hotplug != nil); ok {
+			tick.Reset(wait)
+		} else {
+			tick.Stop()
+		}
 		select {
 		case <-tick.C:
+			if hotplug == nil {
+				hotplug = s.watchOutputs(ctx)
+			}
+			s.reconcile()
+
+		case _, ok := <-hotplug:
+			if !ok {
+				s.log.Debug().Msg("monitors: lost the hotplug watch, polling")
+				hotplug = nil
+			}
+			monitor.Invalidate()
+			s.reconcile()
+
+		case <-menusDue:
 			s.reconcile()
 
 		case e := <-s.exits:
@@ -299,6 +332,37 @@ func (s *supervisor) run() int {
 			return 0
 		}
 	}
+}
+
+// watchOutputs returns nil when there is nothing to watch.
+func (s *supervisor) watchOutputs(ctx context.Context) <-chan struct{} {
+	ch, err := outputs.Watch(ctx)
+	if err != nil {
+		s.log.Debug().Msgf("monitors: cannot watch for hotplug, polling: %v", err)
+		return nil
+	}
+	return ch
+}
+
+// nextPoll is how long until something needs a reconcile that no event will
+// ask for: a respawn coming due, or everything when hotplug is not watched.
+func (s *supervisor) nextPoll(watched bool) (time.Duration, bool) {
+	if !watched || s.queryFails > 0 {
+		return pollInterval, true
+	}
+	var due time.Time
+	for name, at := range s.retryAt {
+		if s.running[name] != nil || s.fails[name] >= maxFails || !s.sel.Matches(name) {
+			continue
+		}
+		if due.IsZero() || at.Before(due) {
+			due = at
+		}
+	}
+	if due.IsZero() {
+		return 0, false
+	}
+	return max(time.Until(due), 10*time.Millisecond), true
 }
 
 // reloadSelection re-reads the config after a change and reports whether the
