@@ -56,6 +56,8 @@ type Menus struct {
 	current      *tree
 	lastClosed   owner
 	lastClosedAt time.Time
+	// pressed is the menu that was open when a click on the bar began
+	pressed *tree
 
 	// syncMu makes reading the menu state and reporting it one step, so two
 	// racing reports cannot leave a stale state as the last word
@@ -101,10 +103,40 @@ func (m *Menus) PointerPresent(on bool) {
 }
 
 // BarPressed handles a button press anywhere on the bar. To an open menu
-// that is a click outside it, here and on every other bar.
-func (m *Menus) BarPressed() {
-	go m.Dismiss()
+// that is a click outside it, here and on every other bar. held says the
+// press landed on something that takes the click: that may open a menu, which
+// then gets this one's panel, so closing waits for BarClicked.
+func (m *Menus) BarPressed(held bool) {
 	m.link.Dismiss()
+	m.mu.Lock()
+	m.pressed = nil
+	if held {
+		m.pressed = m.current
+	}
+	m.mu.Unlock()
+	if !held {
+		go m.Dismiss()
+	}
+}
+
+// BarClicked follows a held BarPressed once the click has run, or came to
+// nothing. The menu goes unless another one takes its panel soon.
+func (m *Menus) BarClicked() {
+	m.mu.Lock()
+	t := m.pressed
+	m.pressed = nil
+	m.mu.Unlock()
+	if t == nil {
+		return
+	}
+	time.AfterFunc(claimGrace, func() {
+		m.mu.Lock()
+		still := m.current == t
+		m.mu.Unlock()
+		if still && t.dismissable() {
+			t.close()
+		}
+	})
 }
 
 // Dismiss closes this bar's menu if outside clicks may close it.

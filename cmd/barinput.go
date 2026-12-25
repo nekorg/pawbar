@@ -87,6 +87,13 @@ func (l *barLoop) runClicks(fires []clickFire) bool {
 	return moved
 }
 
+// clicksDone tells the menus once no click is under way.
+func (l *barLoop) clicksDone() {
+	if !l.clicks.pending() {
+		l.b.menus.BarClicked()
+	}
+}
+
 func (l *barLoop) hitAt(row, xPixel int) (tui.Hit, bool, []int) {
 	hit, ok, colGroup := l.lay.HitAtPixel(xPixel, row, l.cellWidthPx())
 	if colGroup == 0 && ok {

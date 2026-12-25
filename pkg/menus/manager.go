@@ -39,6 +39,12 @@ const (
 	// early tells the owner the panel is wedged, and a healthy one is then
 	// killed and respawned for nothing.
 	parkWait = 3 * time.Second
+	// yieldWait bounds the wait for an open menu to hand its panel to the
+	// next one. past it the next one gets a spare like any other
+	yieldWait = 500 * time.Millisecond
+	// claimGrace is how long a clicked module has to open a menu before the
+	// one that is open closes. modules open theirs from their own goroutine
+	claimGrace = 150 * time.Millisecond
 )
 
 // owner identifies who opened a menu, for toggle and one-at-a-time
@@ -70,22 +76,30 @@ func (m *Menus) openRoot(o owner, name string, at menu.Anchor, wCells, hCells in
 	// Tearing the old menu down and getting a panel for the new one are both
 	// slow — a panel that ignores MsgClose, a pool that has to spawn — and
 	// neither is worth stalling every other menu on.
-	if cur != nil {
-		cur.close()
-	}
 	if same || debounced {
+		if cur != nil {
+			cur.close()
+		}
 		return nil, nil
 	}
 
-	p, err := m.acquire(name)
-	if err != nil {
-		return nil, err
+	var p *Conn
+	if cur != nil {
+		p = cur.yield()
+	}
+	if p == nil {
+		var err error
+		if p, err = m.acquire(name); err != nil {
+			m.syncMenu()
+			return nil, err
+		}
 	}
 	_, _, geo := m.clampRoot(at, wCells, hCells)
 	t := &tree{m: m, owner: o, autoClose: autoClose, focused: make(map[*Handle]bool)}
 	h, err := t.spawn(p, name, wCells, hCells, 0, geo)
 	if err != nil {
 		p.Release(false)
+		m.syncMenu()
 		return nil, err
 	}
 
@@ -139,7 +153,9 @@ func (m *Menus) noteClosed(t *tree) {
 	m.lastClosed = t.owner
 	m.lastClosedAt = time.Now()
 	m.mu.Unlock()
-	m.syncMenu()
+	if !t.yielded() {
+		m.syncMenu()
+	}
 }
 
 // tree is one open menu: a root panel plus its chain of submenu panels,
@@ -152,6 +168,7 @@ type tree struct {
 	mu            sync.Mutex
 	panels        []*Handle // [0] = root, deeper submenus after
 	closed        bool
+	yielding      bool
 	focused       map[*Handle]bool
 	focusTimer    *time.Timer
 	suppressUntil time.Time
@@ -195,22 +212,50 @@ func (t *tree) spawn(p *Conn, kind string, wCells, hCells, subRow int, geo wire.
 // close tears the whole tree down, deepest panel first. Idempotent and
 // bounded: a wedged panel is killed after parkWait.
 func (t *tree) close() {
-	t.mu.Lock()
-	if t.closed {
-		t.mu.Unlock()
+	panels, ok := t.end(false)
+	if !ok {
 		return
 	}
-	t.closed = true
-	panels := append([]*Handle(nil), t.panels...)
-	if t.focusTimer != nil {
-		t.focusTimer.Stop()
-	}
-	t.mu.Unlock()
-
 	for i := len(panels) - 1; i >= 0; i-- {
 		panels[i].shutdown()
 	}
 	t.m.syncMenu()
+}
+
+// yield closes the tree but leaves its root panel on screen, and returns it
+// for the next menu to move into. nil when the panel would not let go in
+// time or the tree was closing already. The caller syncs the menu state once
+// that menu is up, or the catchers would blink in between.
+func (t *tree) yield() *Conn {
+	panels, ok := t.end(true)
+	if !ok || len(panels) == 0 {
+		return nil
+	}
+	for i := len(panels) - 1; i > 0; i-- {
+		panels[i].shutdown()
+	}
+	return panels[0].yield()
+}
+
+// end marks the tree closed and returns its panels, once.
+func (t *tree) end(yielding bool) ([]*Handle, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return nil, false
+	}
+	t.closed = true
+	t.yielding = yielding
+	if t.focusTimer != nil {
+		t.focusTimer.Stop()
+	}
+	return append([]*Handle(nil), t.panels...), true
+}
+
+func (t *tree) yielded() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.yielding
 }
 
 // dismissable reports whether an outside click should close the tree.
@@ -385,6 +430,8 @@ type Handle struct {
 	// has actually let go. Guarded by timerMu.
 	timerMu sync.Mutex
 	closing *time.Timer
+	// heir gets the wire instead of the pool, see yield. Guarded by timerMu.
+	heir chan *Conn
 	// warm records that the panel parked itself rather than died. Written
 	// by read, read by exited, which is read's own defer.
 	warm  bool
@@ -467,6 +514,35 @@ func (h *Handle) shutdown() {
 	h.timerMu.Unlock()
 }
 
+// yield is shutdown for a panel that stays where it is: the wire comes back
+// to the caller once the menu app has let go of it.
+func (h *Handle) yield() *Conn {
+	heir := make(chan *Conn, 1)
+	h.timerMu.Lock()
+	h.heir = heir
+	h.timerMu.Unlock()
+	_ = h.Send(wire.Msg{Type: wire.MsgClose, Keep: true})
+
+	timeout := time.NewTimer(yieldWait)
+	defer timeout.Stop()
+	select {
+	case c := <-heir:
+		return c
+	case <-timeout.C:
+	}
+	h.timerMu.Lock()
+	h.heir = nil
+	h.timerMu.Unlock()
+	select {
+	case c := <-heir:
+		return c // made it after all
+	default:
+	}
+	logging.Log.Warn().Msg("menus: the open menu did not hand its panel over")
+	h.conn.Release(false)
+	return nil
+}
+
 // read pumps child->parent messages: lifecycle ones go to the tree,
 // the rest to Messages(). The wire ends either because the panel parked
 // itself (MsgClosed) or because the panel is gone; both reach the tree
@@ -522,6 +598,22 @@ func (h *Handle) read() {
 	}
 }
 
+// handBack gives the wire to whoever is waiting in yield, else to the pool.
+func (h *Handle) handBack() {
+	h.timerMu.Lock()
+	heir := h.heir
+	if heir != nil && h.warm {
+		heir <- h.conn
+		h.timerMu.Unlock()
+		return
+	}
+	if heir != nil {
+		heir <- nil
+	}
+	h.timerMu.Unlock()
+	h.conn.Release(h.warm)
+}
+
 // exited runs once the wire has ended: the panel is gone or parked, so the
 // tree is told and the panel handed back. Nothing here reads the wire after
 // read returns, which is what lets the next owner read it.
@@ -538,7 +630,7 @@ func (h *Handle) exited() {
 	h.encMu.Lock()
 	h.gone = true
 	h.encMu.Unlock()
-	h.conn.Release(h.warm)
+	h.handBack()
 
 	t := h.tree
 	t.mu.Lock()

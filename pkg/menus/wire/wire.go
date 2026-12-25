@@ -193,6 +193,7 @@ type Msg struct {
 	Type       MsgType
 	Kind       string // menu renderer to run (MsgOpen)
 	Passive    bool   // reveal with focus-policy=not-allowed (tooltips)
+	Keep       bool   // stay on screen for the next menu (MsgClose)
 	Items      []Item
 	Tooltip    *TooltipData
 	ItemID     int32

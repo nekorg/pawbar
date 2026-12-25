@@ -74,6 +74,12 @@ type Session struct {
 	// reads it to know whether a placement update has anything to move.
 	revealed atomic.Bool
 
+	// keep says the next menu is coming for this panel, so it stays where it
+	// is. focused is whether it has the keyboard. Both are hostLoop's until
+	// finish.
+	keep    bool
+	focused bool
+
 	// quit records that the host was told to go, rather than just to close
 	// its menu. runHost then exits instead of parking for a next menu that
 	// is never coming.
@@ -273,6 +279,33 @@ func (s *Session) park() {
 	}
 }
 
+// hold empties the panel for the next menu but leaves it where it is, with
+// the keyboard. Empty, because kitty stretches old images over a resize.
+func (s *Session) hold() {
+	if s.painter != nil {
+		s.painter.SetBackdrop(false, 1.0)
+		s.painter.Draw(nil)
+	}
+	s.vx.Window().Clear()
+	s.vx.Render()
+	s.sync()
+	drainEvents(s.vx)
+}
+
+// takeOver moves a held panel to this session's place at cols x rows, in one
+// reconfigure, and reports whether its size changes.
+func (s *Session) takeOver(cols, rows int) bool {
+	s.revealed.Store(true)
+	geo := s.Geometry()
+	at := katnip.WithPosition(geo.PanelX, geo.PanelY)
+	if c, r := s.vx.Window().Size(); c == cols && r == rows && !s.insetStale() {
+		_ = s.p.Configure(at)
+		return false
+	}
+	s.sizePanel(cols, rows, at)
+	return true
+}
+
 // Events streams input and screen events. The channel closes when the
 // menu must exit (Esc, a close message from the bar); return from the
 // app when that happens. Esc and focus events are handled by the host
@@ -382,8 +415,9 @@ func (s *Session) Resize(cols, rows int) {
 }
 
 // sizePanel sizes the panel to cols x rows of cells plus the px inset its
-// geometry asks for, which kitty pads around the cells.
-func (s *Session) sizePanel(cols, rows int) {
+// geometry asks for, which kitty pads around the cells. extra goes into the
+// same reconfigure.
+func (s *Session) sizePanel(cols, rows int, extra ...katnip.Option) {
 	geo := s.Geometry()
 	in := pxInset(geo.Inset)
 	if s.inset != nil && *s.inset != in {
@@ -391,7 +425,7 @@ func (s *Session) sizePanel(cols, rows int) {
 		*s.inset = in
 	}
 	if !in.HasPx() {
-		_ = s.p.Resize(cols, rows)
+		_ = s.p.Configure(append(extra, katnip.WithColumns(cols), katnip.WithLines(rows))...)
 		return
 	}
 	ppcX, ppcY := s.MeasuredPPC()
@@ -409,7 +443,7 @@ func (s *Session) sizePanel(cols, rows int) {
 		// keeps that from costing a column
 		w, h = w+1, h+1
 	}
-	_ = s.p.Configure(katnip.WithPixelSize(w, h))
+	_ = s.p.Configure(append(extra, katnip.WithPixelSize(w, h))...)
 }
 
 // insetStale reports whether the panel's kitty padding is not the one its
@@ -512,6 +546,8 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 	}
 
 	var inset wire.Pad
+	// the menu whose panel the next one takes over in place, nil when parked
+	var held *Session
 	// One menu per turn round this loop. Everything expensive is per panel
 	// and outlives any one menu, so a closed menu parks itself and waits for
 	// the next one instead of being closed and reopened.
@@ -545,7 +581,12 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 		if open.Theme != nil {
 			s.setTheme(*open.Theme)
 		}
-		applyMenuSurface(p, s.Theme())
+		if held != nil {
+			s.focused = held.focused
+		}
+		if held == nil || held.clear.Load() || surfaceOf(held.Theme()) != surfaceOf(s.Theme()) {
+			applyMenuSurface(p, s.Theme())
+		}
 		// Seed the panel's measured cell metrics from the settled size. The
 		// spare is pinned to its output, so it is already at the on-screen
 		// scale even while parked; revealing it fires no resize event, so
@@ -560,8 +601,14 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 		// scale), so the app draws at the final size. Skip when already the
 		// right size, since no resize event would fire to wait for.
 		if open.Cols > 0 && open.Rows > 0 {
-			if c, r := vx.Window().Size(); c != open.Cols || r != open.Rows || s.insetStale() {
+			resizing := false
+			if held != nil {
+				resizing = s.takeOver(open.Cols, open.Rows)
+			} else if c, r := vx.Window().Size(); c != open.Cols || r != open.Rows || s.insetStale() {
 				s.sizePanel(open.Cols, open.Rows)
+				resizing = true
+			}
+			if resizing {
 				if ev, ok := awaitResize(vx, p, quit, open.Cols, open.Rows, resizeWait); ok {
 					vx.Resize(ev) // update vaxis size before the app draws
 					s.setSize(ev.Cols, ev.Rows, ev.XPixel, ev.YPixel)
@@ -588,7 +635,13 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 			// park for and nobody left to tell.
 			return code
 		}
-		s.park()
+		if s.keep && s.revealed.Load() {
+			s.hold()
+			held = s
+		} else {
+			s.park()
+			held = nil
+		}
 		// The owner reads this and lets go; the pool takes it back from there.
 		if !send(wire.Msg{Type: wire.MsgClosed}) {
 			return code
@@ -602,7 +655,10 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 	defer close(s.finished)
 	defer close(s.events)
-	focused := false
+	if s.focused {
+		// taken over with the keyboard, so no FocusIn is coming
+		_ = s.Send(wire.Msg{Type: wire.MsgFocusGained})
+	}
 	paused := effects.PauseChanged()
 	for {
 		select {
@@ -625,14 +681,14 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 					return
 				}
 			case vaxis.FocusIn:
-				focused = true
+				s.focused = true
 				_ = s.Send(wire.Msg{Type: wire.MsgFocusGained})
 				continue
 			case vaxis.FocusOut:
 				// Only report after a real focus: compositors can emit a
 				// spurious FocusOut at map time, which would otherwise
 				// close the menu as it opens.
-				if focused {
+				if s.focused {
 					_ = s.Send(wire.Msg{Type: wire.MsgFocusLost})
 				}
 				continue
@@ -651,6 +707,7 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 			return
 		case m := <-ctrl:
 			if m.Type == wire.MsgClose {
+				s.keep = m.Keep
 				return
 			}
 			if m.Geo != nil {
@@ -722,7 +779,7 @@ func waitOpen(vx *vaxis.Vaxis, ctrl <-chan wire.Msg, quit <-chan struct{}) (wire
 		case <-quit:
 			return wire.Msg{}, false
 		case m := <-ctrl:
-			if m.Type == wire.MsgClose {
+			if m.Type == wire.MsgClose && !m.Keep {
 				return wire.Msg{}, false
 			}
 			if m.Type == wire.MsgOpen {
@@ -750,6 +807,17 @@ func queryForeground(vx *vaxis.Vaxis) color.RGBA {
 		return color.RGBA{255, 255, 255, 255}
 	}
 	return color.RGBA{R: rgb[0], G: rgb[1], B: rgb[2], A: 255}
+}
+
+// surface is the part of a theme applyMenuSurface sets.
+type surface struct {
+	hasOpacity, hasBg, hasFg bool
+	opacity                  float64
+	bg, fg                   uint32
+}
+
+func surfaceOf(t wire.MenuTheme) surface {
+	return surface{t.HasOpacity, t.HasBg, t.HasFg, t.Opacity, t.Bg, t.Fg}
 }
 
 func applyMenuSurface(p *katnip.Panel, t wire.MenuTheme) {

@@ -857,9 +857,6 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 	if ev.EventType == vaxis.EventPress {
 		l.tooltips.hide()
 		l.tipAt.arm(l.tooltips.nextDeadline())
-		if menus.DismissButton(ev.Button) {
-			l.b.menus.BarPressed()
-		}
 	}
 	if sz := l.vx.Size(); sz.XPixel > 0 {
 		l.revAnim.NotePointer(ev.XPixel, sz.XPixel)
@@ -904,6 +901,9 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 		t, binds := l.clickTarget(hit, ok, groups, btn)
 		var fires []clickFire
 		if ev.EventType == vaxis.EventPress {
+			if menus.DismissButton(ev.Button) {
+				l.b.menus.BarPressed(t != (clickTarget{}))
+			}
 			count := 0
 			if ev.Detailed {
 				count = ev.Count
@@ -919,6 +919,7 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 		if l.runClicks(fires) {
 			dChanged = true
 		}
+		l.clicksDone()
 		l.clickAt.arm(l.clicks.deadline())
 	}
 	if ev.EventType == vaxis.EventPress {
@@ -975,6 +976,7 @@ func (l *barLoop) reload(rl barReload) {
 	configureMotion(&l.ptr, &l.springs, s.Motion)
 	l.configureInput(s)
 	l.clicks.reset()
+	l.clicksDone()
 	l.clickAt.stop()
 	l.warnMultiClicks()
 	l.springs.reset()
@@ -1193,6 +1195,7 @@ func (l *barLoop) loop(userSignals <-chan os.Signal, resumeCh <-chan ResumeEvent
 		case <-l.clickAt.c:
 			l.clickAt.t, l.clickAt.c = nil, nil
 			l.runClicks(l.clicks.due(time.Now()))
+			l.clicksDone()
 			l.clickAt.arm(l.clicks.deadline())
 
 		case <-l.tipAt.c:

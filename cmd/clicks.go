@@ -138,6 +138,9 @@ func (c *clicks) deadline() (time.Time, bool) {
 	return c.wait.due, true
 }
 
+// pending reports a click that has not run or been dropped yet.
+func (c *clicks) pending() bool { return len(c.down) > 0 || c.wait != nil }
+
 // reset forgets everything, for a config reload: targets are slot indexes.
 func (c *clicks) reset() {
 	c.down = nil
