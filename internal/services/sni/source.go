@@ -7,6 +7,8 @@
 package sni
 
 import (
+	"sync/atomic"
+
 	"github.com/nekorg/pawbar/internal/services"
 	"github.com/nekorg/pawbar/pkg/module"
 )
@@ -17,8 +19,19 @@ var service = services.New("sni", func() (*Service, error) {
 	if err := s.Start(); err != nil {
 		return nil, err
 	}
+	current.Store(s)
 	return s, nil
 })
+
+var current atomic.Pointer[Service]
+
+// PointerNear says the pointer reached a bar, so dead items can go before
+// anyone clicks one. It does nothing when there is no tray.
+func PointerNear() {
+	if s := current.Load(); s != nil {
+		s.Check()
+	}
+}
 
 // Use returns the shared sni service for a module, released when the
 // module stops.

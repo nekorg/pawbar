@@ -8,6 +8,7 @@ package sni
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"os"
@@ -38,6 +39,14 @@ const (
 	// healthMisses is how many probes in a row an item has to miss before
 	// it counts as gone.
 	healthMisses = 3
+)
+
+var (
+	// an app can drop its icon and keep running, no bus event says so. these
+	// checks catch it, along with one when the pointer reaches a bar.
+	checkEvery = 5 * time.Minute
+	// recheckAfter spaces out checks, and is how soon a miss is tried again
+	recheckAfter = 3 * time.Second
 )
 
 // call makes a bounded method call on a tray item.
@@ -88,6 +97,10 @@ type Item struct {
 	IconPixmap      image.Image
 	OverlayPixmap   image.Image
 	AttentionPixmap image.Image
+
+	// regs counts registrations, an app can take its icon away and bring it
+	// back under the same key
+	regs int
 }
 
 type Service struct {
@@ -102,6 +115,7 @@ type Service struct {
 	running bool
 	stop    chan struct{}
 	pending map[dbus.ObjectPath]struct{}
+	checkCh chan struct{}
 
 	// watchers holds the per-item stop channels for the property and
 	// bus monitor goroutines, so removing an item tears them down.
@@ -257,6 +271,7 @@ func (s *Service) Start() error {
 	s.hosts = make(map[string]bool)
 	s.stop = make(chan struct{})
 	s.pending = make(map[dbus.ObjectPath]struct{})
+	s.checkCh = make(chan struct{}, 1)
 	s.watchers = make(map[string]chan struct{})
 
 	// Create signal broadcaster
@@ -280,6 +295,7 @@ func (s *Service) Start() error {
 
 	// Listen for signals
 	go s.loop()
+	go s.checkLoop()
 
 	s.running = true
 	return nil
@@ -291,6 +307,7 @@ func (s *Service) Stop() error {
 	}
 
 	close(s.stop)
+	current.CompareAndSwap(s, nil)
 
 	if s.signalBroadcaster != nil {
 		s.signalBroadcaster.Close()
@@ -375,11 +392,8 @@ func (s *Service) attemptWatcherTakeover() {
 	s.owned = true
 	s.watcherOwner = s.conn.Names()[0]
 
-	// Preserve existing items (they're still valid)
-	existingItems := make([]*Item, 0, len(s.items))
-	for _, v := range s.items {
-		existingItems = append(existingItems, v)
-	}
+	// existing items are still valid and already watched
+	inherited := len(s.items)
 	s.mu.Unlock()
 
 	// Export watcher interface
@@ -405,21 +419,7 @@ func (s *Service) attemptWatcherTakeover() {
 		s.props.set("IsStatusNotifierHostRegistered", s.isAnyHostRegistered())
 	}
 
-	// Start monitoring all existing items since we're now the watcher,
-	// sharing each item's existing teardown channel.
-	for _, it := range existingItems {
-		key := it.BusName + string(it.Path)
-		s.watchMu.Lock()
-		done, ok := s.watchers[key]
-		if !ok {
-			done = make(chan struct{})
-			s.watchers[key] = done
-		}
-		s.watchMu.Unlock()
-		go s.monitorItemBus(it, done)
-	}
-
-	logging.Log.Debug().Msgf("sni: inherited %d items from previous watcher", len(existingItems))
+	logging.Log.Debug().Msgf("sni: inherited %d items from previous watcher", inherited)
 }
 
 // Watcher implementation
@@ -450,7 +450,9 @@ func (w *watcherServer) RegisterStatusNotifierItem(sender dbus.Sender, service s
 	// This ensures consistent keying
 	logging.Log.Debug().Msgf("sni: registering item %s%s (sender: %s)", bus, path, sender)
 
-	w.s.trackItem(bus, dbus.ObjectPath(path))
+	if !w.s.reregistered(bus + path) {
+		w.s.trackItem(bus, dbus.ObjectPath(path))
+	}
 
 	// Emit signal with the full key
 	key := bus + path
@@ -668,6 +670,8 @@ func (s *Service) trackItem(bus string, path dbus.ObjectPath) {
 	s.watchers[key] = done
 	s.watchMu.Unlock()
 
+	go s.watchOwner(it, done)
+
 	// Fetching the item's properties is a round trip back into the app that
 	// just called us, and RegisterStatusNotifierItem runs on the dbus handler
 	// goroutine. Doing it here wedges any client that registers with a
@@ -677,7 +681,7 @@ func (s *Service) trackItem(bus string, path dbus.ObjectPath) {
 	go func() {
 		defer logging.Recover("sni.trackItem")
 
-		s.refreshItem(it)
+		s.refreshProps(it, itemProps...)
 
 		// The item can already be gone: registered and quit, or the bus
 		// monitor saw it drop while we were still asking.
@@ -690,12 +694,10 @@ func (s *Service) trackItem(bus string, path dbus.ObjectPath) {
 		// Watch for changes
 		go s.watchItemProps(it, done)
 
-		// If we're the watcher, monitor this item's bus for disconnection
-		if s.owned {
-			go s.monitorItemBus(it, done)
-		}
-
-		s.emit(Event{Kind: ItemAdded, ID: key, Item: *it})
+		s.mu.RLock()
+		item := *it
+		s.mu.RUnlock()
+		s.emit(Event{Kind: ItemAdded, ID: key, Item: item})
 	}()
 }
 
@@ -830,8 +832,7 @@ func (s *Service) loop() {
 	rule := fmt.Sprintf("type='signal',interface='%s'", ifaceWatcher)
 	s.conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, rule)
 
-	nameRule := "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged'"
-	s.conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, nameRule)
+	s.conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, ownerRule(nameWatcher))
 
 	// Subscribe to broadcaster
 	subID, sigch := s.signalBroadcaster.Subscribe()
@@ -944,94 +945,8 @@ func (s *Service) loop() {
 						continue
 					}
 
-					// When we're the watcher, the monitor goroutines handle item removal
-					// When we're not the watcher, we need to handle it here
-					s.mu.RLock()
-					isOwned := s.owned
-					s.mu.RUnlock()
-
-					if !isOwned && old != "" && newo == "" {
-						// A service disappeared and we're not the watcher
-						removed := false
-
-						s.mu.RLock()
-						for _, it := range s.items {
-							if it.BusName == old || it.BusName == name {
-								removed = true
-								break
-							}
-						}
-						s.mu.RUnlock()
-
-						if removed {
-							logging.Log.Debug().Msgf("sni: service disappeared: %s (was %s)", name, old)
-							s.purgeByBus(old)
-							if name != "" && name != old {
-								s.purgeByBus(name)
-							}
-						}
-
-						// Check if it was a host
-						s.mu.Lock()
-						if _, wasHost := s.hosts[name]; wasHost {
-							delete(s.hosts, name)
-							s.mu.Unlock()
-
-							if s.owned && s.props != nil {
-								s.props.set("IsStatusNotifierHostRegistered", s.isAnyHostRegistered())
-							}
-						} else {
-							s.mu.Unlock()
-						}
-					}
 				}
 			}
-		}
-	}
-}
-
-func (s *Service) refreshItem(it *Item) {
-	obj := s.conn.Object(it.BusName, it.Path)
-
-	grab := func(p string, into *string) {
-		var v dbus.Variant
-		if err := obj.Call("org.freedesktop.DBus.Properties.Get", 0, ifaceItem, p).Store(&v); err == nil {
-			if str, ok := v.Value().(string); ok {
-				*into = str
-			}
-		}
-	}
-
-	var mp dbus.Variant
-	if err := obj.Call("org.freedesktop.DBus.Properties.Get", 0, ifaceItem, "Menu").Store(&mp); err == nil {
-		if p, ok := mp.Value().(dbus.ObjectPath); ok {
-			it.MenuPath = p
-		}
-	}
-
-	grab("Id", &it.Id)
-	grab("Title", &it.Title)
-	grab("Status", &it.Status)
-	grab("IconName", &it.IconName)
-	grab("OverlayIconName", &it.OverlayName)
-	grab("AttentionIconName", &it.Attention)
-	grab("IconThemePath", &it.IconThemeDir)
-
-	pixmap := func(prop string) image.Image {
-		var v dbus.Variant
-		if err := obj.Call("org.freedesktop.DBus.Properties.Get", 0, ifaceItem, prop).Store(&v); err != nil {
-			return nil
-		}
-		return decodePixmap(v)
-	}
-	it.IconPixmap = pixmap("IconPixmap")
-	it.OverlayPixmap = pixmap("OverlayIconPixmap")
-	it.AttentionPixmap = pixmap("AttentionIconPixmap")
-
-	var catv dbus.Variant
-	if err := obj.Call("org.freedesktop.DBus.Properties.Get", 0, ifaceItem, "Category").Store(&catv); err == nil {
-		if c, ok := catv.Value().(string); ok {
-			it.Category = Category(c)
 		}
 	}
 }
@@ -1090,6 +1005,13 @@ var itemSignals = map[string][]string{
 	"NewOverlayIcon":   {"OverlayIconName", "OverlayIconPixmap"},
 	"NewStatus":        {"Status"},
 	"NewIconThemePath": {"IconThemePath"},
+}
+
+// itemProps is everything this host reads from an item.
+var itemProps = []string{
+	"Id", "Title", "Status", "Category", "Menu", "IconThemePath",
+	"IconName", "OverlayIconName", "AttentionIconName",
+	"IconPixmap", "OverlayIconPixmap", "AttentionIconPixmap",
 }
 
 func (s *Service) watchItemProps(it *Item, done <-chan struct{}) {
@@ -1174,120 +1096,182 @@ func (s *Service) refreshProps(it *Item, names ...string) {
 	}
 }
 
-// monitorItemBus watches for when an item's bus connection dies (only when we're the watcher)
-func (s *Service) monitorItemBus(it *Item, done <-chan struct{}) {
-	defer logging.Recover("sni.monitorItemBus")
-	key := it.BusName + string(it.Path)
-	logging.Log.Debug().Msgf("sni: starting monitor for item %s", key)
-
-	// For unique names (:1.x), we can watch NameOwnerChanged
-	// For well-known names, we need to resolve to unique name first
-	busToWatch := it.BusName
-	uniqueName := ""
-
-	// If it's a well-known name, get the unique name
-	if !strings.HasPrefix(busToWatch, ":") {
-		var owner string
-		err := s.conn.BusObject().Call("org.freedesktop.DBus.GetNameOwner", 0, busToWatch).Store(&owner)
-		if err != nil {
-			logging.Log.Warn().Msgf("sni: can't resolve owner for %s: %v", busToWatch, err)
-			// Can't resolve, maybe it's already gone?
-			s.removeByKey(key)
-			return
-		}
-		uniqueName = owner
-		logging.Log.Debug().Msgf("sni: resolved %s to unique name %s", busToWatch, uniqueName)
-	} else {
-		uniqueName = busToWatch
+// reregistered handles an app registering an item that is already tracked, and
+// reports whether it was. what it shows can have changed in between.
+func (s *Service) reregistered(key string) bool {
+	s.mu.Lock()
+	it, ok := s.items[key]
+	if ok {
+		it.regs++
 	}
+	s.mu.Unlock()
+	if ok {
+		// not here, see trackItem
+		logging.Go("sni.reregistered", func() { s.refreshProps(it, itemProps...) })
+	}
+	return ok
+}
 
-	// Create a dedicated signal channel for this monitor
+// ownerRule matches one bus name changing hands. without arg0 every program
+// that joins or leaves the bus wakes us up.
+func ownerRule(name string) string {
+	return "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='" + name + "'"
+}
+
+// watchOwner removes the item when its bus name goes.
+func (s *Service) watchOwner(it *Item, done <-chan struct{}) {
+	defer logging.Recover("sni.watchOwner")
 	ch := make(chan *dbus.Signal, 32)
 	s.conn.Signal(ch)
-
-	// Watch for both the well-known name and unique name
-	rule1 := "type='signal',interface='org.freedesktop.DBus',member='NameOwnerChanged'"
-	s.conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, rule1)
-
+	rule := ownerRule(it.BusName)
+	s.conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, rule)
 	defer func() {
 		s.conn.RemoveSignal(ch)
-		s.conn.BusObject().Call("org.freedesktop.DBus.RemoveMatch", 0, rule1)
+		s.conn.BusObject().Call("org.freedesktop.DBus.RemoveMatch", 0, rule)
 	}()
+	key := it.BusName + string(it.Path)
 
-	ticker := time.NewTicker(3 * time.Second)
-	defer ticker.Stop()
+	// asked after the match is in place, or an app quitting in between is missed
+	var owned bool
+	err := s.conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, it.BusName).Store(&owned)
+	if err == nil && !owned {
+		logging.Log.Debug().Msgf("sni: %s left before it could be watched", key)
+		s.removeByKey(key)
+		return
+	}
 
-	misses := 0
 	for {
 		select {
 		case <-s.stop:
-			logging.Log.Debug().Msgf("sni: stopping monitor for %s (service stopping)", key)
 			return
-
 		case <-done:
 			return
-
-		case <-ticker.C:
-			// Periodic health check
-			s.mu.RLock()
-			_, stillTracked := s.items[key]
-			s.mu.RUnlock()
-
-			if !stillTracked {
-				logging.Log.Debug().Msgf("sni: item %s no longer tracked, stopping monitor", key)
+		case sig, ok := <-ch:
+			if !ok {
 				return
 			}
-
-			if s.itemStillExists(it) {
-				misses = 0
+			if sig == nil || sig.Name != "org.freedesktop.DBus.NameOwnerChanged" || len(sig.Body) < 3 {
 				continue
 			}
-			// One missed probe is not evidence of death: a busy applet can
-			// blow the reply deadline and be back by the next tick. Taking
-			// its icon away for that is worse than noticing a real death a
-			// few seconds later.
-			misses++
-			if misses < healthMisses {
-				logging.Log.Debug().Msgf("sni: item %s missed health check %d/%d", key, misses, healthMisses)
-				continue
-			}
-			logging.Log.Warn().Msgf("sni: item %s no longer exists (health check failed)", key)
-			s.removeByKey(key)
-			return
-
-		case sig := <-ch:
-			if sig == nil {
-				continue
-			}
-
-			if sig.Name == "org.freedesktop.DBus.NameOwnerChanged" && len(sig.Body) >= 3 {
-				name, _ := sig.Body[0].(string)
-				old, _ := sig.Body[1].(string)
-				newo, _ := sig.Body[2].(string)
-
-				// Check if this is our monitored bus going away
-				if old != "" && newo == "" {
-					if name == uniqueName || name == it.BusName ||
-						(uniqueName != "" && old == uniqueName) {
-						logging.Log.Debug().Msgf("sni: detected disconnect - name:%s old:%s new:%s (monitoring %s/%s)",
-							name, old, newo, it.BusName, uniqueName)
-						s.removeByKey(key)
-						return
-					}
-				}
+			name, _ := sig.Body[0].(string)
+			owner, _ := sig.Body[2].(string)
+			if name == it.BusName && owner == "" {
+				logging.Log.Debug().Msgf("sni: %s left the bus", key)
+				s.removeByKey(key)
+				return
 			}
 		}
 	}
 }
 
-// itemStillExists checks if an item is still alive on the bus
-func (s *Service) itemStillExists(it *Item) bool {
-	// Try to ping the item by getting a property
+// Check asks for a check of the items soon.
+func (s *Service) Check() {
+	select {
+	case s.checkCh <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Service) checkLoop() {
+	defer logging.Recover("sni.checkLoop")
+	misses := make(map[string]int)
+	var last time.Time
+	timer := time.NewTimer(checkEvery)
+	defer timer.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-s.checkCh:
+			timer.Reset(max(0, recheckAfter-time.Since(last)))
+		case <-timer.C:
+			next := checkEvery
+			if s.checkItems(misses) {
+				next = recheckAfter
+			}
+			last = time.Now()
+			timer.Reset(next)
+		}
+	}
+}
+
+// checkItems pings every item and removes the dead ones. It reports whether
+// one missed and has to be tried again. Another watcher looks after its own.
+func (s *Service) checkItems(misses map[string]int) (again bool) {
+	type probe struct {
+		it   *Item
+		regs int
+		// answered is whether it ever did. an app may register first and
+		// export the item second, so not found means nothing until then.
+		answered bool
+		err      error
+	}
+	probes := make(map[string]*probe)
+	s.mu.RLock()
+	if s.owned {
+		for key, it := range s.items {
+			probes[key] = &probe{it: it, regs: it.regs, answered: it.Id != ""}
+		}
+	}
+	s.mu.RUnlock()
+
+	var wg sync.WaitGroup
+	for _, p := range probes {
+		wg.Go(func() { p.err = s.ping(p.it) })
+	}
+	wg.Wait()
+
+	for key := range misses {
+		if probes[key] == nil {
+			delete(misses, key)
+		}
+	}
+	for key, p := range probes {
+		s.mu.RLock()
+		same := s.items[key] == p.it && p.it.regs == p.regs
+		s.mu.RUnlock()
+		if p.err == nil || !same {
+			delete(misses, key)
+			continue
+		}
+		// a busy app can miss one and be back for the next, losing its icon
+		// over that is worse than keeping a dead one a little longer
+		misses[key]++
+		if misses[key] < healthMisses && !(p.answered && notFound(p.err)) {
+			logging.Log.Debug().Msgf("sni: item %s missed check %d/%d: %v", key, misses[key], healthMisses, p.err)
+			again = true
+			continue
+		}
+		logging.Log.Debug().Msgf("sni: item %s is gone: %v", key, p.err)
+		delete(misses, key)
+		s.removeByKey(key)
+	}
+	return again
+}
+
+func (s *Service) ping(it *Item) error {
 	var v dbus.Variant
-	err := call(s.conn.Object(it.BusName, it.Path),
+	return call(s.conn.Object(it.BusName, it.Path),
 		"org.freedesktop.DBus.Properties.Get", ifaceItem, "Id",
 	).Store(&v)
-	return err == nil
+}
+
+// notFound is the bus or the app saying there is no such item, not a slow or
+// failing one. gdbus says UnknownMethod for a missing object.
+func notFound(err error) bool {
+	var e dbus.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch e.Name {
+	case "org.freedesktop.DBus.Error.UnknownObject",
+		"org.freedesktop.DBus.Error.UnknownMethod",
+		"org.freedesktop.DBus.Error.UnknownInterface",
+		"org.freedesktop.DBus.Error.ServiceUnknown",
+		"org.freedesktop.DBus.Error.NameHasNoOwner":
+		return true
+	}
+	return false
 }
 
 func (s *Service) applyChanges(it *Item, changed map[string]dbus.Variant) {

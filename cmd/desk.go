@@ -13,6 +13,7 @@ import (
 
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/services/sni"
 	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/rs/zerolog"
 )
@@ -103,6 +104,7 @@ func (c *deskBar) Pointer(on bool) {
 	c.d.log.Debug().Msgf("menus: pointer %s %s", map[bool]string{true: "entered", false: "left"}[on], label(c.output))
 	c.d.pointerChanged(c.output, on)
 	if on {
+		sni.PointerNear()
 		c.d.pool.WarmFor(c.output)
 	}
 }
