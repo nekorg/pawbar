@@ -69,6 +69,9 @@ func hostOptions(k config.KittySettings, kittyVer [3]int, font string, shaders [
 
 func instanceOverrides(k config.KittySettings, kittyVer [3]int, font string, shaders []string) []string {
 	ours := append(inputDelayOverride(kittyVer), fontOverride(font)...)
+	// kitty sits on every new size for 100ms in case someone is dragging a
+	// window edge. nobody drags panels, and each menu open paid for it
+	ours = append(ours, "resize_debounce_time=0.01 0.5")
 	if _, set := kittyClickInterval(k); !set {
 		ours = append(ours, "click_interval="+strconv.FormatFloat(defaultClickInterval.Seconds(), 'f', -1, 64))
 	}
