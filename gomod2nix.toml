@@ -14,8 +14,8 @@ schema = 3
     hash = 'sha256-bV/ASKZt9Dmx2DGZUuxtTeQDsOeJRvn2PVhboupdv+Q='
 
   [mod.'github.com/codelif/outputs']
-    version = 'v0.1.0'
-    hash = 'sha256-ABiyeH6f5PV0kTehPpNLpceDcs8JALB5LqNiSLpGEH8='
+    version = 'v0.2.0'
+    hash = 'sha256-Q86uV4v9o89MLRttshWKHawtXes5K3dK6RPNLVyjijA='
 
   [mod.'github.com/codelif/pulseaudio']
     version = 'v1.2.0'

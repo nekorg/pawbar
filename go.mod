@@ -8,7 +8,7 @@ require (
 	github.com/Wifx/gonetworkmanager/v3 v3.2.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/anatol/uevent.go v1.0.1
-	github.com/codelif/outputs v0.1.0
+	github.com/codelif/outputs v0.2.0
 	github.com/codelif/pulseaudio v1.2.0
 	github.com/codelif/xdgicons v0.4.0
 	github.com/expr-lang/expr v1.18.2

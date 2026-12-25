@@ -8,8 +8,8 @@ github.com/alecthomas/repr v0.5.2 h1:SU73FTI9D1P5UNtvseffFSGmdNci/O6RsqzeXJtP0Qs
 github.com/alecthomas/repr v0.5.2/go.mod h1:Fr0507jx4eOXV7AlPV6AVZLYrLIuIeSOWtW57eE/O/4=
 github.com/anatol/uevent.go v1.0.1 h1:p28ivKinE87sf0hfzvLBv5Dlu8XnNQDYdh/K/gGIVbE=
 github.com/anatol/uevent.go v1.0.1/go.mod h1:h/9exRJPbae3O9/DICbplzjY5yQ7alypsuWErAVIplA=
-github.com/codelif/outputs v0.1.0 h1:qKISjFRoJgD6KDvBer8QEjXGsChFlvmyH6p5aNivRo8=
-github.com/codelif/outputs v0.1.0/go.mod h1:Xh071cMvrv+e1krHKW5fwbHwWinQPLO50unk+D/onMA=
+github.com/codelif/outputs v0.2.0 h1:o3+hPY0bVjrw0/nLNJC52ZfCU8iAxAic1f8+e+2dDsc=
+github.com/codelif/outputs v0.2.0/go.mod h1:Xh071cMvrv+e1krHKW5fwbHwWinQPLO50unk+D/onMA=
 github.com/codelif/pulseaudio v1.2.0 h1:RQFB33mSOm4w83BbGfEwN4w42xGi7ipDJe3+5EUU0rA=
 github.com/codelif/pulseaudio v1.2.0/go.mod h1:XLFQbmGVWnfNJ4lcxftFdm+CwlZRgEAjCgyW96XIeZw=
 github.com/codelif/xdgicons v0.4.0 h1:xb0PkdmGLCaS6Z7ch7Msy9LuJMfNbYzqjcluA/fkAD8=
