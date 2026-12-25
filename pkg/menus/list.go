@@ -41,7 +41,7 @@ func (m *Menus) openList(o owner, at menu.Anchor, l *menu.List) (*listHandle, er
 	c := newListCtrl(m)
 	wi := c.wireLevel(rootLevel, l.Items)
 	t := m.currentTheme()
-	w, h := listDimsPadded(wi, t.Pad)
+	w, h := listDimsPadded(wi, t.Pad, listMost(m.screenGeo(), t))
 	root, err := m.openRoot(o, "pawmenu", at, w, h, true)
 	if err != nil || root == nil {
 		return nil, err
@@ -400,7 +400,7 @@ func (c *listCtrl) run(h *Handle, lvl int32) {
 			child := c.newLevel()
 			wi := c.wireLevel(child, sub)
 			t := c.m.currentTheme()
-			w, ht := listDimsPadded(wi, t.Pad)
+			w, ht := listDimsPadded(wi, t.Pad, listMost(c.m.screenGeo(), t))
 			sh, err := h.OpenSub("pawmenu", m.Row, w, ht)
 			if err != nil {
 				logging.Log.Warn().Msgf("menus: opening submenu: %v", err)
@@ -424,10 +424,12 @@ func (c *listCtrl) run(h *Handle, lvl int32) {
 // the menu. Kept in one place because parent (initial spawn) and child
 // (resize on update) must agree.
 func listDims(items []wire.Item) (int, int) {
-	return listDimsPadded(items, wire.Pad{})
+	return listDimsPadded(items, wire.Pad{}, 0)
 }
 
-func listDimsPadded(items []wire.Item, pad wire.Pad) (int, int) {
+// listDimsPadded is listDims inside pad, no wider than most unless that is 0.
+// labels that lose out are cut with an ellipsis.
+func listDimsPadded(items []wire.Item, pad wire.Pad, most int) (int, int) {
 	maxLen := 0
 	for _, it := range items {
 		if n := labelCells(it.Label); n > maxLen {
@@ -435,6 +437,9 @@ func listDimsPadded(items []wire.Item, pad wire.Pad) (int, int) {
 		}
 	}
 	w := maxLen + gutterCells + rightPadCells + pad.X()
+	if most > 0 {
+		w = min(w, most)
+	}
 	h := len(items)
 	if h < 1 {
 		h = 1

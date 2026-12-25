@@ -175,6 +175,9 @@ func (o opener) OpenListH(at menu.Anchor, l *menu.List) (menu.ListHandle, error)
 func (m *Menus) openAndWait(o owner, at menu.Anchor, spec menu.Spec) {
 	t := m.currentTheme()
 	w, ht := spec.Width+t.Pad.X(), spec.Height+t.Pad.Y()
+	if most := m.screenCells(); most > 0 {
+		w = min(w, most)
+	}
 	h, err := m.openRoot(o, spec.Name, at, w, ht, !spec.NoAutoClose)
 	if err != nil {
 		logging.Log.Error().Msgf("menus: opening %q: %v", spec.Name, err)

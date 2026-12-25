@@ -122,6 +122,12 @@ func compileMenuTheme(m config.MenuTheme) wire.MenuTheme {
 		t.Opacity = *m.Opacity
 	}
 	t.SeparatorFg, t.HasSep = menuColor(m.Separator.Fg)
+	t.MaxWidth.Percent = m.MaxWidth.Percent
+	if m.MaxWidth.Px {
+		t.MaxWidth.Px = m.MaxWidth.Value
+	} else {
+		t.MaxWidth.Cells = m.MaxWidth.Value
+	}
 	if m.Effects != nil {
 		for _, name := range m.Effects.Order {
 			spec := m.Effects.Items[name]

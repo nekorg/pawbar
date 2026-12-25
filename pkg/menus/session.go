@@ -308,6 +308,15 @@ func (s *Session) setGeometry(g wire.Geometry) {
 	s.geoMu.Unlock()
 }
 
+// screenGeo is the geometry by this panel's own cells.
+func (s *Session) screenGeo() wire.Geometry {
+	geo := s.Geometry()
+	if x, _ := s.MeasuredPPC(); x > 0 {
+		geo.PPCX = x
+	}
+	return geo
+}
+
 // place recomputes where this panel belongs at cols x rows by re-running
 // the placement it was opened with, rather than clamping wherever it
 // happens to sit: a clamp is a no-op whenever the panel still fits, so a
@@ -355,9 +364,13 @@ func (s *Session) applyMove(x, y int, geo wire.Geometry, cols, rows int) {
 }
 
 // Resize grows or shrinks the panel to cols x rows, re-placing it first if
-// the new size belongs somewhere else. It reports the resulting placement
+// the new size belongs somewhere else. It never gets wider than the monitor.
+// It reports the resulting placement
 // back to the bar so submenu math stays accurate.
 func (s *Session) Resize(cols, rows int) {
+	if most := fitCells(s.screenGeo()); most > 0 {
+		cols = min(cols, most)
+	}
 	x, y, geo, moved := s.place(cols, rows)
 	if moved {
 		_ = s.p.Move(x, y)

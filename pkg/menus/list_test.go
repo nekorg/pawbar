@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/fxamacker/cbor/v2"
@@ -114,6 +115,46 @@ func TestListDims(t *testing.T) {
 	// Never zero-sized.
 	if _, h := listDims(nil); h != 1 {
 		t.Errorf("empty list height = %d, want 1", h)
+	}
+}
+
+func TestListDimsStaysOnScreen(t *testing.T) {
+	items := []wire.Item{{Label: strings.Repeat("x", 500)}}
+	geo := wire.Geometry{MonW: 1440, PPCX: 16, Scale: 2, Pad: panelPad}
+	most := fitCells(geo)
+	w, _ := listDimsPadded(items, wire.Pad{Left: 2, Right: 2}, most)
+	if w != most {
+		t.Errorf("width = %d, want %d", w, most)
+	}
+	if px := cellsToLogical(w, geo.PPCX, geo.Scale) + 2*geo.Pad; px > geo.MonW {
+		t.Errorf("%dpx on a %dpx monitor", px, geo.MonW)
+	}
+	if w, _ := listDimsPadded([]wire.Item{{Label: "short"}}, wire.Pad{}, most); w != 5+gutterCells+rightPadCells {
+		t.Errorf("a short menu got %d wide", w)
+	}
+}
+
+func TestListMost(t *testing.T) {
+	geo := wire.Geometry{MonW: 1440, PPCX: 16, Scale: 2, Pad: panelPad}
+	fit := fitCells(geo)
+	for _, c := range []struct {
+		w    wire.MaxWidth
+		want int
+	}{
+		{wire.MaxWidth{}, fit / 2},
+		{wire.MaxWidth{Cells: 48}, 48},
+		{wire.MaxWidth{Px: 600}, 75},
+		{wire.MaxWidth{Percent: 25}, fit / 4},
+		{wire.MaxWidth{Percent: 100}, fit},
+		{wire.MaxWidth{Cells: 9999}, fit},
+		{wire.MaxWidth{Cells: 1}, gutterCells + rightPadCells + 2},
+	} {
+		if got := listMost(geo, wire.MenuTheme{MaxWidth: c.w}); got != c.want {
+			t.Errorf("%+v: %d cells, want %d", c.w, got, c.want)
+		}
+	}
+	if got := listMost(wire.Geometry{}, wire.MenuTheme{}); got != 0 {
+		t.Errorf("unknown monitor capped at %d", got)
 	}
 }
 

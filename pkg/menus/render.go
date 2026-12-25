@@ -226,7 +226,13 @@ func (r *listRenderer) drawItem(it *wire.Item, row, winRow int, st *listState) {
 
 	inner := max(w-r.theme.Pad.X(), 0)
 	if inner > 0 {
-		r.win.New(padX, winRow, inner, 1).Println(0, vaxis.Segment{Text: gutterText(it) + it.Label, Style: style})
+		text := vaxis.Segment{Text: gutterText(it) + it.Label, Style: style}
+		// only a menu as wide as the screen has labels that don't fit
+		if room := inner - rightPadCells; gutterCells+labelCells(it.Label) > room {
+			r.win.New(padX, winRow, max(room, 1), 1).PrintTruncate(0, text)
+		} else {
+			r.win.New(padX, winRow, inner, 1).Println(0, text)
+		}
 	}
 
 	if it.HasSubmenu && w-padX >= 1 {

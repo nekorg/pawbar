@@ -427,7 +427,7 @@ func listApp(s *Session) int {
 			// New items mean new wire IDs; drop the stale icon cache.
 			reset()
 			draw()
-			w, h := listDimsPadded(st.items, theme.Pad)
+			w, h := listDimsPadded(st.items, theme.Pad, listMost(s.screenGeo(), theme))
 			cols, rows := r.win.Size()
 			switch {
 			case cols != w || rows != h:

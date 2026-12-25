@@ -7,6 +7,10 @@
 package config
 
 import (
+	"errors"
+	"strconv"
+	"strings"
+
 	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/module"
@@ -31,6 +35,36 @@ type MenuTheme struct {
 	Effects   *module.Effects `yaml:"effects"`
 	States    MenuStates      `yaml:"states"`
 	Separator MenuSeparator   `yaml:"separator"`
+	MaxWidth  MenuWidth       `yaml:"max_width"`
+}
+
+// MenuWidth is a length or a share of the monitor. Zero is unset.
+type MenuWidth struct {
+	module.Length
+	Percent int
+}
+
+func (w *MenuWidth) UnmarshalYAML(n ast.Node) error {
+	*w = MenuWidth{}
+	bad := errors.New("want cells (48), pixels (\"600px\") or a share of the monitor (\"50%\"), more than 0")
+	if !yamlx.IsScalar(n) {
+		return bad
+	}
+	if yamlx.IsNull(n) {
+		return nil
+	}
+	if s, ok := strings.CutSuffix(strings.TrimSpace(yamlx.Text(n)), "%"); ok {
+		v, err := strconv.Atoi(strings.TrimSpace(s))
+		if err != nil || v < 1 || v > 100 {
+			return errors.New("a share of the monitor goes from \"1%\" to \"100%\"")
+		}
+		w.Percent = v
+		return nil
+	}
+	if err := w.Length.UnmarshalYAML(n); err != nil || w.Value < 1 {
+		return bad
+	}
+	return nil
 }
 
 // MenuStates style an item while hovered, pressed or disabled, over the

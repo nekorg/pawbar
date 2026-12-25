@@ -147,6 +147,48 @@ func (m *Menus) clampRoot(at menu.Anchor, wCells, hCells int) (int, int, wire.Ge
 	return x, y, geo
 }
 
+// fitCells is how many columns fit across geo's monitor, 0 for no idea.
+func fitCells(geo wire.Geometry) int {
+	if geo.MonW <= 0 || geo.PPCX <= 0 || geo.Scale <= 0 {
+		return 0
+	}
+	free := geo.MonW - geo.Inset.PxLeft - geo.Inset.PxRight - 2*geo.Pad
+	return max(int(float64(free)*geo.Scale/geo.PPCX), 1)
+}
+
+// screenCells is fitCells for this bar's monitor.
+func (m *Menus) screenCells() int {
+	return fitCells(m.screenGeo())
+}
+
+func (m *Menus) screenGeo() wire.Geometry {
+	mon, ok := m.mon.Info()
+	if !ok {
+		return wire.Geometry{}
+	}
+	ppcX, _ := m.cellMetrics()
+	return wire.Geometry{MonW: mon.ScaledWidth, PPCX: ppcX, Scale: m.mon.Scale(), Pad: panelPad, Inset: m.currentTheme().Pad}
+}
+
+// listMost is the most cells a list gets on geo's monitor, 0 for no limit.
+func listMost(geo wire.Geometry, t wire.MenuTheme) int {
+	fit := fitCells(geo)
+	if fit == 0 {
+		return t.MaxWidth.Cells
+	}
+	most := fit / 2
+	switch w := t.MaxWidth; {
+	case w.Cells > 0:
+		most = w.Cells
+	case w.Px > 0:
+		most = int(float64(w.Px) * geo.Scale / geo.PPCX)
+	case w.Percent > 0:
+		most = fit * w.Percent / 100
+	}
+	// room for a letter and the ellipsis, whatever was asked for
+	return min(max(most, gutterCells+rightPadCells+t.Pad.X()+2), fit)
+}
+
 const tooltipGap = 4
 
 // clampTooltip positions a floating tooltip centered on at (horizontally for

@@ -290,6 +290,7 @@ theme:
 | `bold`, `italic`, `underline`, `dim` | item attributes |
 | `opacity` | panel background opacity, `0` to `1`; unset takes `background_opacity` from your `kitty.conf` |
 | `padding` | [padding](#lengths-and-boxes) inside the panel, e.g. `["4px", "8px"]` |
+| `max_width` | widest a list menu gets: [cells or pixels](#lengths-and-boxes), or a share of the monitor (default `"50%"`) |
 | `effects` | shader effects over menu panels |
 | `states.hover`, `states.pressed`, `states.disabled` | item style in that state, over the base |
 | `separator.fg` | separator row color |

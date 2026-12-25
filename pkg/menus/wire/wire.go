@@ -126,6 +126,13 @@ type MenuTheme struct {
 	SeparatorFg uint32
 	Pad         Pad
 	Effects     []MenuEffect
+	MaxWidth    MaxWidth
+}
+
+// MaxWidth is how wide a list may get, in whichever one of these is set.
+// None of them means half the monitor.
+type MaxWidth struct {
+	Cells, Px, Percent int
 }
 
 // text attributes a MenuStyle can set
