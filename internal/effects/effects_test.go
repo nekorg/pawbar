@@ -332,6 +332,38 @@ float4 draw(float4 color, Ctx c, Params p) {
 }
 `
 
+func TestNeedsFrames(t *testing.T) {
+	decl := func(src string) *Decl {
+		d, err, ok := parseDeclFast([]byte(src))
+		if err != nil || !ok {
+			t.Fatalf("parse: %v, ok %v", err, ok)
+		}
+		d.UsesClock = usesClock([]byte(src))
+		return &d
+	}
+	with := func(read string) string { return strings.Replace(spinner, "c.time", read, 1) }
+	kitty, old := &Set{ticks: true}, &Set{}
+	for _, tc := range []struct {
+		name, src string
+		want      bool
+	}{
+		{"kitty's clock", spinner, false},
+		{"since", with("c.since"), true},
+		{"triggered", with("c.triggered"), true},
+		{"raw strip", with("pv1_u16(c, 6u)"), true},
+		{"an import", strings.Replace(spinner, "import pawbar_v1;", "import pawbar_v1;\nimport mine;", 1), true},
+		{"not animated", strings.Replace(with("c.since"), "[Animated]", "", 1), false},
+	} {
+		d := decl(tc.src)
+		if got := kitty.NeedsFrames(d); got != tc.want {
+			t.Errorf("%s: NeedsFrames = %v, want %v", tc.name, got, tc.want)
+		}
+		if got := old.NeedsFrames(d); got != d.Animated {
+			t.Errorf("%s, no tick group: NeedsFrames = %v, want %v", tc.name, got, d.Animated)
+		}
+	}
+}
+
 func TestInstallBulkAndTiming(t *testing.T) {
 	both := strings.Replace(spinner, "[Animated]", "[Animated] [Trigger(10)]", 1)
 	maxOnFloat := strings.Replace(spinner, "float speed;", "[Max(4)] float speed;", 1)
@@ -370,7 +402,7 @@ func TestInstallBulkAndTiming(t *testing.T) {
 			t.Errorf("param %d = %+v, want %+v", i, m.Params[i], want[i])
 		}
 	}
-	if s := res.Set.effects[res.Set.ids["spinner"]-1].Decl; !s.Animated || s.Trigger != 0 {
+	if s := res.Set.effects[res.Set.ids["spinner"]-1].Decl; !s.Animated || s.Trigger != 0 || s.UsesClock {
 		t.Fatalf("spinner %+v", s)
 	}
 	if s := res.Set.effects[res.Set.ids["lingeranim"]-1].Decl; !s.Animated || s.Linger != 250 {

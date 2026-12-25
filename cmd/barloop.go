@@ -68,7 +68,7 @@ func (d *deadline) stop() {
 }
 
 // frameClock ticks only while something on the bar moves: the glow fading or
-// sliding, an Animated effect on screen, a Trigger effect's run.
+// sliding, an Animated effect kitty cannot run alone, a Trigger effect's run.
 type frameClock struct {
 	moving bool
 	t      *time.Ticker
@@ -535,7 +535,7 @@ func (l *barLoop) placeEffects() bool {
 				}
 				moving = true
 			}
-			moving = moving || d.Animated || lingering(d, inst.Start, now)
+			moving = moving || fx.set.NeedsFrames(d) || lingering(d, inst.Start, now)
 			anim = anim || d.Animated
 			ent := effects.Entry{
 				X0: 0, X1: sz.XPixel, Y0: 0, Y1: 0,
@@ -580,7 +580,7 @@ func (l *barLoop) placeEffects() bool {
 				}
 				moving = true
 			}
-			moving = moving || d.Animated || lingering(d, inst.Start, now)
+			moving = moving || fx.set.NeedsFrames(d) || lingering(d, inst.Start, now)
 			anim = anim || d.Animated
 			if d.UsesRects && !rectsComputed {
 				rectsComputed = true
@@ -631,7 +631,7 @@ func (l *barLoop) placeEffects() bool {
 			}
 			moving = true
 		}
-		moving = moving || d.Animated || lingering(d, start, now)
+		moving = moving || fx.set.NeedsFrames(d) || lingering(d, start, now)
 		anim = anim || d.Animated
 		x0 := r.C0*cw + r.InsetL
 		x1 := r.C1*cw - r.InsetR

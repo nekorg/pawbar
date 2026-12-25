@@ -51,7 +51,7 @@ func (s *Session) DrawThemeEffects(g *Glow) bool {
 		if st := d.EffectiveStage(); st == effects.StageBg || st == effects.StageBgPost {
 			hasBg = true
 		}
-		moving = moving || d.Animated
+		moving = moving || s.fx.NeedsFrames(d)
 		anim = anim || d.Animated
 		if me.Name != "glow" {
 			entries = append(entries, effects.Entry{X0: 0, X1: sz.XPixel, ClipID: 1, Params: p})

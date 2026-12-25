@@ -50,7 +50,15 @@ var (
 	pixelsRe = regexp.MustCompile(`\bfloat4\s+pixels\s*\(`)
 	maskRe   = regexp.MustCompile(`\bfloat\s+mask\s*\(`)
 	rectsRe  = regexp.MustCompile(`\b(active_rect|hover_rect|has_active|has_hover)\b`)
+	clockRe  = regexp.MustCompile(`\b(since|triggered|Age|pv1_\w+|data_\w+)\b`)
 )
+
+// usesClock reports whether an effect may read an age Go sends with each
+// frame. another file it imports could, nobody looks in there.
+func usesClock(src []byte) bool {
+	imports, body := split(src)
+	return len(imports) > 0 || clockRe.MatchString(body)
+}
 
 // shape is what an effect file defines besides draw: a State struct, an
 // update function for it, a pixels function for per-pixel state, a mask fn,

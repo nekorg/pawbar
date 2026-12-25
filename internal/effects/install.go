@@ -33,8 +33,8 @@ const (
 	TickOn  = "pawbar-tick"
 	TickOff = "pawbar-idle"
 
-	// bump when moduleSource changes what it generates, it voids cached checks
-	genVersion = 9
+	// bump when moduleSource or a Decl changes, it voids cached checks
+	genVersion = 10
 
 	manifestFile = "effects.json"
 	manifestVer  = 6
@@ -480,6 +480,7 @@ func prepareOne(c *shader.Checker, cache string, persist bool, e Effect) prepare
 			p.err = err
 			return p
 		}
+		d.UsesClock = usesClock(e.Source)
 		p.Decl = d
 	}
 

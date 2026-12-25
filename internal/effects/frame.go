@@ -127,6 +127,12 @@ func Load(dir string) (*Set, error) {
 // Ticks reports whether the pipeline has the tick group, see TickOn.
 func (s *Set) Ticks() bool { return s != nil && s.ticks }
 
+// NeedsFrames reports whether d stands still unless Go keeps drawing. The tick
+// group is enough for an Animated effect that only reads kitty's clock.
+func (s *Set) NeedsFrames(d *Decl) bool {
+	return d.Animated && (d.UsesClock || !s.Ticks())
+}
+
 // HasBg reports whether the installed pipeline includes the backdrop pass.
 func (s *Set) HasBg() bool { return s != nil && s.hasBg }
 

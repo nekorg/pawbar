@@ -99,6 +99,8 @@ type Decl struct {
 	UsesRects bool `json:"uses_rects,omitempty"`
 	// Animated effects need frames for as long as they are on screen
 	Animated bool `json:"animated,omitempty"`
+	// UsesClock is true when the effect may read ages that only Go advances
+	UsesClock bool `json:"uses_clock,omitempty"`
 	// Trigger is how many ms a triggered effect shows for, 0 when it is not
 	// one; it needs frames for that long
 	Trigger int `json:"trigger,omitempty"`
