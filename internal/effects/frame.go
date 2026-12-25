@@ -130,7 +130,7 @@ func (s *Set) Ticks() bool { return s != nil && s.ticks }
 // NeedsFrames reports whether d stands still unless Go keeps drawing. The tick
 // group is enough for an Animated effect that only reads kitty's clock.
 func (s *Set) NeedsFrames(d *Decl) bool {
-	return d.Animated && (d.UsesClock || !s.Ticks())
+	return d.Animated && !Paused() && (d.UsesClock || !s.Ticks())
 }
 
 // HasBg reports whether the installed pipeline includes the backdrop pass.
@@ -460,6 +460,8 @@ func (e *Entry) block() int { return len(e.Params.b) + len(e.state) + e.auxBytes
 const (
 	Hover uint8 = 1
 	Press uint8 = 2
+	// not for Entry.State, encode sets it
+	statePaused uint8 = 0x80
 )
 
 const (
@@ -639,6 +641,7 @@ func encodeWith(
 
 	off := len(use) * entryBytes
 	now := time.Now()
+	paused := Paused()
 	for i, e := range use {
 		t := data[dataOff+i*entryBytes:]
 		shader.PutU16(t[0:], clampU16(e.X0))
@@ -649,6 +652,14 @@ func encodeWith(
 		trig := uint16(0xffff)
 		if !e.Triggered.IsZero() {
 			trig = clampU16(int(now.Sub(e.Triggered) / time.Millisecond))
+		}
+		if d := e.Params.decl; paused && d != nil && d.Animated {
+			// ages would step with every redraw, so they read as long ago
+			t[5] |= statePaused
+			shader.PutU16(t[6:], 0xffff)
+			if d.Linger == 0 {
+				trig = 0xffff
+			}
 		}
 		shader.PutU16(t[23:], trig)
 		shader.PutU16(t[8:], uint16(dataOff+off))

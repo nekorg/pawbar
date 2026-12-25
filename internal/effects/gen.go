@@ -200,7 +200,7 @@ func moduleSource(e Effect, d Decl) string {
 	b.WriteString("    return p;\n}\n")
 	if len(d.State) == 0 {
 		if d.Pixels {
-			b.WriteString("\npublic float4\npawbar_pixels(float4 prev, Ctx c, uint off) {\n    return pv1_keep(pixels(prev, c, pawbar_params(c, off)));\n}\n")
+			b.WriteString("\npublic float4\npawbar_pixels(float4 prev, Ctx c, uint off) {\n    if (c.paused)\n        return pv1_keep(prev);\n    return pv1_keep(pixels(prev, c, pawbar_params(c, off)));\n}\n")
 		}
 		if d.HasMask {
 			b.WriteString("\npublic float\npawbar_mask(Ctx c, uint off) {\n    return saturate(mask(c, pawbar_params(c, off)));\n}\n")
@@ -275,7 +275,7 @@ func moduleSource(e Effect, d Decl) string {
 		}
 	}
 	if d.Update {
-		b.WriteString("    s = update(s, c, pawbar_params(c, off));\n")
+		b.WriteString("    if (!c.paused)\n        s = update(s, c, pawbar_params(c, off));\n")
 	}
 	b.WriteString("    switch (j) {\n")
 	for _, f := range d.State {
@@ -289,7 +289,7 @@ func moduleSource(e Effect, d Decl) string {
 	}
 	b.WriteString("    default:\n        return float4(0.0, 0.0, 0.0, 1.0);\n    }\n}\n")
 	if d.Pixels {
-		b.WriteString("\npublic float4\npawbar_pixels(float4 prev, Ctx c, uint off) {\n    return pv1_keep(pixels(prev, c, pawbar_params(c, off), pawbar_state(c, off)));\n}\n")
+		b.WriteString("\npublic float4\npawbar_pixels(float4 prev, Ctx c, uint off) {\n    if (c.paused)\n        return pv1_keep(prev);\n    return pv1_keep(pixels(prev, c, pawbar_params(c, off), pawbar_state(c, off)));\n}\n")
 	}
 	if d.HasMask {
 		b.WriteString("\npublic float\npawbar_mask(Ctx c, uint off) {\n    return saturate(mask(c, pawbar_params(c, off), pawbar_state(c, off)));\n}\n")

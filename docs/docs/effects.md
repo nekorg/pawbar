@@ -29,6 +29,7 @@ bar:
     prewarm_kitty: true
     prewarm_unused: false
     effects_dir: ""     # defaults to effects/ next to pawbar.yaml
+    pause_animations: false
 ```
 
 Requirements:
@@ -53,6 +54,7 @@ user effects at startup so they can be enabled during a config reload.
 | `prewarm_kitty` | `true` | with `async`, also warm kitty's own shader cache in the background so the switch is quick |
 | `prewarm_unused` | `false` | after startup, compile the effects the config does not use into the cache, so enabling one later is fast |
 | `effects_dir` | `""` | where user `*.slang` files live; relative paths resolve against `pawbar.yaml` |
+| `pause_animations` | `false` | when `[Animated]` effects hold still; see [Pausing animations](#pausing-animations) |
 
 `pawbar shaders warmup` does the same compiling ahead of time, with no bar
 running: run it after an upgrade or a `.slang` edit and the next start is
@@ -62,13 +64,41 @@ The first start with a new set of effects takes longer while `slangc` checks
 the effects and kitty compiles the pipeline. Later starts reuse the caches
 under `$XDG_CACHE_HOME/pawbar/effects` and `$XDG_CACHE_HOME/pawbar/shaders`.
 
-Restart pawbar after changing `bar.shaders`, `bar.shaders.effects_dir`, or a `.slang`
-file, or requesting an effect outside the startup set. Parameter changes and
-switches between effects already in the pipeline take effect on config reload.
+Restart pawbar after changing `bar.shaders` (anything but
+`pause_animations`), or a `.slang` file, or requesting an effect outside the
+startup set. Parameter changes and switches between effects already in the
+pipeline take effect on config reload.
 Pawbar watches `effects_dir` and notifies you when a `.slang` file changes.
 
 With `bar.shaders: false`, any `custom_shaders` in your `kitty.conf` also run
 on the bar and menus. Use `bar.kitty.config: none` if they get in the way.
+
+## Pausing animations
+
+An `[Animated]` effect has kitty redraw the panel at every refresh of the
+screen, forever, for a shine nobody has looked at since Tuesday. On battery
+that is a stupid way to spend a watt. `pause_animations` says when to stop:
+
+```yaml
+bar:
+  shaders:
+    enabled: true
+    pause_animations: [battery, power-saver]
+```
+
+| value | animations hold still |
+|---|---|
+| `false` | never |
+| `true` | always |
+| `battery` | while running on battery, according to upower |
+| `power-saver` | while that profile is active, according to power-profiles-daemon |
+| a list | while any of the listed states holds |
+
+It **is** a freeze frame: `c.time` reads `0`, and `update()` and `pixels()`
+do not run. It is **not** an off switch: the effect is still drawn, and
+hover, press and `[Trigger(ms)]` effects carry on as if nothing happened.
+An effect that is blank at time zero is therefore blank while paused. A
+daemon that is not running never pauses anything. Changes apply on reload.
 
 ## Persist support
 

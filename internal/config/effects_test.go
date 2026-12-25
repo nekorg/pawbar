@@ -38,6 +38,27 @@ func TestShaderSettings(t *testing.T) {
 	}
 }
 
+func TestPauseAnimations(t *testing.T) {
+	for value, want := range map[string]PauseAnimations{
+		"false":                  {},
+		"true":                   {Always: true},
+		"battery":                {Battery: true},
+		"power-saver":            {PowerSaver: true},
+		"[battery, power-saver]": {Battery: true, PowerSaver: true},
+		"[]":                     {},
+	} {
+		f, issues := Load([]byte("bar: {shaders: {pause_animations: "+value+"}}"), "")
+		if got := f.Bar.Shaders.Val.PauseAnimations; len(issues) != 0 || got != want {
+			t.Errorf("pause_animations: %s = %+v, issues %v, want %+v", value, got, issues, want)
+		}
+	}
+	for _, value := range []string{"~", "ac", "[battery, ac]", "[true]", "1", "{battery: true}"} {
+		if _, issues := Load([]byte("bar: {shaders: {pause_animations: "+value+"}}"), ""); len(issues) == 0 {
+			t.Errorf("pause_animations: %s accepted, want config issue", value)
+		}
+	}
+}
+
 func TestToggleTrueKeepsLowerLayer(t *testing.T) {
 	src := `
 bar:

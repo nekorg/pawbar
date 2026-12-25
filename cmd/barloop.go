@@ -746,7 +746,7 @@ func lingering(d *effects.Decl, start, now time.Time) bool {
 // screen. its strip can stop changing, and then nothing else wakes kitty.
 func (l *barLoop) syncTick(on bool) {
 	fx := &l.fx
-	on = on && fx.set.Ticks()
+	on = on && fx.set.Ticks() && !effects.Paused()
 	if on == fx.tickOn {
 		return
 	}
@@ -1105,6 +1105,7 @@ func (l *barLoop) paintSnapshot() {
 func (l *barLoop) loop(userSignals <-chan os.Signal, resumeCh <-chan ResumeEvent) int {
 	defer l.updateAt.stop()
 	b := l.b
+	paused := effects.PauseChanged()
 
 	for {
 		if l.pending != nil {
@@ -1155,6 +1156,10 @@ func (l *barLoop) loop(userSignals <-chan os.Signal, resumeCh <-chan ResumeEvent
 
 		case dir := <-b.shaders.c:
 			l.activateShaders(dir)
+
+		case <-paused:
+			paused = effects.PauseChanged()
+			l.render()
 
 		case fsOn := <-b.fullscreen.c:
 			if l.revAnim.SetFullscreen(fsOn, l.fx.revOn, l.cfg.Settings.FullscreenReveal.Val.Duration.Go()) {

@@ -166,6 +166,8 @@ type ShaderSettings struct {
 	// EffectsDir overrides where user .slang files are loaded from. Empty
 	// defaults to an effects/ directory next to pawbar.yaml.
 	EffectsDir string `yaml:"effects_dir"`
+	// PauseAnimations is the one setting here a reload applies.
+	PauseAnimations PauseAnimations `yaml:"pause_animations"`
 }
 
 // FullscreenReveal is the reveal-over-fullscreen switch and its settings.

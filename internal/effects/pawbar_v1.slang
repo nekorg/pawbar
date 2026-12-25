@@ -142,6 +142,8 @@ public struct Ctx {
     public float time;
     // seconds since kitty's last frame
     public float dt;
+    // pawbar holds the effect still: time is 0, update and pixels do not run
+    public bool paused;
 
     KittyTextures t;
     KittyCustomShaderData d;
@@ -213,6 +215,7 @@ static const uint FIELDS = 4u;
 static const uint FLAG_BG_ACTIVE = 1u;
 static const uint AUX_ACTIVE = 1u;
 static const uint AUX_HOVER = 2u;
+static const uint STATE_PAUSED = 0x80u;
 public static const uint NO_SLOTS = 0xffffu;
 public static const uint NO_CLIP = 0xffu;
 
@@ -330,7 +333,9 @@ pv1_entry(Pv1Frame f, uint i) {
     float fy1 = y1 > 0u ? float(y1) : e.c.size.y;
     e.c.rect = float4(float(data_u16(f.s, f.t, f.d, o)), float(y0), float(data_u16(f.s, f.t, f.d, o + 2u)), fy1);
     e.c.pad_px = float2(float(data_byte(f.s, f.t, f.d, o + 16u)), float(data_byte(f.s, f.t, f.d, o + 17u)));
-    e.c.state = data_byte(f.s, f.t, f.d, o + 5u);
+    uint state = data_byte(f.s, f.t, f.d, o + 5u);
+    e.c.state = state & ~STATE_PAUSED;
+    e.c.paused = (state & STATE_PAUSED) != 0u;
     e.c.hover = float(data_byte(f.s, f.t, f.d, o + 18u)) / 255.0;
     e.c.press = float(data_byte(f.s, f.t, f.d, o + 19u)) / 255.0;
     e.c.clip = 1.0;
@@ -345,7 +350,7 @@ pv1_entry(Pv1Frame f, uint i) {
     e.c.mouse = float2(m.x * vp.x - f.s.origin.x, (1.0 - m.y) * vp.y);
     e.c.fg = f.d.foreground;
     e.c.bg = f.d.background;
-    e.c.time = f.d.wrapped_time(3600u);
+    e.c.time = e.c.paused ? 0.0 : f.d.wrapped_time(3600u);
     e.c.dt = f.d.time_since_last_render;
     e.c.t = f.t;
     e.c.d = f.d;

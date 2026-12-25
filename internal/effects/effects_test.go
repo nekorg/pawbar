@@ -364,6 +364,49 @@ func TestNeedsFrames(t *testing.T) {
 	}
 }
 
+func TestPaused(t *testing.T) {
+	changed := PauseChanged()
+	SetPaused(true)
+	t.Cleanup(func() { SetPaused(false) })
+	select {
+	case <-changed:
+	default:
+		t.Fatal("nobody was told")
+	}
+	if set := (&Set{}); set.NeedsFrames(&Decl{Animated: true}) {
+		t.Error("a paused effect still asks for frames")
+	}
+	entry := func(d Decl) Entry {
+		return Entry{X1: 10, State: Hover, Since: time.Second, Triggered: time.Now(), Params: Params{id: 1, decl: &d}}
+	}
+	for _, tc := range []struct {
+		name             string
+		d                Decl
+		state            uint8
+		since, triggered bool // still counting
+	}{
+		{"animated", Decl{Animated: true}, Hover | statePaused, false, false},
+		{"animated, lingers", Decl{Animated: true, Linger: 100}, Hover | statePaused, false, true},
+		{"trigger", Decl{Trigger: 100}, Hover, true, true},
+	} {
+		enc, err := shader.NewEncoder(make([]byte, 100*3), fieldBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := encode(enc, []Entry{entry(tc.d)}); n != 1 {
+			t.Fatalf("%s: %d entries fit", tc.name, n)
+		}
+		b := enc.Data()
+		if b[5] != tc.state {
+			t.Errorf("%s: state %#x, want %#x", tc.name, b[5], tc.state)
+		}
+		since, trig := binary.BigEndian.Uint16(b[6:]) != 0xffff, binary.BigEndian.Uint16(b[23:]) != 0xffff
+		if since != tc.since || trig != tc.triggered {
+			t.Errorf("%s: since counts %v, triggered %v, want %v, %v", tc.name, since, trig, tc.since, tc.triggered)
+		}
+	}
+}
+
 func TestInstallBulkAndTiming(t *testing.T) {
 	both := strings.Replace(spinner, "[Animated]", "[Animated] [Trigger(10)]", 1)
 	maxOnFloat := strings.Replace(spinner, "float speed;", "[Max(4)] float speed;", 1)

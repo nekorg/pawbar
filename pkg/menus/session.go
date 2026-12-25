@@ -165,7 +165,7 @@ func (s *Session) DrawEffects(entries []effects.Entry) bool {
 // effect is on it. its strip can stop changing, and then nothing else wakes
 // kitty.
 func (s *Session) SetTick(on bool) {
-	on = on && s.fx.Ticks()
+	on = on && s.fx.Ticks() && !effects.Paused()
 	if on == s.tick {
 		return
 	}
@@ -590,10 +590,18 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 	defer close(s.finished)
 	defer close(s.events)
 	focused := false
+	paused := effects.PauseChanged()
 	for {
 		select {
 		case <-s.stop:
 			return
+		case <-paused:
+			paused = effects.PauseChanged()
+			select {
+			case s.events <- vaxis.Redraw{}:
+			case <-s.stop:
+				return
+			}
 		case ev := <-vx.Events():
 			switch ev := ev.(type) {
 			case vaxis.Resize:

@@ -21,8 +21,10 @@ import (
 	"github.com/nekorg/katnip"
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/core"
+	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/fontlib"
 	"github.com/nekorg/pawbar/internal/monitor"
+	"github.com/nekorg/pawbar/internal/services/power"
 	"github.com/nekorg/pawbar/pkg/menus"
 	"github.com/rs/zerolog"
 )
@@ -130,6 +132,11 @@ type supervisor struct {
 	shaderSettings config.Shaders
 	pipelineDir    string
 	shadersReadyCh <-chan shaderBuildResult
+
+	// pauseOn is what savingCh watches for, see syncPause
+	pauseOn        config.PauseAnimations
+	savingCh       <-chan bool
+	stopSaving     context.CancelFunc
 	omittedEffects []string
 	pendingEffects []string
 	// effectsDir is where user .slang files are loaded from.
@@ -211,6 +218,7 @@ func (s *supervisor) run() int {
 	// the instance's -o are fixed when kitty starts, so the shaders are
 	// decided first
 	s.shaders = s.initShaders(ctx.Done())
+	s.syncPause(ctx)
 	// cached, and only the version is wanted: a missing slangc is not our problem here
 	kittyInfo, _ := probeKitty(s.kitty.Command)
 	ci, _ := kittyClickInterval(s.kitty)
@@ -289,8 +297,17 @@ func (s *supervisor) run() int {
 			s.handleExit(e)
 			s.reconcile()
 
+		case on, ok := <-s.savingCh:
+			if !ok {
+				s.savingCh = nil
+				continue
+			}
+			effects.SetPaused(on)
+			s.log.Info().Msgf("shaders: animations %s", map[bool]string{true: "paused", false: "running"}[on])
+
 		case <-reloadCh:
 			changed := s.reloadSelection()
+			s.syncPause(ctx)
 			for _, bp := range s.running {
 				if bp.bar != nil && !s.cfgBad {
 					bp.bar.reloads.put(barReload{f: s.cfgFile, issues: s.cfgIssues})
@@ -332,6 +349,30 @@ func (s *supervisor) run() int {
 			return 0
 		}
 	}
+}
+
+// syncPause follows bar.shaders.pause_animations.
+func (s *supervisor) syncPause(ctx context.Context) {
+	var on config.PauseAnimations
+	// no shaders, nothing to pause
+	if s.shaders != nil || s.shadersReadyCh != nil {
+		on = s.shaderSettings.Val.PauseAnimations
+	}
+	if on == s.pauseOn {
+		return
+	}
+	s.pauseOn = on
+	if s.stopSaving != nil {
+		s.stopSaving()
+		s.stopSaving, s.savingCh = nil, nil
+	}
+	if !on.Battery && !on.PowerSaver {
+		effects.SetPaused(on.Always)
+		return
+	}
+	// what is on now stays until the watch has looked
+	ctx, s.stopSaving = context.WithCancel(ctx)
+	s.savingCh = power.Watch(ctx, power.When{Battery: on.Battery, Saver: on.PowerSaver})
 }
 
 // watchOutputs returns nil when there is nothing to watch.
@@ -384,8 +425,11 @@ func (s *supervisor) reloadSelection() bool {
 		s.desk.setBarEdge(f.Bar.Layout.Edge)
 		s.desk.backoff.Reset()
 	}
-	if !f.Bar.Shaders.Equal(s.shaderSettings) {
-		s.shaderSettings = f.Bar.Shaders
+	fixed := f.Bar.Shaders
+	fixed.Val.PauseAnimations = s.shaderSettings.Val.PauseAnimations
+	restart := !fixed.Equal(s.shaderSettings)
+	s.shaderSettings = f.Bar.Shaders
+	if restart {
 		s.log.Info().Msg("config: bar.shaders changed, restart pawbar for it to apply")
 	}
 	s.reportPendingEffects()
