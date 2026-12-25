@@ -123,7 +123,11 @@ type Ticker struct {
 	inUse    bool
 }
 
-// NewTicker returns a steady ticker (first tick one interval from open).
+// NewTicker returns a steady ticker. Tickers line up with each other where
+// their intervals allow it, so that one wakeup serves several of them: a 10s
+// ticker always goes off with a 5s one, a 7s ticker every fifth time. The first
+// tick is moved to fit by up to half an interval, or 30s when the interval is
+// in full minutes.
 func NewTicker(d time.Duration) *Ticker {
 	return &Ticker{interval: d, nudge: make(chan struct{}, 1)}
 }
@@ -159,6 +163,16 @@ func (t *Ticker) poke() {
 	}
 }
 
+// lineUp is the tick closest to d from now that other tickers can share.
+// multiples of the interval do that, for long ones any full minute will.
+func lineUp(now time.Time, d time.Duration) time.Time {
+	grid := d
+	if d%time.Minute == 0 {
+		grid = time.Minute
+	}
+	return now.Add(d).Round(grid)
+}
+
 // Source returns the tick source. Each Ticker supports one subscription.
 func (t *Ticker) Source() Source[time.Time] {
 	return NewSource(func(emit func(time.Time)) (Conn, error) {
@@ -185,7 +199,7 @@ func (t *Ticker) Source() Source[time.Time] {
 				if t.aligned {
 					next = now.Truncate(d).Add(d)
 				} else {
-					next = now.Add(d)
+					next = lineUp(now, d)
 				}
 				timer := time.NewTimer(time.Until(next))
 				select {

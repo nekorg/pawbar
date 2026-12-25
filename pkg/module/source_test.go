@@ -1,8 +1,10 @@
 package module
 
 import (
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nekorg/pawbar/pkg/menus/menu"
@@ -183,4 +185,78 @@ func TestChanWakeToleratesNoHandler(t *testing.T) {
 	}
 	defer conn.Stop()
 	conn.Wake() // a plain Chan has no wake handler; must not panic
+}
+
+// ticksOf records when a ticker opened after delay goes off.
+func ticksOf(t *testing.T, delay, d, span time.Duration) map[time.Duration]bool {
+	t.Helper()
+	start := time.Now()
+	time.Sleep(delay)
+	var mu sync.Mutex
+	at := map[time.Duration]bool{}
+	conn, err := NewTicker(d).Source().Open(func(time.Time) {
+		mu.Lock()
+		at[time.Since(start)] = true
+		mu.Unlock()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(span - delay)
+	conn.Stop()
+	synctest.Wait()
+	return at
+}
+
+func TestTickersLineUp(t *testing.T) {
+	const s = time.Second
+	run := func(delay, d time.Duration) (at map[time.Duration]bool) {
+		// every bubble starts at the same time
+		synctest.Test(t, func(t *testing.T) { at = ticksOf(t, delay, d, 141*s) })
+		return at
+	}
+	shared := func(a, b map[time.Duration]bool) (n int) {
+		for at := range a {
+			if b[at] {
+				n++
+			}
+		}
+		return n
+	}
+	five := run(300*time.Millisecond, 5*s)
+	ten := run(3700*time.Millisecond, 10*s)
+	seven := run(1100*time.Millisecond, 7*s)
+	minute := run(2300*time.Millisecond, time.Minute)
+	if len(ten) < 13 || shared(ten, five) != len(ten) {
+		t.Errorf("%d of %d 10s ticks came with a 5s one, want all", shared(ten, five), len(ten))
+	}
+	if n := shared(seven, five); n != len(seven)/5 && n != len(seven)/5+1 {
+		t.Errorf("%d of %d 7s ticks came with a 5s one, want every fifth", n, len(seven))
+	}
+	if len(minute) != 2 || shared(minute, ten) != 2 {
+		t.Errorf("1m ticks %v, want both with a 10s one", minute)
+	}
+}
+
+func TestLineUpKeepsTheInterval(t *testing.T) {
+	base := time.Date(2026, 12, 25, 13, 7, 0, 0, time.UTC)
+	for _, d := range []time.Duration{time.Second, 3 * time.Second, 7 * time.Second, 90 * time.Second, time.Minute, 30 * time.Minute, time.Hour} {
+		off := min(d/2, 30*time.Second)
+		if d%time.Minute != 0 {
+			off = d / 2
+		}
+		for i := range 100 {
+			now := base.Add(time.Duration(i) * 617 * time.Millisecond)
+			first := lineUp(now, d)
+			if wait := first.Sub(now); wait < d-off || wait > d+off {
+				t.Fatalf("%v ticker first goes off after %v", d, wait)
+			}
+			// a timer can be a little late, or early when the clock is adjusted
+			for _, late := range []time.Duration{0, 5 * time.Millisecond, -5 * time.Millisecond} {
+				if next := lineUp(first.Add(late), d); next.Sub(first) != d {
+					t.Fatalf("%v ticker goes on after %v", d, next.Sub(first))
+				}
+			}
+		}
+	}
 }
