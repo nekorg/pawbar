@@ -3,12 +3,37 @@ package tui
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/textrun"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
 )
+
+// copies cells without the shape cache's used flag, which sweeps clear in map order
+func withoutCacheMarks(rows [][]cell) [][]cell {
+	out := make([][]cell, len(rows))
+	for i, row := range rows {
+		out[i] = slices.Clone(row)
+		for j := range out[i] {
+			txt := out[i][j].txt
+			if txt == nil || txt.run == nil {
+				continue
+			}
+			t, run := *txt, *txt.run
+			clearUsed(&run)
+			t.run = &run
+			out[i][j].txt = &t
+		}
+	}
+	return out
+}
+
+func clearUsed(r *textrun.Run) {
+	*(*bool)(reflect.ValueOf(r).Elem().FieldByName("used").Addr().UnsafePointer()) = false
+}
 
 func TestRetainedGeometryMatchesFresh(t *testing.T) {
 	sh := readyTestShaper(t)
@@ -54,7 +79,7 @@ func TestRetainedGeometryMatchesFresh(t *testing.T) {
 			a.layout()
 		}
 		b.layout()
-		if !reflect.DeepEqual(a.state, b.state) {
+		if !reflect.DeepEqual(withoutCacheMarks(a.state), withoutCacheMarks(b.state)) {
 			t.Fatalf("frame %d layout differs", n)
 		}
 		for x := 0; x < a.extent(); x += 3 {
