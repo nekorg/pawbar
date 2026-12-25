@@ -8,7 +8,9 @@ package pulse
 
 import (
 	"errors"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/codelif/pulseaudio"
@@ -16,7 +18,7 @@ import (
 
 func TestInteresting(t *testing.T) {
 	for _, op := range []uint32{pulseaudio.EvNew, pulseaudio.EvChange, pulseaudio.EvRemove} {
-		for _, f := range []uint32{pulseaudio.EvSink, pulseaudio.EvServer} {
+		for _, f := range []uint32{pulseaudio.EvSink, pulseaudio.EvServer, pulseaudio.EvCard} {
 			if !interesting(pulseaudio.Event{Facility: f, Op: op}) {
 				t.Errorf("facility %#x op %#x should be interesting", f, op)
 			}
@@ -270,4 +272,90 @@ func TestMergeAdjusts(t *testing.T) {
 	if len(p.cmds) != 1 {
 		t.Fatalf("%d left queued, want the adjust after the mute", len(p.cmds))
 	}
+}
+
+// serving runs the worker loop on a fake clock. reads counts calls to read.
+func serving(t *testing.T, events chan pulseaudio.Event, read func(n int) (State, error)) (p *PulseService, reads *atomic.Int32) {
+	t.Helper()
+	reads = new(atomic.Int32)
+	p = &PulseService{exit: make(chan struct{}), cmds: make(chan command, 8)}
+	p.read = func() (State, error) { return read(int(reads.Add(1))) }
+	go p.serve(events)
+	t.Cleanup(func() { _ = p.Stop() })
+	synctest.Wait()
+	return p, reads
+}
+
+func good(int) (State, error) {
+	return State{Connected: true, Default: "a", Sinks: []SinkInfo{{Name: "a", Volume: 50}}}, nil
+}
+
+func TestNoReadsWithoutEvents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, reads := serving(t, make(chan pulseaudio.Event, 64), good)
+		time.Sleep(time.Hour)
+		if reads.Load() != 1 {
+			t.Fatalf("%d reads in an idle hour, want the first one only", reads.Load())
+		}
+	})
+}
+
+func TestFailedReadIsRetried(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, reads := serving(t, make(chan pulseaudio.Event, 64), func(n int) (State, error) {
+			if n < 4 {
+				return State{}, errors.New("no")
+			}
+			return good(n)
+		})
+		time.Sleep(backoffMin + 2*backoffMin + time.Millisecond)
+		if reads.Load() != 3 || p.State().Connected {
+			t.Fatalf("%d reads, connected %v, want 3 failed ones", reads.Load(), p.State().Connected)
+		}
+		time.Sleep(time.Hour)
+		if reads.Load() != 4 || !p.State().Connected {
+			t.Fatalf("%d reads, connected %v, want the 4th to land and end it", reads.Load(), p.State().Connected)
+		}
+	})
+}
+
+// the bar shows the new volume before the server has it, so a refusal has to
+// put the old one back.
+func TestFailedCommandRereads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, reads := serving(t, make(chan pulseaudio.Event, 64), good)
+		_ = p.AdjustVolume(5) // no client, so it fails
+		synctest.Wait()
+		if s, _ := p.State().DefaultSink(); s.Volume != 55 {
+			t.Fatalf("volume = %v, want the optimistic 55", s.Volume)
+		}
+		time.Sleep(time.Second)
+		if s, _ := p.State().DefaultSink(); s.Volume != 50 || reads.Load() != 2 {
+			t.Fatalf("volume = %v after %d reads, want the real 50", s.Volume, reads.Load())
+		}
+	})
+}
+
+func TestFullQueueRereads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stream := pulseaudio.Event{Facility: pulseaudio.EvSinkInput}
+		events := make(chan pulseaudio.Event, 8)
+		_, reads := serving(t, events, good)
+		for range 4 {
+			events <- stream
+		}
+		time.Sleep(time.Second)
+		if reads.Load() != 1 {
+			t.Fatalf("%d reads, streams alone should not cause one", reads.Load())
+		}
+		full := make(chan pulseaudio.Event, 8)
+		for range 8 {
+			full <- stream
+		}
+		_, reads = serving(t, full, good)
+		time.Sleep(time.Second)
+		if reads.Load() != 2 {
+			t.Fatalf("%d reads after a full queue, want one more", reads.Load())
+		}
+	})
 }

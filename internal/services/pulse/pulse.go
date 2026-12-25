@@ -36,10 +36,6 @@ var (
 	// coalesce delays the refresh after an event so a burst costs one
 	// ServerInfo+Sinks pass instead of one per event.
 	coalesce = 30 * time.Millisecond
-
-	// resyncEvery re-reads state even with no events, in case one was
-	// missed.
-	resyncEvery = 30 * time.Second
 )
 
 var errBusy = errors.New("pulse: command queue full")
@@ -98,6 +94,8 @@ type PulseService struct {
 	cmds     chan command
 
 	client *pulseaudio.Client // worker goroutine only
+	// read is snapshot, tests have no server
+	read func() (State, error)
 
 	smu   sync.RWMutex
 	state State
@@ -168,15 +166,33 @@ func (p *PulseService) run() {
 		return
 	}
 
+	p.serve(events)
+}
+
+func (p *PulseService) serve(events <-chan pulseaudio.Event) {
 	refresh := time.NewTimer(time.Hour)
 	refresh.Stop()
 	defer refresh.Stop()
 	pending := false
+	soon := func() {
+		if !pending {
+			pending = true
+			refresh.Reset(coalesce)
+		}
+	}
+	// a failed read has to be tried again, no event will ask for it
+	retry := backoffMin
+	reread := func() {
+		pending = false
+		if p.refresh() {
+			retry = backoffMin
+			return
+		}
+		refresh.Reset(retry)
+		retry = min(retry*2, backoffMax)
+	}
 
-	resync := time.NewTicker(resyncEvery)
-	defer resync.Stop()
-
-	p.refresh()
+	reread()
 
 	for {
 		select {
@@ -185,9 +201,12 @@ func (p *PulseService) run() {
 
 		case c := <-p.cmds:
 			c, next := p.mergeAdjusts(c)
-			p.exec(c)
+			ok := p.exec(c)
 			if next != nil {
-				p.exec(*next)
+				ok = p.exec(*next) && ok
+			}
+			if !ok {
+				soon()
 			}
 
 		case e, ok := <-events:
@@ -195,31 +214,36 @@ func (p *PulseService) run() {
 				if events = p.connect(); events == nil {
 					return
 				}
-				pending = false
-				p.refresh()
+				reread()
 				continue
 			}
-			if interesting(e) && !pending {
-				pending = true
-				refresh.Reset(coalesce)
+			if interesting(e) || overflowed(events) {
+				soon()
 			}
 
 		case <-refresh.C:
-			pending = false
-			p.refresh()
-
-		case <-resync.C:
-			p.refresh()
+			reread()
 		}
 	}
+}
+
+// overflowed reports whether the queue was full before the last receive. the
+// client drops what does not fit, so anything may have been in there.
+func overflowed(events <-chan pulseaudio.Event) bool {
+	return len(events) >= cap(events)-1
 }
 
 // interesting picks the events worth a re-read. Sink events (any op)
 // keep the device list current; server events are how a default-sink
 // switch from pavucontrol arrives; dropping them was why the module sat
-// on a stale sink until something else happened to fire.
+// on a stale sink until something else happened to fire. Card events are
+// how a jack or an hdmi port says it was plugged in.
 func interesting(e pulseaudio.Event) bool {
-	return e.Facility == pulseaudio.EvSink || e.Facility == pulseaudio.EvServer
+	switch e.Facility {
+	case pulseaudio.EvSink, pulseaudio.EvServer, pulseaudio.EvCard:
+		return true
+	}
+	return false
 }
 
 // connect dials with backoff until it works or the service stops. It
@@ -300,14 +324,19 @@ func call[T any](p *PulseService, fn func(*pulseaudio.Client) (T, error)) (T, er
 	}
 }
 
-// refresh re-reads the world and broadcasts it.
-func (p *PulseService) refresh() {
-	st, err := p.snapshot()
+// refresh re-reads the world and broadcasts it, and reports whether it could.
+func (p *PulseService) refresh() bool {
+	read := p.read
+	if read == nil {
+		read = p.snapshot
+	}
+	st, err := read()
 	if err != nil {
 		logging.Log.Debug().Msgf("pulse: refresh: %v", err)
-		return
+		return false
 	}
 	p.publish(st)
+	return true
 }
 
 func (p *PulseService) snapshot() (State, error) {
@@ -466,20 +495,22 @@ func (p *PulseService) Resync() error {
 	return p.send(command{kind: cmdRefresh})
 }
 
-func (p *PulseService) exec(c command) {
+// exec runs one command. false means the cached state may be wrong now and
+// has to be read again.
+func (p *PulseService) exec(c command) bool {
 	st := p.State()
 	if !st.Connected {
-		return
+		return true
 	}
 
 	switch c.kind {
 	case cmdRefresh:
-		p.refresh()
+		return p.refresh()
 
 	case cmdAdjustVolume:
 		sink, ok := st.DefaultSink()
 		if !ok {
-			return
+			return true
 		}
 		// Compute against the cached value and echo it back
 		// immediately: a fast scroll must accumulate, not recompute
@@ -490,18 +521,20 @@ func (p *PulseService) exec(c command) {
 			return struct{}{}, cl.SetSinkVolumeAll(sink.Name, float32(v/100), sink.Channels)
 		}); err != nil {
 			logging.Log.Error().Msgf("pulse: set volume: %v", err)
+			return false
 		}
 
 	case cmdSetMute:
 		sink, ok := st.DefaultSink()
 		if !ok {
-			return
+			return true
 		}
 		p.optimistic(sink.Name, func(s *SinkInfo) { s.Muted = c.mute })
 		if _, err := call(p, func(cl *pulseaudio.Client) (struct{}, error) {
 			return struct{}{}, cl.SetSinkMuteByName(sink.Name, c.mute)
 		}); err != nil {
 			logging.Log.Error().Msgf("pulse: set mute: %v", err)
+			return false
 		}
 
 	case cmdSetDefaultSink:
@@ -509,10 +542,11 @@ func (p *PulseService) exec(c command) {
 			return struct{}{}, cl.SetDefaultSink(c.name)
 		}); err != nil {
 			logging.Log.Error().Msgf("pulse: set default sink: %v", err)
-			return
+			return false
 		}
-		p.refresh()
+		return p.refresh()
 	}
+	return true
 }
 
 // optimistic applies a change to the cached snapshot before the server
