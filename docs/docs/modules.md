@@ -528,16 +528,23 @@ Shipped defaults:
 
 ```yaml
 format: "󰫔"
+web_covers: true
 states:
   playing: { format: "{title~} • {artists~}" }
   paused: { format: "{title~} • {artists~}" }
 cursor: pointer
 on:
   left: play-pause
-  right: raise
+  middle: raise
+  right: menu
 ```
 
-No options.
+| Option | Default | Description |
+|---|---|---|
+| `web_covers` | `true` | download covers given as web links; the host sees your address |
+
+The bar sticks with one player until it stops playing, then moves to one
+that is.
 
 | Placeholder | Description |
 |---|---|
@@ -554,7 +561,14 @@ The base format (idle icon) shows when no player is active.
 | Verb | Effect |
 |---|---|
 | `play-pause` | toggle playback on the active player (shipped: `left`) |
-| `raise` | bring the active player's UI to the front (shipped: `right`) |
+| `menu` | open the player menu at the pointer (shipped: `right`) |
+| `raise` | bring the active player's window to the front, if it has one (shipped: `middle`) |
+
+The menu controls every player, not just the one on the bar. Click the cover
+or title to raise its window, scroll on the seek bar or volume to adjust them.
+
+A pinned player keeps the bar no matter what else is playing, and gets it
+back whenever it returns, restarts included.
 
 ## `net`
 

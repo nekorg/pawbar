@@ -1,8 +1,10 @@
 format: "󰫔"
+web_covers: true
 states:
   playing: { format: "{title~} • {artists~}" }
   paused: { format: "{title~} • {artists~}" }
 cursor: pointer
 on:
   left: play-pause
-  right: raise
+  middle: raise
+  right: menu
