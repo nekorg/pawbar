@@ -114,8 +114,14 @@ func newFake(t *testing.T, name, identity string, status Status) *fake {
 			},
 			"Set": func(_, prop string, v dbus.Variant) *dbus.Error { return log(fmt.Sprintf("%s=%v", prop, v.Value())) },
 		},
-		playerIface: {"PlayPause": func() *dbus.Error { return log("PlayPause") }},
-		rootIface:   {"Raise": func() *dbus.Error { return log("Raise") }},
+		playerIface: {
+			"PlayPause": func() *dbus.Error { return log("PlayPause") },
+			"SetPosition": func(_ dbus.ObjectPath, us int64) *dbus.Error {
+				time.Sleep(20 * time.Millisecond) // slow enough for seeks to pile up
+				return log(fmt.Sprintf("SetPosition=%d", us))
+			},
+		},
+		rootIface: {"Raise": func() *dbus.Error { return log("Raise") }},
 	} {
 		if err := conn.ExportMethodTable(methods, objPath, iface); err != nil {
 			t.Fatal(err)
@@ -251,6 +257,20 @@ func TestService(t *testing.T) {
 	eventually(t, "raise", func() bool { return mpd.called("Raise") })
 	s.SetVolume(id(mpd), 1.5)
 	eventually(t, "volume is capped", func() bool { return mpd.called("Volume=1") })
+
+	mpd.mu.Lock()
+	mpd.calls = nil
+	mpd.mu.Unlock()
+	for i := range 50 {
+		s.Seek(id(mpd), "/a", time.Duration(i)*time.Second)
+	}
+	eventually(t, "the last seek arrives", func() bool { return mpd.called("SetPosition=49000000") })
+	time.Sleep(60 * time.Millisecond)
+	mpd.mu.Lock()
+	defer mpd.mu.Unlock()
+	if n := len(mpd.calls); n > 3 || mpd.calls[n-1] != "SetPosition=49000000" {
+		t.Errorf("50 seeks in a row sent %v", mpd.calls)
+	}
 }
 
 func TestPinFile(t *testing.T) {

@@ -31,7 +31,7 @@ const (
 	btnRow  = 7
 	listRow = 9 // the separator is above it
 
-	step    = 5 * time.Second
+	step    = time.Second
 	volStep = 0.05
 	// settling is how long a value just asked for is believed over what the
 	// player says
@@ -106,6 +106,7 @@ type ui struct {
 
 	vol asked[float64]
 	pos asked[time.Duration]
+	bar seekBar
 
 	covers covers
 
@@ -132,8 +133,9 @@ func app(s *menus.Session, webCovers bool) int {
 	defer svc.RemoveListener(changes)
 	defer svc.Live()()
 
-	u := &ui{s: s, svc: svc, st: svc.State(), covers: newCovers(webCovers)}
+	u := &ui{s: s, svc: svc, st: svc.State(), covers: newCovers(webCovers), bar: newSeekBar()}
 	defer u.covers.close()
+	defer u.bar.close()
 
 	frames := time.NewTicker(16 * time.Millisecond)
 	frames.Stop()
@@ -172,6 +174,8 @@ func app(s *menus.Session, webCovers bool) int {
 			draw()
 		case <-clock.C:
 			draw()
+		case <-u.bar.rest.C:
+			u.rested()
 		case u.st = <-changes:
 			draw()
 			fit()
@@ -214,6 +218,9 @@ func (u *ui) point(id string) {
 }
 
 func (u *ui) key(k rune) {
+	if u.bar.drag != nil {
+		return
+	}
 	switch k {
 	case vaxis.KeyEnter, vaxis.KeySpace:
 		if t := u.find(u.cur); t != nil {
@@ -235,6 +242,7 @@ func (u *ui) key(k rune) {
 // walk moves to the next target in a direction, or the next one on another
 // row.
 func (u *ui) walk(dir int, rows bool) {
+	u.bar.ptr = -1
 	at := -1
 	for i := range u.targets {
 		if u.targets[i].id == u.cur {
@@ -258,6 +266,12 @@ func (u *ui) walk(dir int, rows bool) {
 }
 
 func (u *ui) mouse(ev vaxis.Mouse) {
+	if u.bar.drag != nil {
+		if !u.scrub(ev) {
+			return
+		}
+		u.pressed = "" // let go, this is only where the pointer is now
+	}
 	pad := u.s.Theme().Pad
 	col, row := ev.Col-max(pad.Left, 0), ev.Row-max(pad.Top, 0)
 	over := ""
@@ -269,6 +283,10 @@ func (u *ui) mouse(ev vaxis.Mouse) {
 		}
 	}
 	u.point(over)
+	u.bar.ptr = -1
+	if t := u.find(over); over == "seek" && t != nil {
+		u.bar.ptr, _ = u.along(ev, t)
+	}
 
 	switch {
 	case ev.EventType == vaxis.EventPress && ev.Button == vaxis.MouseWheelUp:
@@ -277,6 +295,9 @@ func (u *ui) mouse(ev vaxis.Mouse) {
 		u.wheel(over, -1)
 	case ev.EventType == vaxis.EventPress && ev.Button == vaxis.MouseLeftButton:
 		u.pressed = over
+		if over == "seek" {
+			u.grab()
+		}
 	case ev.EventType == vaxis.EventRelease && ev.Button == vaxis.MouseLeftButton:
 		was := u.pressed
 		u.pressed = ""
@@ -284,14 +305,7 @@ func (u *ui) mouse(ev vaxis.Mouse) {
 		if t == nil || was != over {
 			return
 		}
-		if over != "seek" {
-			t.act()
-			return
-		}
-		if p, ok := u.player(); ok {
-			at := (float64(col-t.x0) + 0.5) / float64(t.x1-t.x0)
-			u.seek(p, time.Duration(at*float64(p.Length)))
-		}
+		t.act()
 	}
 }
 
@@ -353,7 +367,10 @@ func (u *ui) draw() bool {
 
 	u.covers.sync(u.s.Vx(), u.st.Players)
 	u.targets = u.targets[:0]
-	if p, ok := u.player(); ok {
+	u.bar.moving = false
+	p, ok := u.player()
+	u.bar.check(p)
+	if ok {
 		u.drawPlayer(win, look, p)
 		u.drawOthers(win, look, p.ID)
 	} else {
@@ -374,7 +391,7 @@ func (u *ui) draw() bool {
 	}
 	moving := u.s.DrawThemeEffects(g)
 	u.s.Render()
-	return moving
+	return moving || u.bar.moving
 }
 
 func (u *ui) drawPlayer(win vaxis.Window, look styles, p mpris.Player) {
@@ -414,36 +431,6 @@ func (u *ui) drawPlayer(win vaxis.Window, look styles, p mpris.Player) {
 
 	u.drawSeek(win, look, p)
 	u.drawButtons(win, look, p)
-}
-
-func (u *ui) drawSeek(win vaxis.Window, look styles, p mpris.Player) {
-	w, _ := win.Size()
-	pos := u.pos.or(p.ID, p.Position(time.Now()))
-	left, right := stamp(pos), ""
-	if p.Length > 0 {
-		right = stamp(p.Length)
-	}
-	// as wide as the longest it will get, or the bar jumps at 10:00
-	lw := max(len(left), len(right))
-	win.New(margin, seekRow, lw, 1).PrintTruncate(0, vaxis.Segment{Text: left, Style: look.dim})
-	win.New(w-margin-len(right), seekRow, len(right), 1).PrintTruncate(0, vaxis.Segment{Text: right, Style: look.dim})
-
-	x0, x1 := margin+lw+1, w-margin-lw-1
-	n := x1 - x0
-	if n <= 0 {
-		return
-	}
-	done := 0
-	if p.Length > 0 {
-		done = int(float64(n) * float64(pos) / float64(p.Length))
-	}
-	win.New(x0, seekRow, n, 1).Println(0,
-		vaxis.Segment{Text: strings.Repeat("━", done), Style: look.on},
-		vaxis.Segment{Text: strings.Repeat("─", n-done), Style: look.sep})
-	if p.CanSeek && p.Length > 0 && p.Track.IsValid() {
-		// clicks are told apart by column, see mouse
-		u.targets = append(u.targets, target{id: "seek", row: seekRow, x0: x0, x1: x1, act: func() {}})
-	}
 }
 
 // button is one of the controls. without act it's there but does nothing.

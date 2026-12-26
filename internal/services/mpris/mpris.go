@@ -76,6 +76,12 @@ type Service struct {
 	mu        sync.Mutex
 	last      State
 	listeners []chan State
+	seeks     map[string]*seek // by player, nil while the only one is on its way
+}
+
+type seek struct {
+	track dbus.ObjectPath
+	to    time.Duration
 }
 
 func (s *Service) Start() error {
@@ -401,12 +407,37 @@ func (s *Service) SetVolume(id string, v float64) {
 }
 
 // Seek goes to a position in the given track. A player that has moved on to
-// another one ignores it.
+// another one ignores it. One goes out at a time and only the newest waits, or
+// a drag could end on a stale one.
 func (s *Service) Seek(id string, track dbus.ObjectPath, to time.Duration) {
 	if !track.IsValid() {
 		return
 	}
-	s.call(id, playerIface+".SetPosition", track, to.Microseconds())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, busy := s.seeks[id]
+	if s.seeks == nil {
+		s.seeks = map[string]*seek{}
+	}
+	s.seeks[id] = &seek{track, to}
+	if !busy {
+		go s.sendSeeks(id)
+	}
+}
+
+func (s *Service) sendSeeks(id string) {
+	for {
+		s.mu.Lock()
+		next := s.seeks[id]
+		if next == nil {
+			delete(s.seeks, id)
+			s.mu.Unlock()
+			return
+		}
+		s.seeks[id] = nil
+		s.mu.Unlock()
+		s.callWait(id, playerIface+".SetPosition", next.track, next.to.Microseconds())
+	}
 }
 
 func (s *Service) set(id, prop string, v any) {
@@ -414,12 +445,12 @@ func (s *Service) set(id, prop string, v any) {
 }
 
 // call doesn't wait: a player that hangs is no reason for the bar to.
-func (s *Service) call(id, method string, args ...any) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
-		defer cancel()
-		if err := s.conn.Object(id, objPath).CallWithContext(ctx, method, dbus.FlagNoAutoStart, args...).Err; err != nil {
-			logging.Log.Warn().Msgf("mpris: %s on %s: %v", method, id, err)
-		}
-	}()
+func (s *Service) call(id, method string, args ...any) { go s.callWait(id, method, args...) }
+
+func (s *Service) callWait(id, method string, args ...any) {
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+	if err := s.conn.Object(id, objPath).CallWithContext(ctx, method, dbus.FlagNoAutoStart, args...).Err; err != nil {
+		logging.Log.Warn().Msgf("mpris: %s on %s: %v", method, id, err)
+	}
 }
