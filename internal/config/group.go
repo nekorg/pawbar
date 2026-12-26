@@ -15,6 +15,7 @@ import (
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/yamlx"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/module"
 	"go.rockorager.dev/vaxis"
 )
@@ -150,6 +151,9 @@ func validateGroupActions(on map[string][]module.Action, hasDrawer bool, path st
 		for _, a := range acts {
 			if btn == "hover" && a.Delay != nil {
 				issues.add(p, n, "group hover bindings don't take a delay")
+			}
+			if a.Align != (menu.Align{}) {
+				issues.add(p, n, "groups open no menus, only a module's binding takes an align")
 			}
 			switch {
 			case a.Verb != "":

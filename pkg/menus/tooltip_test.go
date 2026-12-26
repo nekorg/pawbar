@@ -3,6 +3,7 @@ package menus
 import (
 	"testing"
 
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 )
 
@@ -30,14 +31,14 @@ func TestWrapTooltipLinesAndDims(t *testing.T) {
 
 func TestClampAtCenteredTooltipAndGap(t *testing.T) {
 	geo := wire.Geometry{
-		MonW:     1280,
-		MonH:     720,
-		PPCX:     10,
-		PPCY:     20,
-		Scale:    1,
-		Pad:      6,
-		Centered: true,
-		Gap:      4,
+		MonW:  1280,
+		MonH:  720,
+		PPCX:  10,
+		PPCY:  20,
+		Scale: 1,
+		Pad:   6,
+		Align: menu.AlignCenter,
+		Gap:   4,
 	}
 	// 20 cells = 200px wide; centered at x=640 -> left edge 540; y=36 + gap 4 = 40
 	x, y := clampAt(640, 36, 20, 3, geo)

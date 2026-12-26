@@ -13,6 +13,7 @@ import (
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/yamlx"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
@@ -30,6 +31,7 @@ var onKeys = append(append(append([]string{}, module.Buttons...), module.MultiCl
 //	left: { cycle: [compact, full] }
 //	left: [toggle-mute, {notify: done}]   # several actions
 //	hover: { verb: menu, delay: 400ms }
+//	right: { verb: menu, align: module end }
 func parseOn(n ast.Node, path string, issues *Issues) map[string][]module.Action {
 	if yamlx.IsNull(n) {
 		return nil
@@ -83,7 +85,7 @@ func parseActions(n ast.Node, path string, issues *Issues) []module.Action {
 	}
 }
 
-var actionKeys = []string{"verb", "args", "run", "notify", "set", "cycle", "delay"}
+var actionKeys = []string{"verb", "args", "run", "notify", "set", "cycle", "delay", "align"}
 
 func parseAction(n ast.Node, path string, issues *Issues) (module.Action, bool) {
 	var a module.Action
@@ -149,6 +151,12 @@ func parseAction(n ast.Node, path string, issues *Issues) (module.Action, bool) 
 				} else {
 					a.Delay = &d
 				}
+			case "align":
+				al, err := parseAlign(v)
+				if err != nil {
+					issues.add(path, v, "%s", err)
+				}
+				a.Align = al
 			}
 		}
 		if primaries != 1 {
@@ -176,6 +184,9 @@ func validateActions(on map[string][]module.Action, def module.Def,
 	for btn, acts := range on {
 		p := path + ".on." + btn
 		for _, a := range acts {
+			if a.Align != (menu.Align{}) && !slices.ContainsFunc(def.Verbs, func(v module.VerbDef) bool { return v.Menu && v.Name == a.Verb }) {
+				issues.add(p, entry, "only a verb that opens a menu takes an align")
+			}
 			switch {
 			case a.Verb != "":
 				if !contains(verbNames, a.Verb) {

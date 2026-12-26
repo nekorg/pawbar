@@ -10,6 +10,8 @@
 // can depend on it.
 package menu
 
+import "image"
+
 // Anchor is where a menu should open: the invoking click's position in
 // physical pixels, as delivered by SGR-pixels mouse events on the bar.
 type Anchor struct {
@@ -17,6 +19,12 @@ type Anchor struct {
 	// Hover opens the menu without the keyboard and closes it once the
 	// pointer leaves both it and the module, unless the module is clicked.
 	Hover bool
+	// Module is the box of the module, or of the item in it, that was
+	// pointed at. Empty when unknown: the pointer stands in for it.
+	Module image.Rectangle
+	// Align is where along the bar the menu goes, zero for the user's
+	// bar.menus.align.
+	Align Align
 }
 
 // Toggle is the check mark an [Item] draws in its gutter.

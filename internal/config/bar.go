@@ -18,6 +18,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/yamlx"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
@@ -355,6 +356,46 @@ type MenuPool struct {
 	// SwitchOnHover moves a menu that was clicked open to whichever module
 	// the pointer goes to.
 	SwitchOnHover bool `yaml:"switch_on_hover"`
+	// Align is where along the bar a menu opens.
+	Align MenuAlign `yaml:"align"`
+}
+
+// MenuAlign is where menus opened by a click and by hovering go.
+type MenuAlign struct {
+	Click, Hover menu.Align
+}
+
+// UnmarshalYAML takes one align for both, or a mapping with either.
+func (m *MenuAlign) UnmarshalYAML(n ast.Node) error {
+	if !yamlx.IsMap(n) {
+		a, err := parseAlign(n)
+		if err == nil {
+			m.Click, m.Hover = a, a
+		}
+		return err
+	}
+	for k, v := range yamlx.Pairs(n) {
+		a, err := parseAlign(v)
+		if err != nil {
+			return err
+		}
+		switch key := yamlx.KeyText(k); key {
+		case "click":
+			m.Click = a
+		case "hover":
+			m.Hover = a
+		default:
+			return fmt.Errorf("unknown key %q, want click or hover", key)
+		}
+	}
+	return nil
+}
+
+func parseAlign(n ast.Node) (menu.Align, error) {
+	if !yamlx.IsScalar(n) || yamlx.IsNull(n) {
+		return menu.ParseAlign("")
+	}
+	return menu.ParseAlign(yamlx.Text(n))
 }
 
 // PoolMax is max as the pool wants it: negative for the automatic spread.
@@ -390,7 +431,10 @@ func newBar() BarSettings {
 		Scroll:  ScrollSettings{Smooth: true, Step: DefaultScrollStep},
 		Kitty:   KittySettings{Config: "inherit", Command: "kitty"},
 		Shaders: Shaders{Toggle[ShaderSettings]{Val: ShaderSettings{PrewarmKitty: true}}},
-		Menus:   MenuPool{Target: 2},
+		Menus: MenuPool{Target: 2, Align: MenuAlign{
+			Click: menu.Align{To: menu.ToPointer, Edge: menu.AlignStart},
+			Hover: menu.Align{To: menu.ToModule, Edge: menu.AlignCenter},
+		}},
 	}
 }
 

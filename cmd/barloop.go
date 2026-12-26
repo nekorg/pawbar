@@ -9,6 +9,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"image"
 	"math"
 	"os"
 	"slices"
@@ -269,6 +270,7 @@ func (b *bar) run() int {
 	l.themeVars.Store(&cfg.Vars)
 	b.menus.SetTheme(compileMenuTheme(cfg.Menus))
 	b.menus.SetSwitchOnHover(cfg.Settings.Menus.SwitchOnHover)
+	b.menus.SetAlign(cfg.Settings.Menus.Align.Click, cfg.Settings.Menus.Align.Hover)
 	l.margin = marginPx(cfg.Settings.Layout.Margin, 0, 0)
 
 	// set only once the pipeline is loaded into the instance
@@ -286,7 +288,7 @@ func (b *bar) run() int {
 
 	l.syncIconGeom()
 	l.syncMargin()
-	l.engine = core.New(cfg, log, core.Env{Menus: b.menus.For, MenuUp: b.menus.Up, PointerOn: b.menus.PointerOn, Monitor: b.mon.Module, IconBox: l.iconBox, CellSize: l.cellSize})
+	l.engine = core.New(cfg, log, core.Env{Menus: b.menus.For, MenuUp: b.menus.Up, PointerOn: b.menus.PointerOn, Box: l.slotBox, Monitor: b.mon.Module, IconBox: l.iconBox, CellSize: l.cellSize})
 	l.engine.SetEffects(set)
 	if b.app.fixture != "" {
 		f, err := preview.LoadFixture(b.app.fixture)
@@ -448,6 +450,18 @@ func (l *barLoop) cellWidthPx() int {
 		return 0
 	}
 	return max(sz.XPixel/sz.Cols, 1)
+}
+
+// slotBox is where a module, or one item of it, is on the bar.
+func (l *barLoop) slotBox(side core.Side, idx int, region string) image.Rectangle {
+	if l.lay == nil {
+		return image.Rectangle{}
+	}
+	ch := 0
+	if sz := l.vx.Size(); sz.Rows > 0 {
+		ch = sz.YPixel / sz.Rows
+	}
+	return l.lay.BoxPx(tui.Hit{Side: int(side), Index: idx, Region: region}, l.cellWidthPx(), ch)
 }
 
 func (l *barLoop) render() {
@@ -997,6 +1011,7 @@ func (l *barLoop) reload(rl barReload) {
 	l.fx.resetCaches()
 	l.b.menus.SetTheme(compileMenuTheme(next.Menus))
 	l.b.menus.SetSwitchOnHover(s.Menus.SwitchOnHover)
+	l.b.menus.SetAlign(s.Menus.Align.Click, s.Menus.Align.Hover)
 	l.syncMargin()
 	l.fx.revFx, l.fx.revOn = loadRevealEffect(l.fx.set, s.FullscreenReveal.Val.Effect, l.log)
 	if layer, _ := l.revAnim.SyncEffect(l.fx.revOn, s.FullscreenReveal.Val.Duration.Go()); layer != "" {

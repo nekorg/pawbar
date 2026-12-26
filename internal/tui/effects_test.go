@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"image"
 	"testing"
 
 	"github.com/nekorg/pawbar/internal/config"
@@ -54,6 +55,17 @@ func TestSpanAndHoverGlowRespectRegions(t *testing.T) {
 	c0, c1, ok = lay.Span(Hit{Side: 0, Index: 1})
 	if !ok || c0 != 5 || c1 != 8 {
 		t.Fatalf("single-unit span = [%d,%d) ok=%v, want [5,8)", c0, c1, ok)
+	}
+
+	for hit, want := range map[Hit]image.Rectangle{
+		{Index: 0, Region: "1"}: image.Rect(30, 0, 50, 20),
+		{Index: 0}:              image.Rect(0, 0, 50, 20), // the gap, so the module
+		{Index: 1}:              image.Rect(50, 0, 80, 20),
+		{Index: 7}:              {},
+	} {
+		if b := lay.BoxPx(hit, 10, 20); b != want {
+			t.Errorf("box of %+v = %v, want %v", hit, b, want)
+		}
 	}
 }
 

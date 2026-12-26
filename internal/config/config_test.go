@@ -51,6 +51,7 @@ auto_tick: true
 				{Name: "vol", Kind: module.KindNumber},
 			},
 			Verbs: []module.VerbDef{
+				{Name: "tmenu", Menu: true},
 				{Name: "toggle-mute"}, {Name: "volume-up"}, {Name: "volume-down"},
 			},
 			Defaults: []byte(`
@@ -756,6 +757,42 @@ left:
 	} {
 		if _, issues := compileString(t, src); len(issues) != 1 || !strings.Contains(issues.Err().Error(), "delay") {
 			t.Errorf("%s: %v", src, issues.Err())
+		}
+	}
+}
+
+func TestMenuAlign(t *testing.T) {
+	str := func(a MenuAlign) string { return a.Click.String() + ", " + a.Hover.String() }
+	for src, want := range map[string]string{
+		"left: []":                              "pointer start, module center",
+		"bar: { menus: { align: module end } }": "module end, module end",
+		"bar: { menus: { align: { hover: bar center } } }":                                                                      "pointer start, bar center",
+		"bar: { menus: { align: { click: bar start } } }\noutputs: { DP-1: { bar: { menus: { align: { hover: bar end } } } } }": "bar start, bar end",
+	} {
+		bar, issues := compileFor(t, src, "DP-1")
+		if len(issues) > 0 {
+			t.Fatal(issues.Err())
+		}
+		if got := str(bar.Settings.Menus.Align); got != want {
+			t.Errorf("%s: %s, want %s", src, got, want)
+		}
+	}
+	bar := mustClean(t, "left: [{tvolume: {on: {right: {verb: tmenu, align: bar end}}}}]")
+	if a := bar.Left[0].On["right"][0].Align.String(); a != "bar end" {
+		t.Errorf("binding align = %q", a)
+	}
+	for _, src := range []string{
+		"bar: { menus: { align: center } }",
+		"bar: { menus: { align: center module } }",
+		"bar: { menus: { align: ~ } }",
+		"bar: { menus: { align: { press: bar end } } }",
+		"left: [{tvolume: {on: {right: {verb: tmenu, align: left}}}}]",
+		"left: [{tvolume: {on: {right: {verb: toggle-mute, align: bar end}}}}]",
+		"left: [{tvolume: {on: {right: {run: x, align: bar end}}}}]",
+		"left: [{group: {on: {left: {run: x, align: bar end}}, modules: [tclock]}}]",
+	} {
+		if _, issues := compileString(t, src); len(issues) != 1 {
+			t.Errorf("%s: want one issue, got %v", src, issues.Err())
 		}
 	}
 }

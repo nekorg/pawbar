@@ -7,8 +7,10 @@
 package menus
 
 import (
+	"image"
 	"math"
 
+	"github.com/codelif/outputs"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
@@ -91,17 +93,49 @@ func cellsToLogical(cells int, ppc, f float64) int {
 	return int(math.Ceil(float64(cells) * ppc / f))
 }
 
+// alignPx is the point on a bar of w x h the menu lines up with. Only the
+// coordinate along the bar matters to clampRoot.
+func alignPx(at menu.Anchor, w, h int) (int, int) {
+	var box image.Rectangle
+	switch at.Align.To {
+	case menu.ToModule:
+		box = at.Module
+	case menu.ToBar:
+		box = image.Rect(0, 0, w, h)
+	}
+	if box.Empty() {
+		return at.XPixel, at.YPixel
+	}
+	switch at.Align.Edge {
+	case menu.AlignCenter:
+		return (box.Min.X + box.Max.X) / 2, (box.Min.Y + box.Max.Y) / 2
+	case menu.AlignEnd:
+		return box.Max.X, box.Max.Y
+	}
+	return box.Min.X, box.Min.Y
+}
+
 // clampRoot converts a click anchor to a clamped logical position for a
 // menu of wCells x hCells, and packages the geometry the child needs for
 // re-placing itself after live resizes.
 func (m *Menus) clampRoot(at menu.Anchor, wCells, hCells int) (int, int, wire.Geometry) {
-	f := m.mon.Scale()
-	x, y := m.mon.Logical(at.XPixel, at.YPixel)
+	mon, ok := m.mon.Info()
+	return m.placeRoot(mon, ok, m.mon.Scale(), at, wCells, hCells)
+}
+
+func (m *Menus) placeRoot(mon outputs.Monitor, hasMon bool, f float64, at menu.Anchor, wCells, hCells int) (int, int, wire.Geometry) {
 	ppcX, ppcY := m.cellMetrics()
 	edge, mT, mB, mL, mR, thickPx, bx, by := m.barGeom()
+	barW, barH := bx, by
+	if hasMon {
+		// the bar reports whole cells, which stop short of its end
+		barW = int(float64(mon.ScaledWidth-mL-mR) * f)
+		barH = int(float64(mon.ScaledHeight-mT-mB) * f)
+	}
+	px, py := alignPx(at, barW, barH)
+	x, y := int(float64(px)/f), int(float64(py)/f)
 
-	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad, Inset: m.currentTheme().Pad}
-	mon, hasMon := m.mon.Info()
+	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad, Inset: m.currentTheme().Pad, Align: at.Align.Edge}
 	if hasMon {
 		geo.MonW, geo.MonH = mon.ScaledWidth, mon.ScaledHeight
 	}
@@ -121,12 +155,14 @@ func (m *Menus) clampRoot(at menu.Anchor, wCells, hCells int) (int, int, wire.Ge
 		if thickPx > barWLog {
 			barWLog = thickPx
 		}
+		geo.Vertical = true
 		x = mL + barWLog
 		y += mT
 	case "right":
 		if thickPx > barWLog {
 			barWLog = thickPx
 		}
+		geo.Vertical = true
 		geo.OpenLeft = true
 		if hasMon {
 			x = mon.ScaledWidth - barWLog - mR
@@ -213,7 +249,7 @@ func (m *Menus) clampTooltip(at menu.Anchor, wCells, hCells int, inset wire.Pad)
 		}
 		x += mL
 		geo.OpenUp = true
-		geo.Centered = true
+		geo.Align = menu.AlignCenter
 		geo.Gap = tooltipGap
 		if hasMon {
 			y = mon.ScaledHeight - barHLog - mB
@@ -240,7 +276,7 @@ func (m *Menus) clampTooltip(at menu.Anchor, wCells, hCells int, inset wire.Pad)
 		}
 		x += mL
 		y = mT + barHLog
-		geo.Centered = true
+		geo.Align = menu.AlignCenter
 		geo.Gap = tooltipGap
 	}
 	geo.AnchorX, geo.AnchorY = x, y
@@ -262,8 +298,21 @@ func clampAt(x, y, wCells, hCells int, geo wire.Geometry) (int, int) {
 	hLog := cellsToLogical(hCells, geo.PPCY, geo.Scale) + geo.Inset.PxTop + geo.Inset.PxBottom
 	w := wLog + 2*geo.Pad
 	h := hLog + 2*geo.Pad
-	if geo.Centered {
-		x -= wLog / 2
+	back := wLog
+	if geo.Vertical {
+		back = hLog
+	}
+	switch geo.Align {
+	case menu.AlignCenter:
+		back /= 2
+	case menu.AlignEnd:
+	default:
+		back = 0
+	}
+	if geo.Vertical {
+		y -= back
+	} else {
+		x -= back
 	}
 	if geo.OpenUp {
 		y -= hLog + geo.Gap

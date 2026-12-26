@@ -615,6 +615,32 @@ func (lay *Layout) GlowSpanPx(hit Hit, cw int) (x0, x1 int, ok bool) {
 	return lay.spanPx(hit, whole, cw)
 }
 
+// BoxPx is the pixel box of the item behind hit, or off an item of its
+// module. ch is the height of a row.
+func (lay *Layout) BoxPx(hit Hit, cw, ch int) image.Rectangle {
+	whole := false
+	x0, x1, ok := lay.spanPx(hit, false, cw)
+	if !ok {
+		whole = true
+		if x0, x1, ok = lay.spanPx(hit, true, cw); !ok {
+			return image.Rectangle{}
+		}
+	}
+	r0, r1 := -1, 0
+	for r, row := range lay.state {
+		if slices.ContainsFunc(row, func(c cell) bool {
+			return c.hasMod && !c.isSpacer && c.hit.Side == hit.Side && c.hit.Index == hit.Index &&
+				(whole || c.hit.Region == hit.Region)
+		}) {
+			if r0 < 0 {
+				r0 = r
+			}
+			r1 = r + 1
+		}
+	}
+	return image.Rect(x0, r0*ch, x1, r1*ch)
+}
+
 func (lay *Layout) spanPx(hit Hit, whole bool, cw int) (x0, x1 int, ok bool) {
 	c0, c1, ok := lay.span(hit, whole)
 	if !ok || cw <= 0 {

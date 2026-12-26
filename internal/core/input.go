@@ -7,6 +7,8 @@
 package core
 
 import (
+	"image"
+
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
@@ -21,7 +23,7 @@ func (e *Engine) Click(side Side, idx int, region, key string, x, y int) {
 	if _, ok := menuAction(r.in().Def, acts); ok {
 		e.hovers.menuKey = key
 	}
-	e.runActions(r, acts, module.VerbArgs{Region: region, XPixel: x, YPixel: y})
+	e.runActions(r, acts, module.VerbArgs{Region: region, XPixel: x, YPixel: y, Module: e.box(r, region)})
 }
 
 // SlotBinds reports whether the slot has bindings for key.
@@ -41,6 +43,7 @@ type scrollAmount struct {
 	region string
 	col    int
 	x, y   int
+	box    image.Rectangle
 }
 
 // Scroll runs a slot's scroll bindings. steps is the distance in steps for
@@ -60,6 +63,7 @@ func (e *Engine) scroll(r *runner, btn, region string, col, x, y int, steps floa
 	if steps == 0 && whole == 0 {
 		return
 	}
+	box := e.box(r, region)
 	r.scrollMu.Lock()
 	if r.scrollQueued == nil {
 		r.scrollQueued = map[string]scrollAmount{}
@@ -67,7 +71,7 @@ func (e *Engine) scroll(r *runner, btn, region string, col, x, y int, steps floa
 	a := r.scrollQueued[btn]
 	a.steps += steps
 	a.whole += whole
-	a.region, a.col, a.x, a.y = region, col, x, y
+	a.region, a.col, a.x, a.y, a.box = region, col, x, y, box
 	r.scrollQueued[btn] = a
 	posted := r.scrollPosted
 	r.scrollPosted = true
@@ -92,15 +96,15 @@ func (e *Engine) runScroll(r *runner, btn string, a scrollAmount) {
 	acts := r.in().On[btn]
 	for _, act := range acts {
 		if a.steps > 0 && act.Verb != "" && smoothVerb(r.in().Def, act.Verb) {
-			e.runVerb(r, act, module.VerbArgs{Args: act.Args, Region: region, XPixel: a.x, YPixel: a.y, Steps: a.steps})
+			e.runVerb(r, act, module.VerbArgs{Args: act.Args, Region: region, XPixel: a.x, YPixel: a.y, Steps: a.steps, Module: a.box, Align: act.Align})
 			continue
 		}
 		for range a.whole {
-			e.runAction(r, act, module.VerbArgs{Region: region, XPixel: a.x, YPixel: a.y})
+			e.runAction(r, act, module.VerbArgs{Region: region, XPixel: a.x, YPixel: a.y, Module: a.box})
 		}
 	}
 	if r.hooks.Mouse != nil {
-		m := module.Mouse{Button: btn, Kind: "press", Region: region, Col: a.col, XPixel: a.x, YPixel: a.y}
+		m := module.Mouse{Button: btn, Kind: "press", Region: region, Col: a.col, XPixel: a.x, YPixel: a.y, Module: a.box}
 		for range a.whole {
 			r.hooks.Mouse(r.ctx, m)
 		}

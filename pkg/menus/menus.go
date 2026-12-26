@@ -63,6 +63,8 @@ type Menus struct {
 	over any
 	// switching lets a hovered module take over a menu that stays open
 	switching bool
+	// alignClick and alignHover are bar.menus.align
+	alignClick, alignHover menu.Align
 
 	// syncMu makes reading the menu state and reporting it one step, so two
 	// racing reports cannot leave a stale state as the last word

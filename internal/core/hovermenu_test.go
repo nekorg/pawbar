@@ -1,10 +1,12 @@
 package core
 
 import (
+	"image"
 	"testing"
 	"time"
 
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/module"
 	"github.com/rs/zerolog"
 	"go.rockorager.dev/vaxis"
@@ -160,4 +162,24 @@ right:
 	fm.owner, fm.stays = e.runnerAt(Right, 0), true
 	onto(e, 1, 20)
 	wantIdle(t)
+}
+
+func TestMenusKnowTheModuleAndTheAlign(t *testing.T) {
+	e, _ := hoverEngine(t, "right: [{coremenu: {on: {left: {verb: menu, align: bar end}, hover: menu}}}]")
+	box := image.Rect(30, 0, 90, 20)
+	e.env.Box = func(side Side, idx int, region string) image.Rectangle {
+		if side != Right || idx != 0 || region != "r" {
+			t.Errorf("asked for %v %d %q", side, idx, region)
+		}
+		return box
+	}
+	e.Click(Right, 0, "r", "left", 40, 5)
+	if at := wantRan(t, "menu").Anchor(); at.Module != box || at.Align.String() != "bar end" {
+		t.Errorf("clicked: %+v", at)
+	}
+	e.Mouse(Right, 0, "r", vaxis.Mouse{EventType: vaxis.EventMotion, XPixel: 40, YPixel: 5}, true)
+	e.RunHovers(time.Now().Add(time.Second))
+	if at := wantRan(t, "menu").Anchor(); at.Module != box || at.Align != (menu.Align{}) {
+		t.Errorf("hovered: %+v", at)
+	}
 }

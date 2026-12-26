@@ -92,6 +92,13 @@ func (m *Menus) openRoot(o owner, name string, at menu.Anchor, wCells, hCells in
 		}
 		m.current = nil
 	}
+	if at.Align == (menu.Align{}) {
+		// a hover that moves a clicked menu goes where clicks go
+		at.Align = m.alignClick
+		if !stays {
+			at.Align = m.alignHover
+		}
+	}
 	debounced := !at.Hover && cur == nil && m.lastClosed == o && time.Since(m.lastClosedAt) < toggleDebounce
 	m.mu.Unlock()
 

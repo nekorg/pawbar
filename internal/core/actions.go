@@ -79,7 +79,7 @@ func (e *Engine) runActionsOff(r *runner) {
 func (e *Engine) runAction(r *runner, a module.Action, at module.VerbArgs) {
 	switch {
 	case a.Verb != "":
-		at.Args = a.Args
+		at.Args, at.Align = a.Args, a.Align
 		e.runVerb(r, a, at)
 
 	case len(a.Run) > 0:

@@ -8,6 +8,7 @@ package module
 
 import (
 	"fmt"
+	"image"
 	"sort"
 	"sync"
 
@@ -41,10 +42,14 @@ type Mouse struct {
 	Col    int    // bar column of the pointer
 	XPixel int
 	YPixel int
+	// Module is the box of the item under the pointer, or of the module.
+	Module image.Rectangle
 }
 
 // Anchor is where a menu opened by this event should go.
-func (m Mouse) Anchor() menu.Anchor { return menu.Anchor{XPixel: m.XPixel, YPixel: m.YPixel} }
+func (m Mouse) Anchor() menu.Anchor {
+	return menu.Anchor{XPixel: m.XPixel, YPixel: m.YPixel, Module: m.Module}
+}
 
 // Buttons that a config `on:` mapping (and Mouse.Button) may use, plus the
 // pseudo-button "hover".
@@ -74,6 +79,8 @@ type Action struct {
 	// Delay is how long the pointer rests before a hover action runs, nil
 	// for the default.
 	Delay *Duration
+	// Align is where the menu a verb opens goes, zero for bar.menus.align.
+	Align menu.Align
 }
 
 // Kind describes a placeholder's value type, for documentation and spec
@@ -118,6 +125,11 @@ type VerbArgs struct {
 	Steps float64
 	// Hover says the pointer resting on the module ran this, not a click.
 	Hover bool
+	// Module is the box of the item under the pointer, or of the module,
+	// when mouse-invoked.
+	Module image.Rectangle
+	// Align is the binding's align, zero without one.
+	Align menu.Align
 }
 
 // StepCount is Steps with 0 read as 1.
@@ -130,7 +142,7 @@ func (a VerbArgs) StepCount() float64 {
 
 // Anchor is where a menu opened by this verb should go.
 func (a VerbArgs) Anchor() menu.Anchor {
-	return menu.Anchor{XPixel: a.XPixel, YPixel: a.YPixel, Hover: a.Hover}
+	return menu.Anchor{XPixel: a.XPixel, YPixel: a.YPixel, Hover: a.Hover, Module: a.Module, Align: a.Align}
 }
 
 // Def is a module's complete registration: identity, constructor, and the

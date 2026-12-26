@@ -7,6 +7,7 @@
 package core
 
 import (
+	"image"
 	"sync"
 	"sync/atomic"
 
@@ -82,6 +83,9 @@ type Env struct {
 	MenuUp func() (owner any, stays bool)
 	// PointerOn says which menu owner the pointer is on, nil for none.
 	PointerOn func(owner any)
+	// Box is the pixel box of an item of a slot, or of all of it. Called on
+	// the main goroutine.
+	Box func(side Side, idx int, region string) image.Rectangle
 	// Monitor returns the bar's monitor as it is now.
 	Monitor func() module.Monitor
 	// IconBox backs module.CtxCore.IconBox; called from runner goroutines.
@@ -474,6 +478,14 @@ func (e *Engine) setPressed(r *runner, on bool) {
 	})
 }
 
+func (e *Engine) box(r *runner, region string) image.Rectangle {
+	if e.env.Box == nil {
+		return image.Rectangle{}
+	}
+	s := r.slot()
+	return e.env.Box(s.Side, s.Index, region)
+}
+
 func (e *Engine) postMouse(r *runner, ev vaxis.Mouse, btn, kind, region string) {
 	if r.hooks.Mouse == nil {
 		return
@@ -485,6 +497,7 @@ func (e *Engine) postMouse(r *runner, ev vaxis.Mouse, btn, kind, region string) 
 		Col:    ev.Col,
 		XPixel: ev.XPixel,
 		YPixel: ev.YPixel,
+		Module: e.box(r, region),
 	}
 	r.post(func() {
 		if r.hooks.Mouse != nil {

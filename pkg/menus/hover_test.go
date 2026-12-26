@@ -137,3 +137,29 @@ func TestReturningWhileItClosesOpensAgain(t *testing.T) {
 		t.Fatal("the closing menu swallowed the hover")
 	}
 }
+
+func TestAlignPerWayOfOpening(t *testing.T) {
+	m := New(&panelLink{}, nil)
+	click, _ := menu.ParseAlign("bar start")
+	hover, _ := menu.ParseAlign("module end")
+	own, _ := menu.ParseAlign("pointer center")
+	m.SetAlign(click, hover)
+	m.SetSwitchOnHover(true)
+	open := func(id int, at menu.Anchor, want menu.Align) {
+		t.Helper()
+		m.PointerOn(id)
+		h, err := m.openRoot(owner{id: id}, "test", at, 10, 2, true)
+		if err != nil || h == nil {
+			t.Fatalf("open: %v %v", h, err)
+		}
+		if got := h.Geometry().Align; got != want.Edge {
+			t.Errorf("menu %d: edge %v, want %v", id, got, want.Edge)
+		}
+	}
+	open(1, menu.Anchor{Hover: true}, hover)
+	open(2, menu.Anchor{Hover: true, Align: own}, own)
+	open(3, menu.Anchor{}, click)
+	// moves a clicked menu
+	open(4, menu.Anchor{Hover: true}, click)
+	m.Close()
+}

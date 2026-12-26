@@ -7,8 +7,11 @@
 package menus
 
 import (
+	"image"
 	"testing"
 
+	"github.com/codelif/outputs"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 )
 
@@ -295,5 +298,70 @@ func TestClampAtOpenUpAndOpenLeft(t *testing.T) {
 	rx, ry := clampAt(geoR.AnchorX, geoR.AnchorY, 20, 5, geoR)
 	if rx != 860 || ry != 100 {
 		t.Fatalf("OpenLeft clampAt = (%d,%d), want (860,100)", rx, ry)
+	}
+}
+
+func TestRootAlign(t *testing.T) {
+	mon := outputs.Monitor{ScaledWidth: 1000, ScaledHeight: 500}
+	// a 900x30 logical bar, 50 in from the side it starts at. the module is
+	// 200..320 along it (50..120 on a side bar) and the pointer at 220 (70), all of it doubled for 2x
+	row := menu.Anchor{XPixel: 440, YPixel: 20, Module: image.Rect(400, 0, 640, 60)}
+	col := menu.Anchor{XPixel: 20, YPixel: 140, Module: image.Rect(0, 100, 60, 240)}
+	for _, tc := range []struct {
+		edge, align string
+		at          menu.Anchor
+		x, y        int
+	}{
+		// the menu is 100x50 logical
+		{"top", "pointer start", row, 270, 37},
+		{"top", "pointer center", row, 220, 37},
+		{"top", "pointer end", row, 170, 37},
+		{"top", "module start", row, 250, 37},
+		{"top", "module center", row, 260, 37},
+		{"top", "module end", row, 270, 37},
+		{"top", "bar start", row, 50, 37},
+		{"top", "bar center", row, 450, 37},
+		{"top", "bar end", row, 850, 37},
+		{"bottom", "bar center", row, 450, 327},
+		{"left", "pointer start", col, 80, 77},
+		{"left", "module center", col, 80, 67},
+		{"left", "module end", col, 80, 77},
+		{"left", "bar center", col, 80, 182},
+		{"right", "bar end", col, 820, 357},
+	} {
+		m := New(nil, nil)
+		if tc.edge == "top" || tc.edge == "bottom" {
+			m.SetCellMetrics(179, 3, 1790, 60)
+		} else {
+			m.SetCellMetrics(6, 40, 60, 800)
+		}
+		m.SetBarGeometry(tc.edge, 7, 93, 50, 50, 0)
+		at := tc.at
+		var err error
+		if at.Align, err = menu.ParseAlign(tc.align); err != nil {
+			t.Fatal(err)
+		}
+		x, y, geo := m.placeRoot(mon, true, 2, at, 20, 5)
+		if x != tc.x || y != tc.y {
+			t.Errorf("%s, %s: at %d,%d, want %d,%d", tc.edge, tc.align, x, y, tc.x, tc.y)
+		}
+		// what the panel does when its content turns out another size
+		if x, y, _, _ = placedSession(geo).place(20, 5); x != tc.x || y != tc.y {
+			t.Errorf("%s, %s: the panel puts itself at %d,%d, want %d,%d", tc.edge, tc.align, x, y, tc.x, tc.y)
+		}
+	}
+
+	// narrower than it said: still in the middle
+	m := New(nil, nil)
+	m.SetCellMetrics(180, 3, 1800, 60)
+	row.Align, _ = menu.ParseAlign("module center")
+	_, _, geo := m.placeRoot(mon, true, 2, row, 40, 5)
+	if x, _, _, _ := placedSession(geo).place(10, 5); x != 235 {
+		t.Errorf("resized to x = %d, want 235", x)
+	}
+	// nobody said where the module is
+	row.Module = image.Rectangle{}
+	if x, _, _ := m.placeRoot(mon, true, 2, row, 20, 5); x != 170 {
+		t.Errorf("without a module x = %d, want it on the pointer", x)
 	}
 }

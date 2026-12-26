@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 )
 
@@ -22,6 +23,13 @@ const leaveGrace = 300 * time.Millisecond
 func (m *Menus) SetSwitchOnHover(on bool) {
 	m.mu.Lock()
 	m.switching = on
+	m.mu.Unlock()
+}
+
+// SetAlign sets where menus go whose anchor doesn't say.
+func (m *Menus) SetAlign(click, hover menu.Align) {
+	m.mu.Lock()
+	m.alignClick, m.alignHover = click, hover
 	m.mu.Unlock()
 }
 

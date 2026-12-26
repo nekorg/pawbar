@@ -96,8 +96,10 @@ type Geometry struct {
 	// bar anchor direction for root re-clamping on resize
 	OpenUp   bool
 	OpenLeft bool
-	// Centered centers the panel horizontally on AnchorX (used by tooltips).
-	Centered bool
+	// Vertical is a bar on the left or right, Align goes along y there
+	Vertical bool
+	// Align is which part of the panel sits on the anchor, along the bar
+	Align menu.AlignEdge
 	// Gap offsets the panel away from the bar edge in logical px.
 	Gap int
 }
