@@ -280,6 +280,21 @@ position. `a.Anchor()` is where a menu opened by the verb should go:
 `ctx.Menus()` opens it there, on the right monitor at the right scale. A
 returned error is logged.
 
+Mark a verb that opens a menu with `module.Menu`, after the function:
+
+```go
+module.Verb("menu", "open the menu at the pointer", (*backlight).menu, module.Menu)
+```
+
+The mark gives the verb the usual delay under `on: hover` and lets
+[`switch_on_hover`](/docs/configuration#menus-on-hover) find it. `a.Hover`
+says the pointer ran the verb rather than a click. `a.Anchor()` passes that
+on, which is how the menu knows to leave the keyboard alone. It also carries
+the module's box and the binding's
+[`align`](/docs/configuration#where-menus-open). Build your anchors with it;
+one made by hand from the pixels does not know its
+module and settles for the pointer.
+
 ## Effects and services
 
 Built-in shader effects have typed handles in `pkg/module/fx`, generated

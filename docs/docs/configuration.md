@@ -78,6 +78,8 @@ bar:
     command: kitty
   menus:
     target: 2
+    switch_on_hover: false
+    align: { click: pointer start, hover: module center }
 ```
 
 ## `layout`
@@ -205,7 +207,7 @@ fires once for each whole step.
 | `outputs` | `all` | which monitors get a bar; see [Monitors](#monitors) |
 | `exit_without_monitors` | `false` | exit instead of waiting when the compositor reports no monitors |
 | `kitty` | | the kitty instance; see [Processes and memory](#processes-and-memory) |
-| `menus` | | the warm menu pool; see [Processes and memory](#processes-and-memory) |
+| `menus` | | `switch_on_hover`, see [Menus on hover](#menus-on-hover); `align`, see [Where menus open](#where-menus-open); the rest is the warm menu pool, see [Processes and memory](#processes-and-memory) |
 
 ## `shaders`
 
@@ -864,6 +866,7 @@ on:
   middle: { notify: "hello" }
   scroll-up: volume-up
   hover: { set: expanded }       # state held while hovering
+  # hover: { verb: menu, delay: 400ms }   # or a menu, after a dwell
 ```
 
 Buttons are `left`, `right`, `middle`, `scroll-up`, `scroll-down`,
@@ -895,6 +898,87 @@ when a triple is also bound, once the interval passes without a third. The
 interval is kitty's `click_interval` from `kitty.overrides` or kitty.conf;
 when neither sets it pawbar uses 400ms and tells kitty to do the same.
 Buttons without double or triple bindings never wait.
+
+A `hover` action may carry a `delay`, the time the pointer has to rest on
+the module before it runs. Leaving earlier calls it off. Actions that open
+a menu default to `250ms`, everything else to none. Only a module's
+`hover` takes one; on a button or a group it is a config error.
+
+### Menus on hover
+
+```yaml
+bar:
+  menus:
+    switch_on_hover: true
+right:
+  - mpris: { on: { hover: menu } }
+  - clock: { on: { hover: calendar } }
+```
+
+**A hovered menu is a peek.** It opens centred on its module,
+leaves the keyboard with whatever you were typing into, and closes 300ms
+after the pointer has left both it and its module. Moving on to another module with
+a hover menu switches at once.
+
+**A clicked menu is a commitment.** Click the module with a button bound
+to the same menu and the hovered one stays: it takes the keyboard, and
+closes on Esc, a second click, or a click anywhere else. Other buttons do
+their job and leave the menu as it was. Hovering does not displace a
+clicked menu.
+
+Unless `bar.menus.switch_on_hover` is on. Then a menu you clicked open
+follows the pointer to every module that binds one, `hover` binding or
+not, the way menu bars have behaved since 1984. It shows the menu on the
+button that opened the first, else on `left`, `right` or `middle`, in that
+order. Tray items keep out of it: their menus belong to the applications.
+
+A module whose `hover` opens a menu does not show its tooltip. They would
+be fighting over the same spot.
+
+### Where menus open
+
+```yaml
+bar:
+  menus:
+    align: { click: pointer start, hover: module center }   # the default
+    # align: module center                                  # one for both
+right:
+  - mpris: { on: { right: { verb: menu, align: module end } } }
+```
+
+An `align` is two words, in this order: what the menu lines up with, and
+which part of the menu does the lining up.
+
+| First word | Lines up with |
+|---|---|
+| `pointer` | the pointer |
+| `module` | the module, or the item under the pointer in modules made of items, such as the tray |
+| `bar` | the whole bar, whichever module was asked |
+
+| Second word | Which part |
+|---|---|
+| `start` | the menu's left edge, on that thing's left edge |
+| `center` | the middle, on the middle |
+| `end` | the right edge, on the right edge |
+
+On a bar at the left or right of the screen, `start` is the top and `end`
+is the bottom.
+
+`bar.menus.align` takes one of these, or a mapping with `click` and `hover`;
+leave one out and it keeps its default. An `align` on a binding overrides
+it for that menu, and is a config error on anything that opens none. The
+tray's menus have no binding, so they go by `click`.
+
+**An align is a wish, not a guarantee.** A menu that would hang off the
+monitor is pushed back onto it. Submenus open beside their parent and heed
+none of this.
+
+Clicking a hovered menu to keep it leaves it where it is, whatever `click`
+says. A menu moved by `switch_on_hover` was clicked open once and goes by
+`click`.
+
+Think twice before pairing `bar` with `hover`. The menu may open half a
+monitor away, and you have 300ms to get there.
 
 # Complex scripts
 

@@ -567,6 +567,11 @@ The base format (idle icon) shows when no player is active.
 The menu controls every player, not just the one on the bar. Click the cover
 or title to raise its window, scroll on the seek bar or volume to adjust them.
 
+Drag the seek bar to scrub. It seeks when the pointer rests and when you let
+go. Pull the pointer away from the bar, up or down, and the drag slows to a
+half, a quarter, then a tenth, for landing on the exact second. Scrolling
+moves one second a step.
+
 A pinned player keeps the bar no matter what else is playing, and gets it
 back whenever it returns, restarts included.
 
