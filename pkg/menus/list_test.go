@@ -120,7 +120,7 @@ func TestListDims(t *testing.T) {
 
 func TestListDimsStaysOnScreen(t *testing.T) {
 	items := []wire.Item{{Label: strings.Repeat("x", 500)}}
-	geo := wire.Geometry{MonW: 1440, PPCX: 16, Scale: 2, Pad: panelPad}
+	geo := wire.Geometry{MonW: 1440, PPCX: 16, Scale: 2}
 	most := fitCells(geo)
 	w, _ := listDimsPadded(items, wire.Pad{Left: 2, Right: 2}, most)
 	if w != most {
@@ -135,7 +135,7 @@ func TestListDimsStaysOnScreen(t *testing.T) {
 }
 
 func TestListMost(t *testing.T) {
-	geo := wire.Geometry{MonW: 1440, PPCX: 16, Scale: 2, Pad: panelPad}
+	geo := wire.Geometry{MonW: 1440, PPCX: 16, Scale: 2}
 	fit := fitCells(geo)
 	for _, c := range []struct {
 		w    wire.MaxWidth

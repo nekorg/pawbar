@@ -16,19 +16,19 @@ import (
 )
 
 // testGeo is a 1000x500-logical monitor at 2x with 10x20 physical
-// pixels per cell: a 20-cell-wide parent panel is 104 logical units
-// (20*10/2 + 2*panelPad).
+// pixels per cell: a 20-cell-wide parent panel is 100 logical units
+// (20*10/2).
 func testGeo(panelX, panelY int) wire.Geometry {
 	return wire.Geometry{
 		MonW: 1000, MonH: 500,
 		PanelX: panelX, PanelY: panelY,
 		PPCX: 10, PPCY: 20,
-		Scale: 2, Pad: panelPad,
+		Scale: 2,
 	}
 }
 
 // Sizes below: a 20-cell parent is exactly 100 logical wide and a
-// 10x5-cell submenu exactly 50x50; panelPad only widens the edge checks.
+// 10x5-cell submenu exactly 50x50.
 func TestPlaceSubmenuOpensRight(t *testing.T) {
 	x, y, geo := placeSubmenu(testGeo(100, 50), 20, 3, 10, 5)
 	// flush with the parent's real right edge
@@ -66,7 +66,7 @@ func TestPlaceSubmenuFlipsLeft(t *testing.T) {
 
 func TestPlaceSubmenuClampsBottom(t *testing.T) {
 	_, y, _ := placeSubmenu(testGeo(100, 480), 20, 0, 10, 5)
-	if want := 500 - 50 - panelPad; y != want {
+	if want := 500 - 50 - kittyExtra; y != want {
 		t.Errorf("y = %d, want %d (clamped to bottom)", y, want)
 	}
 }
@@ -181,12 +181,12 @@ func TestPlaceReflipsASubmenuThatGrewPastTheEdge(t *testing.T) {
 }
 
 func TestPlaceReturnsARootTowardItsAnchorOnShrink(t *testing.T) {
-	// A 20-cell root (100 logical + 2*panelPad) anchored at 950 is clamped
+	// A 20-cell root (100 logical) anchored at 950 is clamped
 	// left to fit.
 	geo := testGeo(0, 40)
 	geo.AnchorX, geo.AnchorY = 950, 40
 	geo.PanelX, geo.PanelY = clampAt(950, 40, 20, 5, geo)
-	if want := 1000 - (100 + 2*panelPad); geo.PanelX != want {
+	if want := 1000 - 100 - kittyExtra; geo.PanelX != want {
 		t.Fatalf("setup: PanelX = %d, want %d", geo.PanelX, want)
 	}
 
@@ -197,7 +197,7 @@ func TestPlaceReturnsARootTowardItsAnchorOnShrink(t *testing.T) {
 	if !moved {
 		t.Fatal("a root that shrank was not re-placed")
 	}
-	if want := 1000 - (50 + 2*panelPad); x != want {
+	if want := 1000 - 50 - kittyExtra; x != want {
 		t.Errorf("x = %d, want %d", x, want)
 	}
 	if x <= geo.PanelX {
@@ -267,8 +267,8 @@ func TestPlaceStillUsesOwnMetricsForARoot(t *testing.T) {
 
 	s := measuredSession(geo, 20, 5, 12, 24)
 	x, _, _, _ := s.place(20, 5)
-	// 20 cells at 12px on 2x is 120 logical, plus 2*panelPad.
-	if want := 1000 - (120 + 2*panelPad); x != want {
+	// 20 cells at 12px on 2x is 120 logical.
+	if want := 1000 - 120 - kittyExtra; x != want {
 		t.Errorf("x = %d, want %d (clamped with the panel's own metrics)", x, want)
 	}
 }
@@ -322,6 +322,7 @@ func TestRootAlign(t *testing.T) {
 		{"top", "bar start", row, 50, 37},
 		{"top", "bar center", row, 450, 37},
 		{"top", "bar end", row, 850, 37},
+		{"top", "pointer start", menu.Anchor{XPixel: 1890, YPixel: 20}, 900 - kittyExtra, 37}, // flush, not short of it
 		{"bottom", "bar center", row, 450, 327},
 		{"left", "pointer start", col, 80, 77},
 		{"left", "module center", col, 80, 67},

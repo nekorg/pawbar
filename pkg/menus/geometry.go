@@ -16,11 +16,12 @@ import (
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 )
 
-// panelPad approximates the panel chrome (kitty padding/border plus
-// margin rounding) in logical units per edge, so clamping errs on
-// staying on-screen. Deliberately generous: the only cost is a menu
-// clamped a few extra pixels away from the edge.
-const panelPad = 6
+// tooltipPad keeps a tooltip off the right and bottom of the screen, in
+// logical units, counted twice. menus sit flush.
+const tooltipPad = 6
+
+// kittyExtra is the logical pixel kitty adds to the size of every panel
+const kittyExtra = 1
 
 // barGeometry is what menus are placed against: the bar's edge, margins
 // and size, and its cell metrics.
@@ -87,8 +88,7 @@ func (m *Menus) cellMetrics() (float64, float64) {
 }
 
 // cellsToLogical converts a size in cells to compositor-logical units.
-// This is the panel's real footprint; clamping adds panelPad on top,
-// placement math must not.
+// This is the panel's real footprint.
 func cellsToLogical(cells int, ppc, f float64) int {
 	return int(math.Ceil(float64(cells) * ppc / f))
 }
@@ -135,7 +135,7 @@ func (m *Menus) placeRoot(mon outputs.Monitor, hasMon bool, f float64, at menu.A
 	px, py := alignPx(at, barW, barH)
 	x, y := int(float64(px)/f), int(float64(py)/f)
 
-	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad, Inset: m.currentTheme().Pad, Align: at.Align.Edge}
+	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Inset: m.currentTheme().Pad, Align: at.Align.Edge}
 	if hasMon {
 		geo.MonW, geo.MonH = mon.ScaledWidth, mon.ScaledHeight
 	}
@@ -188,7 +188,7 @@ func fitCells(geo wire.Geometry) int {
 	if geo.MonW <= 0 || geo.PPCX <= 0 || geo.Scale <= 0 {
 		return 0
 	}
-	free := geo.MonW - geo.Inset.PxLeft - geo.Inset.PxRight - 2*geo.Pad
+	free := geo.MonW - geo.Inset.PxLeft - geo.Inset.PxRight - 2*geo.Pad - kittyExtra
 	return max(int(float64(free)*geo.Scale/geo.PPCX), 1)
 }
 
@@ -203,7 +203,7 @@ func (m *Menus) screenGeo() wire.Geometry {
 		return wire.Geometry{}
 	}
 	ppcX, _ := m.cellMetrics()
-	return wire.Geometry{MonW: mon.ScaledWidth, PPCX: ppcX, Scale: m.mon.Scale(), Pad: panelPad, Inset: m.currentTheme().Pad}
+	return wire.Geometry{MonW: mon.ScaledWidth, PPCX: ppcX, Scale: m.mon.Scale(), Inset: m.currentTheme().Pad}
 }
 
 // listMost is the most cells a list gets on geo's monitor, 0 for no limit.
@@ -235,7 +235,7 @@ func (m *Menus) clampTooltip(at menu.Anchor, wCells, hCells int, inset wire.Pad)
 	ppcX, ppcY := m.cellMetrics()
 	edge, mT, mB, mL, mR, thickPx, bx, by := m.barGeom()
 
-	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: panelPad, Inset: inset}
+	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: tooltipPad, Inset: inset}
 	mon, hasMon := m.mon.Info()
 	if hasMon {
 		geo.MonW, geo.MonH = mon.ScaledWidth, mon.ScaledHeight
@@ -296,8 +296,8 @@ func clampAt(x, y, wCells, hCells int, geo wire.Geometry) (int, int) {
 	}
 	wLog := cellsToLogical(wCells, geo.PPCX, geo.Scale) + geo.Inset.PxLeft + geo.Inset.PxRight
 	hLog := cellsToLogical(hCells, geo.PPCY, geo.Scale) + geo.Inset.PxTop + geo.Inset.PxBottom
-	w := wLog + 2*geo.Pad
-	h := hLog + 2*geo.Pad
+	w := wLog + 2*geo.Pad + kittyExtra
+	h := hLog + 2*geo.Pad + kittyExtra
 	back := wLog
 	if geo.Vertical {
 		back = hLog
@@ -351,13 +351,13 @@ func placeSubmenu(parent wire.Geometry, parentWCells, row, subWCells, subHCells 
 	geo.ParentX, geo.ParentY = parent.PanelX, parent.PanelY
 	geo.ParentW, geo.Row = parentWCells, row
 	if parent.MonW > 0 {
-		if x+sW+parent.Pad > parent.MonW {
+		if x+sW+kittyExtra > parent.MonW {
 			x = parent.PanelX - sW
 			if x < 0 {
-				x = max(0, parent.MonW-sW-parent.Pad)
+				x = max(0, parent.MonW-sW-kittyExtra)
 			}
 		}
-		y = clamp(y, 0, parent.MonH-sH-parent.Pad)
+		y = clamp(y, 0, parent.MonH-sH-kittyExtra)
 	}
 	geo.PanelX, geo.PanelY = x, y
 	return x, y, geo

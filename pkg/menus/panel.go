@@ -48,8 +48,7 @@ var PanelOverrides = []string{
 	"map cmd+0                 no_op",
 	"draw_minimal_borders=yes",
 	// Pin padding to zero so a panel's on-screen footprint is exactly
-	// its cells; clamping then only has to account for panelPad, not
-	// unknown chrome.
+	// its cells and menus can sit flush with the screen edge.
 	"window_padding_width=0",
 	// center offsets the cell grid by 1px on HiDPI panels, making kitty drop
 	// pointer events at y=0

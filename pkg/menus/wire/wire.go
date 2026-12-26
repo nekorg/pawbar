@@ -83,7 +83,7 @@ type Geometry struct {
 	PanelX, PanelY int     // panel position as placed
 	PPCX, PPCY     float64 // physical pixels per cell
 	Scale          float64 // physical px / logical unit
-	Pad            int     // extra logical units per edge (panel chrome)
+	Pad            int     // logical units a tooltip keeps off the screen edge
 	// Inset's px sides are kitty window padding around the cells, part of
 	// the panel's footprint
 	Inset Pad
