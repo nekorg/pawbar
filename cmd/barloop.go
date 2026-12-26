@@ -209,6 +209,7 @@ type barLoop struct {
 	updateAt   deadline
 	drawerAt   deadline
 	tipAt      deadline
+	hoverAt    deadline
 	frames     frameClock
 
 	clicks  clicks
@@ -267,6 +268,7 @@ func (b *bar) run() int {
 	l := &barLoop{b: b, log: log, cfg: cfg, vx: vx, mouseShape: vaxis.MouseShapeDefault, tooltips: tooltipCtrl{m: b.menus}}
 	l.themeVars.Store(&cfg.Vars)
 	b.menus.SetTheme(compileMenuTheme(cfg.Menus))
+	b.menus.SetSwitchOnHover(cfg.Settings.Menus.SwitchOnHover)
 	l.margin = marginPx(cfg.Settings.Layout.Margin, 0, 0)
 
 	// set only once the pipeline is loaded into the instance
@@ -284,7 +286,7 @@ func (b *bar) run() int {
 
 	l.syncIconGeom()
 	l.syncMargin()
-	l.engine = core.New(cfg, log, core.Env{Menus: b.menus.For, Monitor: b.mon.Module, IconBox: l.iconBox, CellSize: l.cellSize})
+	l.engine = core.New(cfg, log, core.Env{Menus: b.menus.For, MenuUp: b.menus.Up, PointerOn: b.menus.PointerOn, Monitor: b.mon.Module, IconBox: l.iconBox, CellSize: l.cellSize})
 	l.engine.SetEffects(set)
 	if b.app.fixture != "" {
 		f, err := preview.LoadFixture(b.app.fixture)
@@ -765,6 +767,7 @@ func (l *barLoop) syncTick(on bool) {
 func (l *barLoop) pointerLeft() {
 	l.b.menus.PointerPresent(false)
 	l.engine.PointerLeft()
+	l.hoverAt.arm(l.engine.HoverDue())
 	now := time.Now()
 	l.tooltips.hide()
 	l.tipAt.arm(l.tooltips.nextDeadline())
@@ -865,8 +868,9 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 	if colGroup == 0 && ok {
 		colGroup = hit.Group
 	}
-	// Motion carries nothing downstream but the slot/group it landed on:
-	// engine.Mouse only reads the pixels on a press.
+	l.engine.PointerAt(ev.XPixel, ev.YPixel)
+	// Motion carries nothing else downstream but the slot/group it landed
+	// on: engine.Mouse only reads the pixels on a press.
 	st := hitState{hit: hit, ok: ok, group: colGroup}
 	if ev.EventType == vaxis.EventMotion && l.haveLastHit && st == l.lastHit {
 		return
@@ -878,6 +882,7 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 	dChanged := l.drawers.onHoverGroups(groups, lay, cfg, now)
 	l.drawerAt.arm(l.drawers.nextDeadline())
 	l.engine.Mouse(core.Side(hit.Side), hit.Index, hit.Region, ev, ok)
+	l.hoverAt.arm(l.engine.HoverDue())
 	toggle := func(g *config.Group) func() {
 		return func() {
 			if lay.SetDrawerOpen(g.ID, !lay.DrawerOpen(g.ID)) {
@@ -886,7 +891,12 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 		}
 	}
 	if ev.EventType == vaxis.EventMotion {
-		l.tooltips.onHover(ev.XPixel, ev.Row, ev.YPixel, l.cellWidthPx(), lay, cfg, now)
+		if ok && l.engine.HoverMenu(core.Side(hit.Side), hit.Index) {
+			// the menu goes where the tooltip would
+			l.tooltips.hide()
+		} else {
+			l.tooltips.onHover(ev.XPixel, ev.Row, ev.YPixel, l.cellWidthPx(), lay, cfg, now)
+		}
 		l.tipAt.arm(l.tooltips.nextDeadline())
 		for _, gid := range groups {
 			if slices.Contains(prevGroups, gid) {
@@ -986,6 +996,7 @@ func (l *barLoop) reload(rl barReload) {
 	l.tipAt.stop()
 	l.fx.resetCaches()
 	l.b.menus.SetTheme(compileMenuTheme(next.Menus))
+	l.b.menus.SetSwitchOnHover(s.Menus.SwitchOnHover)
 	l.syncMargin()
 	l.fx.revFx, l.fx.revOn = loadRevealEffect(l.fx.set, s.FullscreenReveal.Val.Effect, l.log)
 	if layer, _ := l.revAnim.SyncEffect(l.fx.revOn, s.FullscreenReveal.Val.Duration.Go()); layer != "" {
@@ -994,6 +1005,7 @@ func (l *barLoop) reload(rl barReload) {
 	l.shaper.Configure(l.shaperOptions())
 	icon.ResetTheme()
 	l.engine.Reload(next)
+	l.hoverAt.arm(l.engine.HoverDue())
 	l.lay.Configure(l.w, s, next.Join)
 	l.syncLayout()
 	// Reseed the fresh slot tables with every runner's last output: kept
@@ -1197,6 +1209,11 @@ func (l *barLoop) loop(userSignals <-chan os.Signal, resumeCh <-chan ResumeEvent
 			l.runClicks(l.clicks.due(time.Now()))
 			l.clicksDone()
 			l.clickAt.arm(l.clicks.deadline())
+
+		case <-l.hoverAt.c:
+			l.hoverAt.t, l.hoverAt.c = nil, nil
+			l.engine.RunHovers(time.Now())
+			l.hoverAt.arm(l.engine.HoverDue())
 
 		case <-l.tipAt.c:
 			l.tipAt.t, l.tipAt.c = nil, nil

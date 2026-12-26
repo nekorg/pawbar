@@ -81,10 +81,10 @@ type desk struct {
 type deskBar struct {
 	d      *desk
 	output string
-	// menu says the bar has a menu up that outside clicks close. guarded by
-	// desk.mu
-	menu   bool
-	fsSent bool
+	// menu says the bar has a menu up, catch that a click outside it has to
+	// be caught. guarded by desk.mu
+	menu, catch bool
+	fsSent      bool
 
 	dismiss    func()
 	reveal     func(on bool, origin float64, snap bool)
@@ -109,8 +109,8 @@ func (c *deskBar) Pointer(on bool) {
 	}
 }
 
-func (c *deskBar) Menu(on bool) { c.d.setMenu(c, on) }
-func (c *deskBar) Dismiss()     { c.d.dismiss(c) }
+func (c *deskBar) Menu(on, catch bool) { c.d.setMenu(c, on, catch) }
+func (c *deskBar) Dismiss()            { c.d.dismiss(c) }
 
 // newDesk puts the pool and the catchers in host. persist says the shader
 // pipeline uses kitty's persist texture, which catchers that covered their
@@ -195,7 +195,7 @@ func (b *desk) join(output string, bar *deskBar) *deskBar {
 func (b *desk) leave(bar *deskBar) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	bar.menu = false
+	bar.menu, bar.catch = false, false
 	out := bar.output
 	delete(b.bars, bar)
 	if out != "" && !b.hasBarOnLocked(out) {
@@ -210,12 +210,12 @@ func (b *desk) leave(bar *deskBar) {
 }
 
 // setMenu records whether c has a menu up, and keeps the catchers on screen
-// exactly while any bar does.
-func (b *desk) setMenu(c *deskBar, on bool) {
+// exactly while any bar has one that needs them.
+func (b *desk) setMenu(c *deskBar, on, catch bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	was := c.menu
-	c.menu = on
+	c.menu, c.catch = on, catch
 	b.recomputeCatchersLocked()
 	if was && !on && c.output != "" {
 		if st := b.reveal[c.output]; st != nil && st.revealed && !st.pointerOnBar && !b.hasMenuOnLocked(c.output) {
@@ -246,7 +246,7 @@ func (b *desk) caught() {
 	var to []*deskBar
 	for bar := range b.bars {
 		if bar.menu {
-			bar.menu = false
+			bar.menu, bar.catch = false, false
 			to = append(to, bar)
 		}
 	}
@@ -277,6 +277,15 @@ func (b *desk) revealStateLocked(output string) *outputReveal {
 func (b *desk) anyMenuLocked() bool {
 	for bar := range b.bars {
 		if bar.menu {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *desk) anyCatchLocked() bool {
+	for bar := range b.bars {
+		if bar.catch {
 			return true
 		}
 	}
@@ -343,9 +352,9 @@ func (b *desk) syncFullscreenLocked() (fsOn, fsOff []*deskBar) {
 	return fsOn, fsOff
 }
 
-func (b *desk) desiredModeLocked(output string, anyMenu bool) menus.CatcherMode {
+func (b *desk) desiredModeLocked(output string, catch bool) menus.CatcherMode {
 	st := b.reveal[output]
-	if anyMenu {
+	if catch {
 		if st != nil && (st.fullscreen || st.revealed) {
 			return menus.CatcherCoverOverlay
 		}
@@ -373,14 +382,14 @@ func (b *desk) recomputeCatchersLocked() {
 	if b.setCatcherMode == nil {
 		return
 	}
-	anyMenu := b.anyMenuLocked()
+	catch := b.anyCatchLocked()
 	seen := make(map[string]struct{}, len(b.outputs)+len(b.reveal))
 	for _, out := range b.outputs {
 		if out == "" {
 			continue
 		}
 		seen[out] = struct{}{}
-		b.setCatcherMode(out, b.desiredModeLocked(out, anyMenu))
+		b.setCatcherMode(out, b.desiredModeLocked(out, catch))
 	}
 	for out := range b.reveal {
 		if out == "" {
@@ -390,7 +399,7 @@ func (b *desk) recomputeCatchersLocked() {
 			continue
 		}
 		seen[out] = struct{}{}
-		b.setCatcherMode(out, b.desiredModeLocked(out, anyMenu))
+		b.setCatcherMode(out, b.desiredModeLocked(out, catch))
 	}
 	for bar := range b.bars {
 		out := bar.output
@@ -401,7 +410,7 @@ func (b *desk) recomputeCatchersLocked() {
 			continue
 		}
 		seen[out] = struct{}{}
-		b.setCatcherMode(out, b.desiredModeLocked(out, anyMenu))
+		b.setCatcherMode(out, b.desiredModeLocked(out, catch))
 	}
 }
 

@@ -352,6 +352,9 @@ type MenuPool struct {
 	// monitor the pointer is on and one spare on each of the others; 0
 	// turns pooling off and every menu cold starts.
 	Max *int `yaml:"max"`
+	// SwitchOnHover moves a menu that was clicked open to whichever module
+	// the pointer goes to.
+	SwitchOnHover bool `yaml:"switch_on_hover"`
 }
 
 // PoolMax is max as the pool wants it: negative for the automatic spread.

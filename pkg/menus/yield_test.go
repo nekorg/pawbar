@@ -25,6 +25,9 @@ type panelLink struct {
 	opened   []string
 	menu     []bool
 	stuck    bool
+	passive  []bool
+	focus    int
+	catch    []bool
 }
 
 func (l *panelLink) Acquire() (*Conn, error) {
@@ -45,6 +48,9 @@ func (l *panelLink) Acquire() (*Conn, error) {
 			switch m.Type {
 			case wire.MsgOpen:
 				l.opened = append(l.opened, m.Kind)
+				l.passive = append(l.passive, m.Passive)
+			case wire.MsgFocus:
+				l.focus++
 			case wire.MsgClose:
 				if m.Keep {
 					l.kept++
@@ -65,9 +71,10 @@ func (l *panelLink) Acquire() (*Conn, error) {
 }
 func (l *panelLink) Pointer(bool) {}
 func (l *panelLink) Dismiss()     {}
-func (l *panelLink) Menu(on bool) {
+func (l *panelLink) Menu(on, catch bool) {
 	l.mu.Lock()
 	l.menu = append(l.menu, on)
+	l.catch = append(l.catch, catch)
 	l.mu.Unlock()
 }
 

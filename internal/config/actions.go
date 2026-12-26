@@ -29,6 +29,7 @@ var onKeys = append(append(append([]string{}, module.Buttons...), module.MultiCl
 //	left: { set: compact }         # toggle a state
 //	left: { cycle: [compact, full] }
 //	left: [toggle-mute, {notify: done}]   # several actions
+//	hover: { verb: menu, delay: 400ms }
 func parseOn(n ast.Node, path string, issues *Issues) map[string][]module.Action {
 	if yamlx.IsNull(n) {
 		return nil
@@ -54,6 +55,9 @@ func parseOn(n ast.Node, path string, issues *Issues) map[string][]module.Action
 			continue
 		}
 		acts := parseActions(v, path+"."+btn, issues)
+		if btn != "hover" && slices.ContainsFunc(acts, func(a module.Action) bool { return a.Delay != nil }) {
+			issues.add(path+"."+btn, v, "only hover bindings take a delay")
+		}
 		if len(acts) > 0 {
 			out[btn] = acts
 		}
@@ -79,7 +83,7 @@ func parseActions(n ast.Node, path string, issues *Issues) []module.Action {
 	}
 }
 
-var actionKeys = []string{"verb", "args", "run", "notify", "set", "cycle"}
+var actionKeys = []string{"verb", "args", "run", "notify", "set", "cycle", "delay"}
 
 func parseAction(n ast.Node, path string, issues *Issues) (module.Action, bool) {
 	var a module.Action
@@ -136,6 +140,15 @@ func parseAction(n ast.Node, path string, issues *Issues) (module.Action, bool) 
 					issues.add(path, v, "bad cycle: %s", yamlErr(err))
 				}
 				primaries++
+			case "delay":
+				var d module.Duration
+				if err := yamlx.Decode(v, &d); err != nil {
+					issues.add(path, v, "bad delay: %s", yamlErr(err))
+				} else if d < 0 {
+					issues.add(path, v, "delay cannot be negative")
+				} else {
+					a.Delay = &d
+				}
 			}
 		}
 		if primaries != 1 {

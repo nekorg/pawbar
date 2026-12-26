@@ -70,6 +70,10 @@ type Action struct {
 	Notify string   // notify-send a message
 	Set    string   // toggle a user-defined state
 	Cycle  []string // cycle through user-defined states (off -> [0] -> [1] -> ... -> off)
+
+	// Delay is how long the pointer rests before a hover action runs, nil
+	// for the default.
+	Delay *Duration
 }
 
 // Kind describes a placeholder's value type, for documentation and spec
@@ -98,6 +102,8 @@ type VerbDef struct {
 	Doc  string
 	// Smooth verbs take fractions of a step, see VerbArgs.Steps.
 	Smooth bool
+	// Menu verbs open a menu, see Menu.
+	Menu bool
 }
 
 // VerbArgs carries the invocation context of a verb.
@@ -110,6 +116,8 @@ type VerbArgs struct {
 	// high resolution wheel scrolls a fraction at a time. 0 means 1, and
 	// it is always 0 for verbs that are not smooth.
 	Steps float64
+	// Hover says the pointer resting on the module ran this, not a click.
+	Hover bool
 }
 
 // StepCount is Steps with 0 read as 1.
@@ -121,7 +129,9 @@ func (a VerbArgs) StepCount() float64 {
 }
 
 // Anchor is where a menu opened by this verb should go.
-func (a VerbArgs) Anchor() menu.Anchor { return menu.Anchor{XPixel: a.XPixel, YPixel: a.YPixel} }
+func (a VerbArgs) Anchor() menu.Anchor {
+	return menu.Anchor{XPixel: a.XPixel, YPixel: a.YPixel, Hover: a.Hover}
+}
 
 // Def is a module's complete registration: identity, constructor, and the
 // static metadata (options, states, placeholders, verbs, defaults) that

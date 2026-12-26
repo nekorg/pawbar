@@ -14,6 +14,9 @@ package menu
 // physical pixels, as delivered by SGR-pixels mouse events on the bar.
 type Anchor struct {
 	XPixel, YPixel int
+	// Hover opens the menu without the keyboard and closes it once the
+	// pointer leaves both it and the module, unless the module is clicked.
+	Hover bool
 }
 
 // Toggle is the check mark an [Item] draws in its gutter.

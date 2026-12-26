@@ -94,7 +94,12 @@ type Session struct {
 
 	themeMu sync.Mutex
 	theme   wire.MenuTheme
+	// passive panels never get the keyboard. A menu's can stop being one,
+	// so focusMu covers it together with the reconfigure that applies it.
+	focusMu sync.Mutex
 	passive bool
+	// inside is whether the pointer is on the panel; hostLoop's
+	inside  bool
 	fx      *effects.Set
 	painter *effects.Painter
 	// this open's effect instances, see DrawThemeEffects
@@ -199,7 +204,7 @@ func (s *Session) SetBackdrop(active bool, alpha float64) {
 // Render flushes the current frame. The first call also reveals the
 // panel: it was rendered off-screen at its target size, so a single
 // panel-reconfigure slides it on-screen already sized and painted (no
-// blank flash) and grants it keyboard focus.
+// blank flash) and grants it keyboard focus, unless it was only hovered.
 func (s *Session) Render() {
 	s.vx.Render()
 	if !s.revealed.Load() {
@@ -231,6 +236,8 @@ func (s *Session) sync() {
 // revealing grants focus, so a warmed menu behaves exactly like one opened
 // exclusive.
 func (s *Session) reveal(x, y int) {
+	s.focusMu.Lock()
+	defer s.focusMu.Unlock()
 	focus := katnip.FocusExclusive
 	if s.passive {
 		focus = katnip.FocusNotAllowed
@@ -239,6 +246,46 @@ func (s *Session) reveal(x, y int) {
 	if err != nil {
 		logging.Log.Warn().Msgf("menus: reveal failed: %v", err)
 	}
+}
+
+// takeKeyboard gives a passive panel the keyboard. One still off-screen gets
+// it from its reveal.
+func (s *Session) takeKeyboard() {
+	s.focusMu.Lock()
+	defer s.focusMu.Unlock()
+	if !s.passive {
+		return
+	}
+	s.passive = false
+	if !s.revealed.Load() {
+		return
+	}
+	if err := s.p.Configure(katnip.WithFocus(katnip.FocusExclusive)); err != nil {
+		logging.Log.Warn().Msgf("menus: taking the keyboard failed: %v", err)
+	}
+}
+
+// trackPointer tells the bar when the pointer comes onto the panel or leaves
+// it. A drag that wanders off still belongs to the panel.
+func (s *Session) trackPointer(ev vaxis.Mouse) {
+	in := true
+	switch {
+	case ev.EventType == vaxis.EventLeave:
+		in = false
+	case ev.Outside && ev.EventType == vaxis.EventMotion && ev.Button != vaxis.MouseNoButton:
+		return
+	case ev.Outside:
+		in = false
+	}
+	if in == s.inside {
+		return
+	}
+	s.inside = in
+	t := wire.MsgPointerOut
+	if in {
+		t = wire.MsgPointerIn
+	}
+	_ = s.Send(wire.Msg{Type: t})
 }
 
 // finish stops the host loop and waits for it to hand the event stream back.
@@ -280,7 +327,7 @@ func (s *Session) park() {
 }
 
 // hold empties the panel for the next menu but leaves it where it is, with
-// the keyboard. Empty, because kitty stretches old images over a resize.
+// the keyboard if it had it. Empty, because kitty stretches old images over a resize.
 func (s *Session) hold() {
 	if s.painter != nil {
 		s.painter.SetBackdrop(false, 1.0)
@@ -294,15 +341,22 @@ func (s *Session) hold() {
 
 // takeOver moves a held panel to this session's place at cols x rows, in one
 // reconfigure, and reports whether its size changes.
-func (s *Session) takeOver(cols, rows int) bool {
+func (s *Session) takeOver(cols, rows int, wasPassive bool) bool {
 	s.revealed.Store(true)
 	geo := s.Geometry()
-	at := katnip.WithPosition(geo.PanelX, geo.PanelY)
+	opts := []katnip.Option{katnip.WithPosition(geo.PanelX, geo.PanelY)}
+	if s.passive != wasPassive {
+		focus := katnip.FocusExclusive
+		if s.passive {
+			focus = katnip.FocusNotAllowed
+		}
+		opts = append(opts, katnip.WithFocus(focus))
+	}
 	if c, r := s.vx.Window().Size(); c == cols && r == rows && !s.insetStale() {
-		_ = s.p.Configure(at)
+		_ = s.p.Configure(opts...)
 		return false
 	}
-	s.sizePanel(cols, rows, at)
+	s.sizePanel(cols, rows, opts...)
 	return true
 }
 
@@ -603,7 +657,7 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 		if open.Cols > 0 && open.Rows > 0 {
 			resizing := false
 			if held != nil {
-				resizing = s.takeOver(open.Cols, open.Rows)
+				resizing = s.takeOver(open.Cols, open.Rows, held.passive)
 			} else if c, r := vx.Window().Size(); c != open.Cols || r != open.Rows || s.insetStale() {
 				s.sizePanel(open.Cols, open.Rows)
 				resizing = true
@@ -680,6 +734,8 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 				if ev.EventType == vaxis.EventPress && ev.Keycode == vaxis.KeyEsc {
 					return
 				}
+			case vaxis.Mouse:
+				s.trackPointer(ev)
 			case vaxis.FocusIn:
 				s.focused = true
 				_ = s.Send(wire.Msg{Type: wire.MsgFocusGained})
@@ -709,6 +765,10 @@ func (s *Session) hostLoop(vx *vaxis.Vaxis, ctrl <-chan wire.Msg) {
 			if m.Type == wire.MsgClose {
 				s.keep = m.Keep
 				return
+			}
+			if m.Type == wire.MsgFocus {
+				s.takeKeyboard()
+				continue
 			}
 			if m.Geo != nil {
 				oldGeo := s.Geometry()

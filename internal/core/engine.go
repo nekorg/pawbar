@@ -59,6 +59,7 @@ type Engine struct {
 	hover       *runner
 	hoverRegion string
 	pressed     *runner
+	hovers      hovers
 
 	// read by runners; swapped via SetEffects or ApplyEffects
 	effects     atomic.Pointer[effects.Set]
@@ -76,6 +77,11 @@ type Env struct {
 	// instances apart for toggling; spawn runs blocking work off the
 	// module goroutine.
 	Menus func(owner any, spawn func(func())) menu.Menus
+	// MenuUp is who owns the open menu, nil for nobody, and whether it
+	// stays open without the pointer.
+	MenuUp func() (owner any, stays bool)
+	// PointerOn says which menu owner the pointer is on, nil for none.
+	PointerOn func(owner any)
 	// Monitor returns the bar's monitor as it is now.
 	Monitor func() module.Monitor
 	// IconBox backs module.CtxCore.IconBox; called from runner goroutines.
@@ -178,6 +184,7 @@ func New(bar *config.Bar, log zerolog.Logger, env Env) *Engine {
 		f := bar.Settings.Font
 		e.barFont.Store(&f)
 	}
+	e.hovers.switching = bar.Settings.Menus.SwitchOnHover
 	e.rows.Store(int32(max(bar.Settings.Layout.Rows, 1)))
 	e.pixelLayout.Store(bar.Settings.Text.Rasterize.PixelLayout())
 	build := func(side Side, insts []*config.Instance) []*runner {
@@ -366,6 +373,8 @@ func (e *Engine) PointerLeft() {
 func (e *Engine) clearPointer(r *runner) {
 	if e.hover == r {
 		e.hover, e.hoverRegion = nil, ""
+		e.hovers.waiting = nil
+		e.pointerOn(nil)
 	}
 	if e.pressed == r {
 		e.pressed = nil
@@ -379,6 +388,7 @@ func (e *Engine) Mouse(side Side, idx int, region string, ev vaxis.Mouse, hitOK 
 	if hitOK {
 		cur = e.runnerAt(side, idx)
 	}
+	e.PointerAt(ev.XPixel, ev.YPixel)
 	e.setHover(cur, region)
 	if cur == nil || cur.broken.Load() {
 		return
@@ -395,6 +405,7 @@ func (e *Engine) Mouse(side Side, idx int, region string, ev vaxis.Mouse, hitOK 
 			e.scroll(cur, btn, region, ev.Col, ev.XPixel, ev.YPixel, 0, 1)
 			return
 		}
+		e.hovers.dropMenus()
 		// bindings fire from Click, once the click is known to be one
 		e.setPressed(cur, true)
 		e.postMouse(cur, ev, btn, "press", region)
@@ -412,6 +423,10 @@ func (e *Engine) setHover(cur *runner, region string) {
 		return
 	}
 	e.hover, e.hoverRegion = cur, region
+	if prev != cur {
+		e.hovers.waiting = nil
+		e.pointerOn(cur)
+	}
 
 	if prev != nil && prev != cur {
 		if e.pressed == prev {
@@ -436,7 +451,7 @@ func (e *Engine) setHover(cur *runner, region string) {
 			}
 		})
 		if entered {
-			e.runActions(cur, "hover", region, 0, 0)
+			e.startHover(cur, region)
 		}
 	}
 }

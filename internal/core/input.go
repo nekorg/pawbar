@@ -17,7 +17,11 @@ func (e *Engine) Click(side Side, idx int, region, key string, x, y int) {
 	if r == nil || r.broken.Load() {
 		return
 	}
-	e.runActions(r, key, region, x, y)
+	acts := r.in().On[key]
+	if _, ok := menuAction(r.in().Def, acts); ok {
+		e.hovers.menuKey = key
+	}
+	e.runActions(r, acts, module.VerbArgs{Region: region, XPixel: x, YPixel: y})
 }
 
 // SlotBinds reports whether the slot has bindings for key.
@@ -92,7 +96,7 @@ func (e *Engine) runScroll(r *runner, btn string, a scrollAmount) {
 			continue
 		}
 		for range a.whole {
-			e.runAction(r, act, region, a.x, a.y)
+			e.runAction(r, act, module.VerbArgs{Region: region, XPixel: a.x, YPixel: a.y})
 		}
 	}
 	if r.hooks.Mouse != nil {
@@ -103,11 +107,13 @@ func (e *Engine) runScroll(r *runner, btn string, a scrollAmount) {
 	}
 }
 
-func smoothVerb(def module.Def, name string) bool {
+func smoothVerb(def module.Def, name string) bool { return verbDef(def, name).Smooth }
+
+func verbDef(def module.Def, name string) module.VerbDef {
 	for _, v := range def.Verbs {
 		if v.Name == name {
-			return v.Smooth
+			return v
 		}
 	}
-	return false
+	return module.VerbDef{}
 }

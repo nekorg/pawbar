@@ -21,7 +21,7 @@ func init() {
 		Name:     "sessioncontrols",
 		Doc:      "session menu launcher (lock, logout, shutdown, ...)",
 		Defaults: defaults,
-	}, module.Verb("menu", "open the session menu at the pointer", (*scModule).menu))
+	}, module.Verb("menu", "open the session menu at the pointer", (*scModule).menu, module.Menu))
 }
 
 type scModule struct {

@@ -30,5 +30,5 @@ func init() {
 		Name:     "clock",
 		Doc:      "wall-clock date/time",
 		Defaults: defaults,
-	}, module.Verb("calendar", "open the calendar menu at the pointer", (*clockModule).calendar))
+	}, module.Verb("calendar", "open the calendar menu at the pointer", (*clockModule).calendar, module.Menu))
 }

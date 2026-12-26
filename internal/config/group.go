@@ -148,6 +148,9 @@ func validateGroupActions(on map[string][]module.Action, hasDrawer bool, path st
 	for btn, acts := range on {
 		p := path + ".on." + btn
 		for _, a := range acts {
+			if btn == "hover" && a.Delay != nil {
+				issues.add(p, n, "group hover bindings don't take a delay")
+			}
 			switch {
 			case a.Verb != "":
 				if a.Verb == "toggle-drawer" && hasDrawer {

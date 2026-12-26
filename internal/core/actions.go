@@ -46,17 +46,15 @@ func RunGroupActions(acts []module.Action, log zerolog.Logger, toggleDrawer func
 	}
 }
 
-// runActions executes the config `on:` bindings for a button (or "hover")
-// on the target runner. x/y are the pointer position in pixels, zero for
-// non-pointer invocations.
-func (e *Engine) runActions(r *runner, button, region string, x, y int) {
-	acts := r.in().On[button]
+// runActions executes acts on the target runner. at is where the pointer is
+// and how it got them to run; each verb gets it with its own Args.
+func (e *Engine) runActions(r *runner, acts []module.Action, at module.VerbArgs) {
 	if len(acts) == 0 {
 		return
 	}
 	r.post(func() {
 		for _, a := range acts {
-			e.runAction(r, a, region, x, y)
+			e.runAction(r, a, at)
 		}
 	})
 }
@@ -78,10 +76,11 @@ func (e *Engine) runActionsOff(r *runner) {
 }
 
 // runAction executes one action on the runner goroutine.
-func (e *Engine) runAction(r *runner, a module.Action, region string, x, y int) {
+func (e *Engine) runAction(r *runner, a module.Action, at module.VerbArgs) {
 	switch {
 	case a.Verb != "":
-		e.runVerb(r, a, module.VerbArgs{Args: a.Args, Region: region, XPixel: x, YPixel: y})
+		at.Args = a.Args
+		e.runVerb(r, a, at)
 
 	case len(a.Run) > 0:
 		argv := a.Run

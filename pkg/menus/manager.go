@@ -56,8 +56,9 @@ type owner struct {
 }
 
 // openRoot serializes menu switching. It returns the new root handle,
-// or nil when the request toggled the open menu closed (or was
-// debounced against a just-closed one, or menus are disabled).
+// or nil when the request toggled the open menu closed, only kept a hovered
+// one open, came from a hover that no longer counts, was debounced against
+// a just-closed menu, or menus are disabled.
 func (m *Menus) openRoot(o owner, name string, at menu.Anchor, wCells, hCells int, autoClose bool) (*Handle, error) {
 	m.CloseTooltip()
 	if m.disabled.Load() {
@@ -67,10 +68,31 @@ func (m *Menus) openRoot(o owner, name string, at menu.Anchor, wCells, hCells in
 	m.mu.Lock()
 	cur := m.current
 	same := cur != nil && cur.owner == o
+	stays := !at.Hover
+	if at.Hover && m.over != o.id {
+		// the pointer moved on before the module got here
+		m.mu.Unlock()
+		return nil, nil
+	}
 	if cur != nil {
+		curStays := cur.staysOpen()
+		if cur.gone() && (at.Hover || !curStays) {
+			// on its way out by itself, not something to toggle or keep
+			same = false
+		} else if at.Hover {
+			if same || curStays && !m.switching {
+				m.mu.Unlock()
+				return nil, nil
+			}
+			stays = curStays
+		} else if same && !curStays {
+			m.mu.Unlock()
+			cur.keepOpen()
+			return nil, nil
+		}
 		m.current = nil
 	}
-	debounced := cur == nil && m.lastClosed == o && time.Since(m.lastClosedAt) < toggleDebounce
+	debounced := !at.Hover && cur == nil && m.lastClosed == o && time.Since(m.lastClosedAt) < toggleDebounce
 	m.mu.Unlock()
 
 	// Tearing the old menu down and getting a panel for the new one are both
@@ -95,7 +117,7 @@ func (m *Menus) openRoot(o owner, name string, at menu.Anchor, wCells, hCells in
 		}
 	}
 	_, _, geo := m.clampRoot(at, wCells, hCells)
-	t := &tree{m: m, owner: o, autoClose: autoClose, focused: make(map[*Handle]bool)}
+	t := &tree{m: m, owner: o, autoClose: autoClose, stays: stays, focused: make(map[*Handle]bool), inside: make(map[*Handle]bool)}
 	h, err := t.spawn(p, name, wCells, hCells, 0, geo)
 	if err != nil {
 		p.Release(false)
@@ -106,6 +128,7 @@ func (m *Menus) openRoot(o owner, name string, at menu.Anchor, wCells, hCells in
 	m.mu.Lock()
 	raced := m.current
 	m.current = t
+	t.setOver(m.over == o.id)
 	m.mu.Unlock()
 	if raced != nil {
 		// Two modules opened a menu at once. Whoever got here last is the one
@@ -116,8 +139,8 @@ func (m *Menus) openRoot(o owner, name string, at menu.Anchor, wCells, hCells in
 	return h, nil
 }
 
-// syncMenu tells the other bars whether this one has a menu up that outside
-// clicks should close, which is what puts the catchers on screen.
+// syncMenu tells the desk whether this bar has a menu up, and whether outside
+// clicks should close it, which is what puts the catchers on screen.
 func (m *Menus) syncMenu() {
 	m.syncMu.Lock()
 	defer m.syncMu.Unlock()
@@ -125,9 +148,10 @@ func (m *Menus) syncMenu() {
 	t := m.current
 	m.mu.Unlock()
 	on := t != nil && t.dismissable()
-	if on != m.menuOn {
-		m.menuOn = on
-		m.link.Menu(on)
+	catch := on && t.staysOpen()
+	if on != m.menuOn || catch != m.catchOn {
+		m.menuOn, m.catchOn = on, catch
+		m.link.Menu(on, catch)
 	}
 }
 
@@ -150,8 +174,10 @@ func (m *Menus) noteClosed(t *tree) {
 	if m.current == t {
 		m.current = nil
 	}
-	m.lastClosed = t.owner
-	m.lastClosedAt = time.Now()
+	if t.staysOpen() {
+		m.lastClosed = t.owner
+		m.lastClosedAt = time.Now()
+	}
 	m.mu.Unlock()
 	if !t.yielded() {
 		m.syncMenu()
@@ -172,6 +198,13 @@ type tree struct {
 	focused       map[*Handle]bool
 	focusTimer    *time.Timer
 	suppressUntil time.Time
+
+	// stays is false for a hovered menu nobody clicked: it closes when the
+	// pointer is neither on its module (over) nor on a panel (inside)
+	stays      bool
+	over       bool
+	inside     map[*Handle]bool
+	leaveTimer *time.Timer
 }
 
 // spawn assigns an acquired panel a menu (kind, size, placement) via MsgOpen
@@ -201,7 +234,7 @@ func (t *tree) spawn(p *Conn, kind string, wCells, hCells, subRow int, geo wire.
 		subRow: subRow,
 	}
 	theme := t.m.currentTheme()
-	if err := h.Send(wire.Msg{Type: wire.MsgOpen, Kind: kind, Geo: &geo, Theme: &theme, Cols: wCells, Rows: hCells}); err != nil {
+	if err := h.Send(wire.Msg{Type: wire.MsgOpen, Kind: kind, Passive: !t.stays, Geo: &geo, Theme: &theme, Cols: wCells, Rows: hCells}); err != nil {
 		logging.Log.Warn().Msgf("menus: sending open: %v", err)
 	}
 	t.panels = append(t.panels, h)
@@ -249,6 +282,9 @@ func (t *tree) end(yielding bool) ([]*Handle, bool) {
 	if t.focusTimer != nil {
 		t.focusTimer.Stop()
 	}
+	if t.leaveTimer != nil {
+		t.leaveTimer.Stop()
+	}
 	return append([]*Handle(nil), t.panels...), true
 }
 
@@ -287,6 +323,7 @@ func (t *tree) closeBelow(h *Handle) {
 	}
 	deeper := append([]*Handle(nil), t.panels[idx+1:]...)
 	t.panels = t.panels[:idx+1]
+	t.forgetPointer(deeper...)
 	t.suppressUntil = time.Now().Add(2 * focusGrace)
 	t.mu.Unlock()
 
@@ -368,6 +405,7 @@ func (t *tree) panelExited(h *Handle) {
 	}
 	deeper := append([]*Handle(nil), t.panels[idx+1:]...)
 	t.panels = t.panels[:idx]
+	t.forgetPointer(append(deeper, h)...)
 	t.suppressUntil = time.Now().Add(2 * focusGrace)
 	t.mu.Unlock()
 
@@ -567,6 +605,10 @@ func (h *Handle) read() {
 			h.tree.focusGained(h)
 		case wire.MsgFocusLost:
 			h.tree.focusLost(h)
+		case wire.MsgPointerIn:
+			h.tree.setInside(h, true)
+		case wire.MsgPointerOut:
+			h.tree.setInside(h, false)
 		case wire.MsgResized:
 			h.geoMu.Lock()
 			if m.Geo != nil {

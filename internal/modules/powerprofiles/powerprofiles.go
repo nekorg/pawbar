@@ -26,7 +26,7 @@ func init() {
 		Defaults: defaults,
 	},
 		module.Verb("toggle", "cycle performance, power-saver, balanced", (*ppModule).toggle),
-		module.Verb("menu", "open the power profile menu at the pointer", (*ppModule).menu),
+		module.Verb("menu", "open the power profile menu at the pointer", (*ppModule).menu, module.Menu),
 	)
 }
 

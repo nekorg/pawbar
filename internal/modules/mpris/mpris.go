@@ -29,7 +29,7 @@ func init() {
 	},
 		module.Verb("play-pause", "toggle playback on the active player", (*mprisModule).playPause),
 		module.Verb("raise", "bring the active player's user interface to the front", (*mprisModule).raise),
-		module.Verb("menu", "open the player menu at the pointer", (*mprisModule).menu),
+		module.Verb("menu", "open the player menu at the pointer", (*mprisModule).menu, module.Menu),
 	)
 }
 

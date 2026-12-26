@@ -19,6 +19,7 @@ const (
 	MsgClose                 // exit now
 	MsgOpen                  // become Kind, size to Cols x Rows, reveal at Geo
 	MsgPlace                 // move to Geo; sent when what this panel hangs off moved or resized
+	MsgFocus                 // take the keyboard after a Passive open
 
 	// child -> parent
 	MsgClicked       // item activated (click or Enter)
@@ -30,6 +31,8 @@ const (
 	MsgResized       // panel resized itself; Geo carries the new position/size
 	MsgReady         // host is warm (mapped off-screen) and awaiting MsgOpen
 	MsgClosed        // menu is done and the host has parked itself warm again
+	MsgPointerIn     // pointer came onto the panel
+	MsgPointerOut    // pointer left the panel, any drag from it included
 
 	// parent -> catcher. the catcher answers clicks with MsgClicked and
 	// strip pointer transitions with MsgStripHover / MsgStripLeave.
@@ -192,7 +195,7 @@ func (p Pad) HasPx() bool { return p.PxTop > 0 || p.PxRight > 0 || p.PxBottom > 
 type Msg struct {
 	Type       MsgType
 	Kind       string // menu renderer to run (MsgOpen)
-	Passive    bool   // reveal with focus-policy=not-allowed (tooltips)
+	Passive    bool   // reveal with focus-policy=not-allowed (tooltips, hovered menus)
 	Keep       bool   // stay on screen for the next menu (MsgClose)
 	Items      []Item
 	Tooltip    *TooltipData

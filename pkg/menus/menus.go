@@ -40,8 +40,9 @@ type Link interface {
 	Acquire() (*Conn, error)
 	// Pointer reports the pointer entering or leaving this bar.
 	Pointer(on bool)
-	// Menu reports whether this bar has a menu outside clicks should close.
-	Menu(on bool)
+	// Menu reports whether this bar has a menu up, and whether a click
+	// outside it has to be caught to close it.
+	Menu(on, catch bool)
 	// Dismiss tells the other bars this one was clicked.
 	Dismiss()
 }
@@ -58,11 +59,15 @@ type Menus struct {
 	lastClosedAt time.Time
 	// pressed is the menu that was open when a click on the bar began
 	pressed *tree
+	// over is the menu owner the pointer is on, nil for none
+	over any
+	// switching lets a hovered module take over a menu that stays open
+	switching bool
 
 	// syncMu makes reading the menu state and reporting it one step, so two
 	// racing reports cannot leave a stale state as the last word
-	syncMu sync.Mutex
-	menuOn bool
+	syncMu          sync.Mutex
+	menuOn, catchOn bool
 
 	themeMu sync.RWMutex
 	theme   wire.MenuTheme
@@ -110,7 +115,8 @@ func (m *Menus) BarPressed(held bool) {
 	m.link.Dismiss()
 	m.mu.Lock()
 	m.pressed = nil
-	if held {
+	// a hovered menu goes when the pointer does, whatever gets clicked
+	if held && m.current != nil && m.current.staysOpen() {
 		m.pressed = m.current
 	}
 	m.mu.Unlock()

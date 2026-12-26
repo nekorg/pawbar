@@ -157,6 +157,7 @@ func (e *Engine) Reload(bar *config.Bar) {
 	} else {
 		e.barFont.Store(nil)
 	}
+	e.hovers.switching = bar.Settings.Menus.SwitchOnHover
 	e.rows.Store(int32(max(bar.Settings.Layout.Rows, 1)))
 	e.pixelLayout.Store(bar.Settings.Text.Rasterize.PixelLayout())
 	newInsts := [3][]*config.Instance{bar.Left, bar.Middle, bar.Right}

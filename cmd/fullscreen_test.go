@@ -212,7 +212,7 @@ func TestBrokerFullscreenRevealWMMode(t *testing.T) {
 	h.expectNoMsg(t, "HDMI-A-1", 90*time.Millisecond)
 
 	// open menu on HDMI-A-1 -> overlay cover on fullscreen output, top cover on normal output
-	h.b.setMenu(h.bars["HDMI-A-1"].bar, true)
+	h.b.setMenu(h.bars["HDMI-A-1"].bar, true, true)
 	if got := h.mode("HDMI-A-1"); got != menus.CatcherCoverOverlay {
 		t.Fatalf("HDMI-A-1 mode = %v, want CatcherCoverOverlay", got)
 	}
@@ -311,12 +311,17 @@ func TestBrokerFullscreenRevealFallbackMode(t *testing.T) {
 		t.Fatalf("got %+v, want MsgReveal On=true Origin=0.4", m)
 	}
 	h.b.pointerChanged("DP-1", true)
-	h.b.setMenu(h.bars["DP-1"].bar, true)
+	// a hovered menu holds the bar up but must not eat clicks
+	h.b.setMenu(h.bars["DP-1"].bar, true, false)
+	if got := h.mode("DP-1"); got != menus.CatcherParkedOverlay {
+		t.Fatalf("DP-1 mode = %v, want CatcherParkedOverlay", got)
+	}
+	h.b.setMenu(h.bars["DP-1"].bar, true, true)
 	if got := h.mode("DP-1"); got != menus.CatcherCoverOverlay {
 		t.Fatalf("DP-1 mode = %v, want CatcherCoverOverlay", got)
 	}
 	h.b.pointerChanged("DP-1", false)
-	h.b.setMenu(h.bars["DP-1"].bar, false)
+	h.b.setMenu(h.bars["DP-1"].bar, false, false)
 	m = h.waitMsg(t, "DP-1", 200*time.Millisecond)
 	if m.Type != deskMsgReveal || m.On {
 		t.Fatalf("got %+v, want MsgReveal On=false after menu close", m)

@@ -130,6 +130,10 @@ type VerbOption func(*VerbDef)
 // calls it with the distance moved instead of whole steps.
 func Smooth(d *VerbDef) { d.Smooth = true }
 
+// Menu marks a verb that opens a menu. Hovering waits a moment before it
+// runs one, and bar.menus.switch_on_hover can switch to it.
+func Menu(d *VerbDef) { d.Menu = true }
+
 // Define registers a module. newFn returns a fresh instance; the options,
 // placeholder and hook metadata come from its type. Call it from init.
 func Define[M Module[O, D], O, D any](newFn func() M, def Def, verbs ...BoundVerb[M]) {

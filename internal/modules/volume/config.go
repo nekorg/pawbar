@@ -43,6 +43,6 @@ func init() {
 		module.Verb("toggle-mute", "mute/unmute the default sink", (*volumeModule).toggleMute),
 		module.Verb("volume-up", "raise volume by `step`", (*volumeModule).volumeUp, module.Smooth),
 		module.Verb("volume-down", "lower volume by `step`", (*volumeModule).volumeDown, module.Smooth),
-		module.Verb("sink-menu", "open the output-device picker", (*volumeModule).sinkMenu),
+		module.Verb("sink-menu", "open the output-device picker", (*volumeModule).sinkMenu, module.Menu),
 	)
 }

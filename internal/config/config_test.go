@@ -733,3 +733,29 @@ func TestFullscreenRevealConfig(t *testing.T) {
 		}
 	})
 }
+
+func TestHoverDelay(t *testing.T) {
+	bar, issues := compileString(t, `
+bar: { menus: { switch_on_hover: true } }
+left:
+  - tvolume: { on: { hover: { verb: toggle-mute, delay: 400ms } } }
+`)
+	if len(issues) != 0 {
+		t.Fatal(issues.Err())
+	}
+	if d := bar.Left[0].On["hover"][0].Delay; d == nil || d.Go() != 400*time.Millisecond {
+		t.Errorf("delay = %v", d)
+	}
+	if !bar.Settings.Menus.SwitchOnHover {
+		t.Error("switch_on_hover is off")
+	}
+	for _, src := range []string{
+		"left: [{tvolume: {on: {left: {verb: toggle-mute, delay: 1s}}}}]",
+		"left: [{tvolume: {on: {hover: {verb: toggle-mute, delay: -1s}}}}]",
+		"left: [{group: {on: {hover: {run: true, delay: 1s}}, modules: [tclock]}}]",
+	} {
+		if _, issues := compileString(t, src); len(issues) != 1 || !strings.Contains(issues.Err().Error(), "delay") {
+			t.Errorf("%s: %v", src, issues.Err())
+		}
+	}
+}

@@ -19,9 +19,9 @@ func (l *countingLink) Acquire() (*Conn, error) {
 	l.acquired++
 	return nil, errors.New("no panels here")
 }
-func (l *countingLink) Pointer(bool) {}
-func (l *countingLink) Menu(bool)    {}
-func (l *countingLink) Dismiss()     {}
+func (l *countingLink) Pointer(bool)    {}
+func (l *countingLink) Menu(bool, bool) {}
+func (l *countingLink) Dismiss()        {}
 
 func TestDisabledMenusOpenNothing(t *testing.T) {
 	l := &countingLink{}
