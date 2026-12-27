@@ -2,7 +2,9 @@
 prev:
   text: 'FAQ'
   link: '/docs/faq'
-next: false
+next:
+  text: 'Writing a plugin'
+  link: '/docs/writing-a-plugin'
 ---
 # Writing a module
 
@@ -12,6 +14,9 @@ runs every module on a goroutine it owns and calls you one thing at a
 time. You write the part that knows how to ask the system a question, and
 pawbar does the styling, layout, states, bindings, hot reload and error
 reporting. That's the deal. It is a pretty good deal.
+
+If you would rather not write Go, or not ask us first, write a
+[plugin](/docs/writing-a-plugin).
 
 This page builds a complete module, a pomodoro timer, then covers the rest
 of the SDK.

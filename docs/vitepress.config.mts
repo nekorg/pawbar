@@ -101,6 +101,10 @@ export default defineConfig({
         link: '/docs/effects',
       },
       {
+        text: 'Plugins',
+        link: '/docs/plugins',
+      },
+      {
         text: 'CLI',
         link: '/docs/cli',
       },
@@ -112,6 +116,8 @@ export default defineConfig({
         text: 'Developing',
         items: [
           { text: 'Writing a module', link: '/docs/writing-a-module' },
+          { text: 'Writing a plugin', link: '/docs/writing-a-plugin' },
+          { text: 'Plugin protocol', link: '/docs/plugin-protocol' },
         ]
       },
     ],

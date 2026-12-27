@@ -3,8 +3,8 @@ prev:
   text: 'Modules'
   link: '/docs/modules'
 next:
-  text: 'CLI'
-  link: '/docs/cli'
+  text: 'Plugins'
+  link: '/docs/plugins'
 ---
 # Shader effects
 

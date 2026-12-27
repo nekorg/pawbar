@@ -6,9 +6,8 @@ next:
 # Configuration
 
 One yaml file, hot-reloaded, with every problem reported at its line and
-column. No templating language, no plugin manager, no "just source this
-lua file". You write what you want different from the defaults and leave
-the rest alone.
+column. No templating language, no "just source this lua file". You write
+what you want different from the defaults and leave the rest alone.
 
 pawbar reads `$XDG_CONFIG_HOME/pawbar/pawbar.yaml`, which is usually
 `~/.config/pawbar/pawbar.yaml`, or whatever `--config` or `PAWBAR_CONFIG`

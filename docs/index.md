@@ -22,7 +22,7 @@ features:
     details: The bar is a kitty window. The tray menu? Kitty window. Power menu? Kitty window. Calendar? You guessed it. One pawbar and one kitty run every one of them.
     icon: 📟
   - title: Modules? Oh, we've got modules!
-    details: "A tray with menus (yes, still kitty), battery, audio, backlight with DDC/CI, Bluetooth, workspaces, media, CPU/RAM/disk and more. Missing one? <a href=\"/docs/writing-a-module\">Write it</a>."
+    details: "A tray with menus (yes, still kitty), battery, audio, backlight with DDC/CI, Bluetooth, workspaces, media, CPU/RAM/disk and more. Missing one? <a href=\"/docs/writing-a-plugin\">Write it</a>."
     icon: "🧰"
   - title: One line and it works
     details: "Every module ships sane defaults, so <code>- battery</code> is a complete config. Tweak the bits you care about, save, and the bar reloads."

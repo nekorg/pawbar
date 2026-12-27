@@ -1,7 +1,7 @@
 ---
 prev:
-  text: 'Effects'
-  link: '/docs/effects'
+  text: 'Plugins'
+  link: '/docs/plugins'
 next:
   text: 'FAQ'
   link: '/docs/faq'
@@ -28,6 +28,11 @@ variable reads it when the flag is not given.
 | [`config check`](#config-check) | validate the config and exit |
 | [`config resolved`](#config-resolved) | print the fully merged configuration |
 | [`config defaults`](#config-defaults) | list modules, or print their shipped defaults |
+| [`plugin add`](#plugin) | install a plugin |
+| [`plugin list`](#plugin) | list plugins and where they came from |
+| [`plugin update`](#plugin) | move plugins to their newest version |
+| [`plugin remove`](#plugin) | delete a plugin |
+| [`plugin run`](#plugin-run) | run a plugin in the terminal, without a bar |
 | [`shaders warmup`](#shaders-warmup) | compile effects ahead of a start |
 | [`dev preview`](#dev-preview) | render the bar in a headless sway and save a PNG |
 | [`dev screenshot`](#dev-screenshot) | capture the running bar |
@@ -81,8 +86,36 @@ pawbar config defaults              # list every module
 pawbar config defaults ws clock     # print their shipped defaults
 ```
 
+[Plugins](/docs/plugins) count as modules here.
+
 The output is the embedded yaml verbatim, so it pastes straight into a
 config.
+
+## `plugin`
+
+```sh
+pawbar plugin add SOURCE
+pawbar plugin list
+pawbar plugin update [NAME...]
+pawbar plugin remove NAME
+```
+
+`SOURCE` is `author/project` on GitHub or any URL git can clone, and
+`@VERSION` at the end keeps it on that tag or commit. None of these start a
+plugin. The details are in [Plugins](/docs/plugins#installing).
+
+## `plugin run`
+
+```sh
+pawbar plugin run DIR [-o NAME=VALUE]...
+```
+
+Runs the plugin in `DIR` in your terminal and shows what is said both ways. It
+is for writing one; see [Trying it](/docs/writing-a-plugin#trying-it).
+
+| flag | meaning |
+|---|---|
+| `-o`, `--option=NAME=VALUE` | set an option, as in the config; repeatable |
 
 ## `shaders warmup`
 
@@ -140,6 +173,7 @@ Besides the flag twins above:
 | `XDG_CONFIG_HOME` | where the default config lives; unset means `~/.config` |
 | `KITTY_CONFIG_DIRECTORY` | where `kitty.config: inherit` looks for `kitty.conf`, as kitty does |
 | `XDG_CACHE_HOME` | where compiled effects are cached |
+| `XDG_DATA_HOME`, `XDG_DATA_DIRS` | [where plugins live](/docs/plugins#where-they-live) |
 
 `PAWBAR_KITTY_PERSIST` and `PAWBAR_KITTY_CMD` also exist as the flags
 `--kitty-persist` and `--kitty-cmd`. They are hidden from `--help` because
@@ -150,5 +184,5 @@ they are for testing kitty builds, not for daily use.
 | code | meaning |
 |---|---|
 | `0` | success |
-| `1` | `config check` found issues, `--strict` refused a config, or the command failed |
+| `1` | `config check` found issues, `--strict` refused a config, `plugin run` saw a mistake, or the command failed |
 | `2` | bad command line |

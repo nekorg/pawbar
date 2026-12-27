@@ -35,6 +35,8 @@ complete entry and this page is for when you want more than "it works".
 | [`window`](#window) | focused window title |
 | [`ws`](#ws) | workspaces |
 
+Not in the list? Somebody may have written a [plugin](/docs/plugins).
+
 For punctuation between modules see [`join`](/docs/configuration#separators-and-gaps).
 
 Every module also takes the common [block keys](/docs/configuration#blocks)
