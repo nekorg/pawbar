@@ -1,0 +1,385 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pawbar plugin protocol 1",
+  "description": "One JSON object per line. Ignore fields and messages you don't know, new ones are not a new protocol.",
+  "oneOf": [
+    {"$ref": "#/$defs/ToPlugin"},
+    {"$ref": "#/$defs/FromPlugin"}
+  ],
+  "$defs": {
+    "ToPlugin": {
+      "description": "what pawbar writes to stdin",
+      "oneOf": [
+        {"$ref": "#/$defs/Init"},
+        {"$ref": "#/$defs/OptionsChanged"},
+        {"$ref": "#/$defs/Verb"},
+        {"$ref": "#/$defs/Hover"},
+        {"$ref": "#/$defs/Mouse"},
+        {"$ref": "#/$defs/MonitorsChanged"},
+        {"$ref": "#/$defs/Wake"},
+        {"$ref": "#/$defs/MenuClick"},
+        {"$ref": "#/$defs/MenuLoad"},
+        {"$ref": "#/$defs/MenuClosed"},
+        {"$ref": "#/$defs/MenuTTY"},
+        {"$ref": "#/$defs/Ping"}
+      ]
+    },
+    "FromPlugin": {
+      "description": "what a plugin writes to stdout",
+      "oneOf": [
+        {"$ref": "#/$defs/Render"},
+        {"$ref": "#/$defs/Trigger"},
+        {"$ref": "#/$defs/Menu"},
+        {"$ref": "#/$defs/Submenu"},
+        {"$ref": "#/$defs/MenuDraw"},
+        {"$ref": "#/$defs/MenuReady"},
+        {"$ref": "#/$defs/MenuFocus"},
+        {"$ref": "#/$defs/MenuPointer"},
+        {"$ref": "#/$defs/MenuClose"},
+        {"$ref": "#/$defs/Error"},
+        {"$ref": "#/$defs/Pong"}
+      ]
+    },
+    "Init": {
+      "description": "is the first message, sent once.",
+      "type": "object",
+      "required": ["type", "protocol", "options", "monitors"],
+      "properties": {
+        "type": {"const": "init"},
+        "protocol": {"type": "integer", "description": "always 1 for now"},
+        "options": {"$ref": "#/$defs/Options"},
+        "monitors": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Monitor"},
+          "description": "the ones showing this plugin"
+        }
+      }
+    },
+    "OptionsChanged": {
+      "description": "a live option changed.",
+      "type": "object",
+      "required": ["type", "options"],
+      "properties": {
+        "type": {"const": "options"},
+        "options": {"$ref": "#/$defs/Options", "description": "all of them"}
+      }
+    },
+    "Verb": {
+      "description": "says a binding ran.",
+      "type": "object",
+      "required": ["type", "name", "args"],
+      "properties": {
+        "type": {"const": "verb"},
+        "name": {"type": "string", "description": "as in plugin.yaml"},
+        "args": {"type": "array", "items": {"type": "string"}, "description": "what the binding passes on"},
+        "button": {"type": "string", "description": "left, scroll-up and so on"},
+        "monitor": {"type": "string"},
+        "item": {"type": "string", "description": "the id of the item it was on"},
+        "hover": {"type": "boolean", "description": "the pointer resting ran it, not a click"},
+        "steps": {"type": "number", "description": "how far a smooth verb scrolled"},
+        "open": {"type": "integer", "description": "identifies the menu, for verbs that open one"}
+      }
+    },
+    "Hover": {
+      "description": "says the pointer came or went. Needs hover under events in plugin.yaml.",
+      "type": "object",
+      "required": ["type", "in"],
+      "properties": {
+        "type": {"const": "hover"},
+        "monitor": {"type": "string"},
+        "item": {"type": "string"},
+        "in": {"type": "boolean"}
+      }
+    },
+    "Mouse": {
+      "description": "is any mouse event, on top of the bindings. Needs mouse under events in plugin.yaml.",
+      "type": "object",
+      "required": ["type", "kind", "x", "y"],
+      "properties": {
+        "type": {"const": "mouse"},
+        "monitor": {"type": "string"},
+        "item": {"type": "string"},
+        "kind": {"type": "string", "enum": ["press", "release", "move", "wheel"]},
+        "button": {"type": "string"},
+        "x": {"type": "integer", "description": "pixels from the item's left"},
+        "y": {"type": "integer", "description": "pixels from the item's top"}
+      }
+    },
+    "MonitorsChanged": {
+      "description": "one was plugged in, went away or changed.",
+      "type": "object",
+      "required": ["type", "monitors"],
+      "properties": {
+        "type": {"const": "monitors"},
+        "monitors": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Monitor"},
+          "description": "the ones showing this plugin"
+        }
+      }
+    },
+    "Wake": {
+      "description": "the machine resumed from suspend.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {"type": {"const": "wake"}}
+    },
+    "MenuClick": {
+      "description": "a row was chosen.",
+      "type": "object",
+      "required": ["type", "open", "id"],
+      "properties": {
+        "type": {"const": "menu_click"},
+        "open": {"type": "integer"},
+        "id": {"type": "string", "description": "the row's"}
+      }
+    },
+    "MenuLoad": {
+      "description": "a submenu opened that has no rows yet.",
+      "type": "object",
+      "required": ["type", "open", "id"],
+      "properties": {
+        "type": {"const": "menu_load"},
+        "open": {"type": "integer"},
+        "id": {"type": "string", "description": "the row's"}
+      }
+    },
+    "MenuClosed": {
+      "description": "the menu is gone, whatever the reason.",
+      "type": "object",
+      "required": ["type", "open"],
+      "properties": {"type": {"const": "menu_closed"}, "open": {"type": "integer"}}
+    },
+    "MenuTTY": {
+      "description": "your drawn menu has a terminal. Comes again when it changes.",
+      "type": "object",
+      "required": ["type", "open", "path", "width", "height", "px_width", "px_height", "keyboard", "theme"],
+      "properties": {
+        "type": {"const": "menu_tty"},
+        "open": {"type": "integer"},
+        "path": {"type": "string", "description": "the terminal to open"},
+        "width": {"type": "integer", "description": "cells, padding included"},
+        "height": {"type": "integer", "description": "cells, padding included"},
+        "px_width": {"type": "integer"},
+        "px_height": {"type": "integer"},
+        "keyboard": {"type": "boolean", "description": "keys come to this menu"},
+        "theme": {"$ref": "#/$defs/Theme"}
+      }
+    },
+    "Ping": {
+      "description": "comes every second while your drawn menu is open, answer pong.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {"type": {"const": "ping"}}
+    },
+    "Render": {
+      "description": "is everything the module shows, it replaces the one before. An empty one hides the module.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"const": "render"},
+        "data": {"$ref": "#/$defs/Data", "description": "fills the placeholders"},
+        "states": {"type": "array", "items": {"type": "string"}, "description": "the ones that are on"},
+        "items": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Item"},
+          "description": "instead of all the others, needs items: true in plugin.yaml"
+        },
+        "icon": {"$ref": "#/$defs/Icon"},
+        "effects": {"$ref": "#/$defs/Effects"},
+        "monitor": {"type": "string", "description": "only this one gets it, all do without"}
+      }
+    },
+    "Trigger": {
+      "description": "fires an effect once.",
+      "type": "object",
+      "required": ["type", "effect"],
+      "properties": {
+        "type": {"const": "trigger"},
+        "effect": {"type": "string", "description": "one listed in plugin.yaml"},
+        "item": {"type": "string", "description": "the id of its item"},
+        "set": {"$ref": "#/$defs/Data", "description": "values for this run"}
+      }
+    },
+    "Menu": {
+      "description": "opens a list menu, or updates the open one.",
+      "type": "object",
+      "required": ["type", "open", "items"],
+      "properties": {
+        "type": {"const": "menu"},
+        "open": {"type": "integer", "description": "the number that came with the verb"},
+        "items": {"type": "array", "items": {"$ref": "#/$defs/Row"}}
+      }
+    },
+    "Submenu": {
+      "description": "answers menu_load.",
+      "type": "object",
+      "required": ["type", "open", "id", "items"],
+      "properties": {
+        "type": {"const": "submenu"},
+        "open": {"type": "integer", "description": "the number that came with the verb"},
+        "id": {"type": "string", "description": "the row's"},
+        "items": {"type": "array", "items": {"$ref": "#/$defs/Row"}}
+      }
+    },
+    "MenuDraw": {
+      "description": "asks for a menu you draw yourself, or resizes it.",
+      "type": "object",
+      "required": ["type", "open", "width", "height"],
+      "properties": {
+        "type": {"const": "menu_draw"},
+        "open": {"type": "integer", "description": "the number that came with the verb"},
+        "width": {"type": "integer", "description": "cells, padding comes on top"},
+        "height": {"type": "integer", "description": "cells, padding comes on top"}
+      }
+    },
+    "MenuReady": {
+      "description": "the first frame is drawn.",
+      "type": "object",
+      "required": ["type", "open"],
+      "properties": {
+        "type": {"const": "menu_ready"},
+        "open": {"type": "integer", "description": "the number that came with the verb"}
+      }
+    },
+    "MenuFocus": {
+      "description": "the keyboard came or went.",
+      "type": "object",
+      "required": ["type", "open", "in"],
+      "properties": {
+        "type": {"const": "menu_focus"},
+        "open": {"type": "integer", "description": "the number that came with the verb"},
+        "in": {"type": "boolean"}
+      }
+    },
+    "MenuPointer": {
+      "description": "the pointer came or went.",
+      "type": "object",
+      "required": ["type", "open", "in"],
+      "properties": {
+        "type": {"const": "menu_pointer"},
+        "open": {"type": "integer", "description": "the number that came with the verb"},
+        "in": {"type": "boolean"}
+      }
+    },
+    "MenuClose": {
+      "description": "closes a menu.",
+      "type": "object",
+      "required": ["type", "open"],
+      "properties": {
+        "type": {"const": "menu_close"},
+        "open": {"type": "integer", "description": "the number that came with the verb"}
+      }
+    },
+    "Error": {
+      "description": "shows the error chip until the next render.",
+      "type": "object",
+      "required": ["type", "text"],
+      "properties": {"type": {"const": "error"}, "text": {"type": "string"}}
+    },
+    "Pong": {
+      "description": "answers ping.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {"type": {"const": "pong"}}
+    },
+    "Options": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "holds what the config sets, ready to use: durations in seconds, colors as #rrggbb."
+    },
+    "Monitor": {
+      "description": "is a screen showing this plugin.",
+      "type": "object",
+      "required": ["name", "width", "height", "scale"],
+      "properties": {
+        "name": {"type": "string"},
+        "width": {"type": "integer"},
+        "height": {"type": "integer"},
+        "scale": {"type": "number"},
+        "cell_width": {"type": "number", "description": "size of a text cell in pixels"},
+        "cell_height": {"type": "number"}
+      }
+    },
+    "Theme": {
+      "description": "is theme.menus of the config.",
+      "type": "object",
+      "required": ["hover", "pressed", "disabled", "padding", "colors"],
+      "properties": {
+        "fg": {"type": "string"},
+        "bg": {"type": "string"},
+        "hover": {"$ref": "#/$defs/Colors"},
+        "pressed": {"$ref": "#/$defs/Colors"},
+        "disabled": {"$ref": "#/$defs/Colors"},
+        "padding": {
+          "type": "array",
+          "items": {"type": "integer"},
+          "description": "cells to leave free: top, right, bottom, left",
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "colors": {
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "description": "the named ones, like accent"
+        }
+      }
+    },
+    "Colors": {
+      "description": "is a text and a background color, as #rrggbb. Either can be missing.",
+      "type": "object",
+      "properties": {"fg": {"type": "string"}, "bg": {"type": "string"}}
+    },
+    "Data": {
+      "type": "object",
+      "additionalProperties": {"type": ["string", "number", "boolean", "null", "array"], "items": {"type": "number"}},
+      "description": "holds values by name. A time is unix seconds."
+    },
+    "Effects": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/Data"},
+      "description": "holds the values of effects by the name of the effect."
+    },
+    "Item": {
+      "description": "is one of several things a module shows.",
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"type": "string", "description": "comes back with clicks on it"},
+        "data": {"$ref": "#/$defs/Data"},
+        "states": {"type": "array", "items": {"type": "string"}},
+        "icon": {"$ref": "#/$defs/Icon", "description": "goes before the text, or alone without data"},
+        "effects": {"$ref": "#/$defs/Effects"}
+      }
+    },
+    "Icon": {
+      "description": "is a picture: a name, a path or a png.",
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "description": "from the icon theme"},
+        "cells": {"type": "integer", "description": "how wide, 2 if left out"},
+        "path": {"type": "string", "description": "from the plugin's folder"},
+        "png": {"type": "string", "description": "the file itself", "contentEncoding": "base64"}
+      }
+    },
+    "Row": {
+      "description": "is a line of a list menu.",
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "description": "comes back when it is chosen"},
+        "label": {"type": "string"},
+        "toggle": {"type": "string", "enum": ["check", "radio"]},
+        "checked": {"type": "boolean"},
+        "disabled": {"type": "boolean"},
+        "separator": {"type": "boolean", "description": "a line, with nothing else"},
+        "submenu": {
+          "description": "rows, or true to load them later",
+          "oneOf": [{"const": true}, {"type": "array", "items": {"$ref": "#/$defs/Row"}}]
+        },
+        "glyph": {"type": "string", "description": "text before the label"},
+        "icon": {"$ref": "#/$defs/Icon"},
+        "keep_open": {"type": "boolean", "description": "choosing it does not close the menu"}
+      }
+    }
+  }
+}

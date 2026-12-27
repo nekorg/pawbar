@@ -1,0 +1,21 @@
+name: pomodoro
+doc: work and rest timer
+command: ./pomodoro.py
+protocol: 1
+requires: [python3]
+
+options:
+  work: { type: duration, doc: length of a work phase }
+placeholders:
+  left: time left in this phase
+states:
+  running: the timer is counting down
+verbs:
+  toggle: start or pause the timer
+  menu: { doc: pick a length, menu: true }
+
+defaults:
+  format: "󰔟 {left}"
+  work: 25m
+  states: { running: { fg: "@active" } }
+  on: { left: toggle, right: menu }

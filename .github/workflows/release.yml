@@ -112,7 +112,7 @@ jobs:
         id: prev
         env:
           TAG: ${{ github.ref_name }}
-        run: echo "tag=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null)" >> "$GITHUB_OUTPUT"
+        run: echo "tag=$(git describe --tags --match 'v*' --abbrev=0 "$TAG^" 2>/dev/null)" >> "$GITHUB_OUTPUT"
 
       # the first release has no range to log, its notes are written by hand
       - name: Placeholder notes

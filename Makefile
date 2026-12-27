@@ -4,14 +4,15 @@ TAGS ?= kittyonly,netgo
 PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
 CONFIG ?= $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/pawbar/pawbar.yaml
-# outside a git checkout (a release tarball) the VERSION file says it
-VERSION ?= $(if $(wildcard .git),$(shell git describe --tags --always 2>/dev/null),$(shell cat VERSION 2>/dev/null))
+# outside a git checkout (a release tarball) the VERSION file says it.
+# sdk/go/v* tags are the go sdk's
+VERSION ?= $(if $(wildcard .git),$(shell git describe --tags --match 'v*' --always 2>/dev/null),$(shell cat VERSION 2>/dev/null))
 # extra go linker flags; not LDFLAGS, which makepkg and rpmbuild fill with C ones
 GOLDFLAGS ?=
 GO_LDFLAGS = -X github.com/nekorg/pawbar/cmd.version=$(VERSION) -extldflags=-Wl,-z,relro,-z,now $(GOLDFLAGS)
 ARCH := $(shell uname -m)
 DIST := pawbar-$(VERSION)-linux-$(ARCH)
-TAG ?= $(shell git describe --tags --abbrev=0 2>/dev/null)
+TAG ?= $(shell git describe --tags --match 'v*' --abbrev=0 2>/dev/null)
 SIGNKEY ?= 808E666A17023046!
 
 .PHONY: all pawbar resvg hold test test-race bench-render dist packages vendored sign-release sign-packages aur copr bump install uninstall init-config clean
@@ -58,6 +59,7 @@ pawbar: resvg hold
 
 test: resvg hold
 	CGO_LDFLAGS="$(CURDIR)/$(RESVG) $(CGO_LDFLAGS)" go test ./...
+	cd sdk/go && GOWORK=off go vet ./... && GOWORK=off go test ./...
 
 BENCH ?= .
 BENCHPKGS ?= ./internal/textrun ./internal/tui
@@ -66,6 +68,7 @@ bench-render: resvg hold
 
 test-race: resvg hold
 	CGO_LDFLAGS="$(CURDIR)/$(RESVG) $(CGO_LDFLAGS)" go test -race ./...
+	cd sdk/go && GOWORK=off go vet ./... && GOWORK=off go test -race ./...
 
 # release tarball in dist/ for this machine's arch, stripped, built against
 # go.mod alone (a local go.work is ignored)

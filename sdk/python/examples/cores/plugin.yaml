@@ -1,0 +1,12 @@
+name: cores
+doc: how busy the cpu is, with a graph of the last minute and every core
+command: ./cores.py
+protocol: 1
+requires: [python3]
+placeholders:
+  pct: { type: number, doc: "how busy, 0 to 100" }
+verbs:
+  graph: { doc: the last minute and every core, menu: true }
+defaults:
+  format: "cores {pct}%"
+  on: { left: graph }

@@ -7,6 +7,7 @@
 package plugin
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"sync"
@@ -22,7 +23,8 @@ import (
 // fakeTTYs lends terminals that aren't there.
 type fakeTTYs struct {
 	fakeMenus
-	tty *fakeTTY
+	path string
+	tty  *fakeTTY
 }
 
 type fakeTTY struct {
@@ -43,16 +45,20 @@ func (f *fakeTTYs) OpenTTY(_ menu.Anchor, s menus.TTYSpec) (menus.TTYHandle, err
 		changes: make(chan wire.TTY, 1), stalled: make(chan struct{}), done: make(chan struct{}),
 		size: [2]int{s.Width, s.Height},
 	}
-	h.changes <- wire.TTY{
-		Path: "/dev/pts/fake", Cols: s.Width, Rows: s.Height, XPixel: 90, YPixel: 80, Keyboard: true,
+	h.changes <- f.lend(s.Width, s.Height)
+	f.tty = h
+	return h, nil
+}
+
+func (f *fakeTTYs) lend(w, h int) wire.TTY {
+	return wire.TTY{
+		Path: cmp.Or(f.path, "/dev/pts/fake"), Cols: w, Rows: h, XPixel: 90, YPixel: 80, Keyboard: true,
 		Theme: wire.MenuTheme{
 			MenuStyle: wire.MenuStyle{Bg: 0x1c1f26, HasBg: true},
 			Pad:       wire.Pad{Top: 1, Right: 2, Bottom: 3, Left: 4},
 			Colors:    map[string]uint32{"accent": 0xc0d0},
 		},
 	}
-	f.tty = h
-	return h, nil
 }
 
 func (f *fakeTTYs) open() *fakeTTY {
