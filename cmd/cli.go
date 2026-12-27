@@ -8,6 +8,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/plugin"
 	"github.com/rs/zerolog"
 )
 
@@ -57,7 +58,12 @@ type defaultsCmd struct {
 	Modules []string `arg:"" optional:"" help:"modules to print; none lists every module"`
 }
 
-func (c *defaultsCmd) Run() error { return exit(printDefaults(c.Modules)) }
+func (c *defaultsCmd) Run() error {
+	for _, p := range plugin.Refresh(configPath(), plugins) {
+		fmt.Fprintf(os.Stderr, "plugins: %s\n", p)
+	}
+	return exit(printDefaults(c.Modules))
+}
 
 type devCmd struct {
 	Preview    previewCmd    `cmd:"" help:"Render the bar in a headless sway and save a PNG."`
