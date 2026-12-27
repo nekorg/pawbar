@@ -64,14 +64,49 @@ type verbMsg struct {
 	Open    int      `json:"open,omitempty"`
 }
 
+type hoverMsg struct {
+	Type    string `json:"type"`
+	Monitor string `json:"monitor,omitempty"`
+	Item    string `json:"item,omitempty"`
+	In      bool   `json:"in"`
+}
+
+type mouseMsg struct {
+	Type    string `json:"type"`
+	Monitor string `json:"monitor,omitempty"`
+	Item    string `json:"item,omitempty"`
+	Kind    string `json:"kind"`
+	Button  string `json:"button,omitempty"`
+	X       int    `json:"x"`
+	Y       int    `json:"y"`
+}
+
+// menuMsg is menu_click, menu_load and menu_closed.
+type menuMsg struct {
+	Type string `json:"type"`
+	Open int    `json:"open"`
+	ID   string `json:"id,omitempty"`
+}
+
 // what a plugin sends
 
 // Render is one full picture of the module.
 type Render struct {
 	// Hidden is a render that says nothing at all.
 	Hidden bool
-	Data   module.P
-	States []string
+	// Item is the module itself, when it has no items.
+	Item
+	Items []Item
+}
+
+// Item is one thing the module draws.
+type Item struct {
+	ID string
+	// Data is nil for an icon alone.
+	Data    module.P
+	States  []string
+	Icon    *Icon
+	Effects []EffectUse
 }
 
 type message struct {
@@ -79,12 +114,16 @@ type message struct {
 	monitor string
 	render  *Render
 	text    string
+	fire    *fire
+	open    int
+	id      string
+	rows    []row
 }
 
 var errNotJSON = errors.New("not a json object, skipped")
 
 // messages that belong to parts of pawbar not built yet
-var later = []string{"trigger", "menu", "submenu", "menu_draw", "menu_ready", "menu_focus", "menu_pointer", "menu_close", "pong"}
+var later = []string{"menu_draw", "menu_ready", "menu_focus", "menu_pointer", "pong"}
 
 // parseLine reads one line. warnings are mistakes that don't stop the rest of
 // the message from working.
@@ -98,84 +137,196 @@ func (m *Manifest) parseLine(line []byte) (msg message, warnings []string, err e
 	}
 	dec := json.NewDecoder(bytes.NewReader(line))
 	dec.UseNumber()
-	var raw map[string]any
+	var raw fields
 	if dec.Decode(&raw) != nil || dec.More() {
 		return msg, nil, errNotJSON
 	}
-	warn := func(format string, args ...any) { warnings = append(warnings, fmt.Sprintf(format, args...)) }
-	kind, _ := raw["type"].(string)
-	msg.kind = kind
-	switch kind {
+	p := &parser{m: m}
+	msg.kind, _ = raw["type"].(string)
+	switch msg.kind {
 	case "":
 		return msg, nil, errors.New(`message without a "type"`)
 	case "error":
-		msg.text, _ = raw["text"].(string)
+		msg.text = p.text(raw, "text")
 		if msg.text == "" {
 			msg.text = "the plugin reported an error"
 		}
-		return msg, warnings, nil
 	case "render":
+		msg.monitor = p.text(raw, "monitor")
+		msg.render = p.render(raw)
+	case "trigger":
+		msg.fire = p.trigger(raw)
+	case "menu", "submenu", "menu_close":
+		msg.open = p.open(raw)
+		if msg.kind == "submenu" {
+			msg.id = p.id(raw)
+		}
+		if msg.kind != "menu_close" {
+			msg.rows = p.rows(raw["items"], "items", 0)
+		}
 	default:
-		if slices.Contains(later, kind) {
-			warn("%q messages do nothing in this version of pawbar yet", kind)
+		if slices.Contains(later, msg.kind) {
+			p.warn("%q messages do nothing in this version of pawbar yet", msg.kind)
 		} else {
-			warn("unknown message type %q, ignored", kind)
+			p.warn("unknown message type %q, ignored", msg.kind)
 		}
-		return msg, warnings, nil
 	}
+	return msg, p.warnings, nil
+}
 
-	r := &Render{}
-	msg.render = r
-	if v, ok := raw["monitor"]; ok && v != nil {
-		if msg.monitor, ok = v.(string); !ok {
-			warn("monitor must be text")
-		}
+type fields = map[string]any
+
+// parser collects what is wrong with one message.
+type parser struct {
+	m        *Manifest
+	at       string
+	warnings []string
+}
+
+func (p *parser) warn(format string, args ...any) {
+	p.warnings = append(p.warnings, p.at+fmt.Sprintf(format, args...))
+}
+
+func (p *parser) text(f fields, key string) string {
+	v, ok := f[key]
+	if !ok || v == nil {
+		return ""
 	}
-	for _, key := range []string{"items", "icon", "effects"} {
+	s, ok := v.(string)
+	if !ok {
+		p.warn("%s must be text", key)
+	}
+	return s
+}
+
+func (p *parser) flag(f fields, key string) bool {
+	v, ok := f[key]
+	if !ok || v == nil {
+		return false
+	}
+	b, ok := v.(bool)
+	if !ok {
+		p.warn("%s must be true or false", key)
+	}
+	return b
+}
+
+// id forgives a number, it comes back as text all the same.
+func (p *parser) id(f fields) string {
+	if n, ok := f["id"].(json.Number); ok {
+		p.warn("id must be text, %q and not %s", n, n)
+		return n.String()
+	}
+	return p.text(f, "id")
+}
+
+func (p *parser) open(f fields) int {
+	n, _ := f["open"].(json.Number)
+	i, err := n.Int64()
+	if err != nil || i < 1 {
+		p.warn(`without "open", the number that came with the verb`)
+		return 0
+	}
+	return int(i)
+}
+
+func (p *parser) render(raw fields) *Render {
+	r := &Render{Hidden: true}
+	for _, key := range []string{"data", "states", "items", "icon", "effects"} {
 		if _, ok := raw[key]; ok {
-			warn("%q in a render does nothing in this version of pawbar yet", key)
+			r.Hidden = false
 		}
 	}
-	data, hasData := raw["data"]
-	states, hasStates := raw["states"]
-	if !hasData && !hasStates {
-		r.Hidden = true
-		return msg, warnings, nil
+	if r.Hidden {
+		return r
 	}
-	fields, ok := data.(map[string]any)
-	if hasData && !ok {
-		warn("data must be an object")
+	list, hasItems := raw["items"]
+	if !p.m.Items {
+		if hasItems {
+			p.warn("render with items, that needs items: true in %s", ManifestName)
+		}
+		r.Item = p.item(raw)
+		return r
 	}
-	r.Data = make(module.P, len(fields)+len(m.Placeholders))
-	for _, name := range slices.Sorted(maps.Keys(fields)) {
-		v, err := m.value(name, fields[name])
-		if err != nil {
-			warn("%v", err)
+	for _, key := range []string{"data", "states", "icon", "effects"} {
+		if _, ok := raw[key]; ok {
+			p.warn("%s goes in each of the items, not beside them", key)
+		}
+	}
+	items, ok := list.([]any)
+	if hasItems && !ok {
+		p.warn("items must be a list")
+	}
+	seen := map[string]bool{}
+	for i, v := range items {
+		f, ok := v.(fields)
+		if !ok {
+			p.warn("items must hold objects")
 			continue
 		}
-		r.Data[name] = v
-	}
-	for _, p := range m.Placeholders {
-		if _, ok := r.Data[p.Name]; !ok {
-			r.Data[p.Name] = nil
-			if _, sent := fields[p.Name]; !sent {
-				warn("render without %q, a render replaces everything so it shows empty", p.Name)
-			}
+		id := p.id(f)
+		switch {
+		case id == "":
+			p.warn("item %d has no id, clicks on it can't say which it was", i+1)
+		case seen[id]:
+			p.warn("two items have the id %q", id)
 		}
+		seen[id] = true
+		p.at = fmt.Sprintf("item %q: ", id)
+		it := p.item(f)
+		p.at = ""
+		it.ID = id
+		r.Items = append(r.Items, it)
 	}
+	r.Hidden = len(r.Items) == 0
+	return r
+}
+
+func (p *parser) item(raw fields) Item {
+	it := Item{Icon: p.icon(raw), Effects: p.effects(raw)}
+	data, hasData := raw["data"]
+	f, ok := data.(fields)
+	if hasData && !ok {
+		p.warn("data must be an object")
+	}
+	if hasData || it.Icon == nil {
+		it.Data = p.data(f)
+	}
+	states, hasStates := raw["states"]
 	list, ok := states.([]any)
 	if hasStates && !ok {
-		warn("states must be a list")
+		p.warn("states must be a list")
 	}
 	for _, s := range list {
 		name, _ := s.(string)
-		if !m.state(name) {
-			warn("state %q is not in %s%s", fmt.Sprint(s), ManifestName, among("states", m.stateNames()))
+		if !p.m.state(name) {
+			p.warn("state %q is not in %s%s", fmt.Sprint(s), ManifestName, among("states", p.m.stateNames()))
 			continue
 		}
-		r.States = append(r.States, name)
+		it.States = append(it.States, name)
 	}
-	return msg, warnings, nil
+	return it
+}
+
+func (p *parser) data(f fields) module.P {
+	out := make(module.P, len(f)+len(p.m.Placeholders))
+	for _, name := range slices.Sorted(maps.Keys(f)) {
+		v, err := p.m.value(name, f[name])
+		if err != nil {
+			p.warn("%v", err)
+			continue
+		}
+		out[name] = v
+	}
+	for _, ph := range p.m.Placeholders {
+		if _, ok := out[ph.Name]; !ok {
+			out[ph.Name] = nil
+			if _, sent := f[ph.Name]; !sent {
+				p.warn("render without %q, a render replaces everything so it shows empty", ph.Name)
+			}
+		}
+	}
+	return out
 }
 
 func (m *Manifest) stateNames() []string {

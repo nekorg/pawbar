@@ -32,6 +32,9 @@ type Hooks struct {
 	State  func(ctx *CtxCore)
 	Config func(ctx *CtxCore) error
 	Stop   func(ctx *CtxCore)
+	// Motion says Mouse also wants "motion", the newest one when they come
+	// faster than the module takes them.
+	Motion bool
 }
 
 // Mouse is a data-only mouse event.

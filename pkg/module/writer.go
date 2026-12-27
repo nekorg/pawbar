@@ -224,6 +224,7 @@ type segOpts struct {
 	effects []Applied
 	fit     image.Rectangle
 	box     int
+	icon    *Image
 }
 
 // SegOpt adjusts one emitted segment.
@@ -245,6 +246,16 @@ func Region(id string) SegOpt {
 // columns wide, letting the rest spill around it. See Image.Fit.
 func IconFit(fit image.Rectangle, box int) SegOpt {
 	return func(o *segOpts) { o.fit, o.box = fit, box }
+}
+
+// WithIcon draws an image right before a Text, as part of the same item. See
+// [WriterCore.Icon] for key and cells.
+func WithIcon(img image.Image, key string, cells int) SegOpt {
+	return func(o *segOpts) {
+		if img != nil && cells > 0 {
+			o.icon = &Image{Img: img, Key: key, Cells: cells}
+		}
+	}
 }
 
 // WithCursor overrides the pointer shape over this segment.
@@ -278,6 +289,9 @@ func (w *WriterCore) Text(data P, opts ...SegOpt) {
 		// One segment per part, so the layout can shrink the elastic ones
 		// without disturbing the rigid text around them.
 		var segs []Segment
+		if o.icon != nil {
+			segs = append(segs, w.imageSegment(*o.icon, o, r, data, tip))
+		}
 		for _, p := range parts {
 			st := p.Style.Apply(r.Style, r.Vars)
 			ts := r.TextSize
@@ -316,27 +330,31 @@ func (w *WriterCore) Icon(img image.Image, key string, cells int, opts ...SegOpt
 	}
 	o := applyOpts(opts)
 	r := w.resolve(o.states, o.region, nil)
+	tip := w.renderTooltip(r, nil)
+	seg := w.imageSegment(Image{Img: img, Key: key, Cells: cells, Fit: o.fit, Box: o.box}, o, r, nil, tip)
+	w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil, tip)}})
+}
+
+func (w *WriterCore) imageSegment(img Image, o segOpts, r Resolved, data P, tip *TooltipContent) Segment {
 	shape := r.Shape
 	if o.cursor != nil {
 		shape = o.cursor.Go()
 	}
 	fx := o.effects
 	if r.ApplyEffects != nil {
-		fx = r.ApplyEffects(fx, nil)
+		fx = r.ApplyEffects(fx, data)
 	}
-	tip := w.renderTooltip(r, nil)
-	seg := Segment{
+	return Segment{
 		Style:     r.Style,
 		Region:    o.region,
 		Shape:     shape,
-		Content:   Image{Img: img, Key: key, Cells: cells, Fit: o.fit, Box: o.box},
+		Content:   img,
 		Effects:   fx,
 		HoverGlow: r.Glow,
 		Active:    isActiveStates(o.states),
 		Tooltip:   tip,
 		VAlign:    r.VAlign,
 	}
-	w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil, tip)}})
 }
 
 // Chip emits the error chip: something is broken, tip says what.

@@ -16,6 +16,7 @@ import (
 	"github.com/nekorg/katnip/shader"
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/effects"
+	"github.com/nekorg/pawbar/internal/plugin"
 	"github.com/rs/zerolog"
 )
 
@@ -166,7 +167,9 @@ type shaderBuildResult struct {
 
 func planShadersFor(cfg *config.File, effectsDir, kittyCmd string, compileAll bool) shaderPlan {
 	user, dprobs := effects.Discover(effectsDir)
-	list := effects.Merge(effects.Builtins(), user)
+	own, oprobs := plugin.OwnEffects()
+	dprobs = append(dprobs, oprobs...)
+	list := effects.Merge(append(effects.Builtins(), own...), user)
 	var omitted []effects.Effect
 	var omittedNames []string
 	if !compileAll {

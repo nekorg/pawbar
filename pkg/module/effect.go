@@ -25,22 +25,6 @@ import (
 // When shader effects are off, or the effect failed its check, the handle
 // does nothing. Asking for an effect nobody wrote, or for a parameter it
 // does not declare, puts the module in its error state.
-//
-// Out of process modules make the same calls as data (see EffectMsg and
-// EffectTable); id is the plugin's own positive integer name for the handle:
-//
-//	ctx.Effect("pulse")       {"effect": {"id": 1, "use": "pulse"}}
-//	fx.Set("speed", 2)        {"effect": {"id": 1, "set": {"speed": [2]}}}
-//	fx.SetColor("tint", c)    {"effect": {"id": 1, "color": {"tint": "#ff8800"}}}
-//	fx.Bulk("levels", b)      {"effect": {"id": 1, "bulk": {"levels": "<base64>"}}}
-//	fx.Trigger()              {"effect": {"id": 1, "trigger": true}}
-//	fx.SetState("level", 1)   {"effect": {"id": 1, "state": {"level": [1]}}}
-//	drop handle               {"effect": {"id": 1, "drop": true}}
-//	module.Use(fx)            {"text": "...", "effects": [1]}
-//
-// Fields in one EffectMsg apply in order: drop, use, set, color, bulk, state,
-// trigger. A segment takes the handle's values as of the message that carries
-// it.
 type Effect struct {
 	ctx  *CtxCore
 	name string
@@ -71,6 +55,15 @@ func (c *CtxCore) Effect(name string) *Effect {
 		h.Fail(fmt.Sprintf("no effect %q", name))
 	}
 	return fx
+}
+
+// EffectSet is the effects that are loaded, nil without any. Runtime use.
+func (c *CtxCore) EffectSet() *effects.Set {
+	h, ok := c.host.(effectHost)
+	if !ok {
+		return nil
+	}
+	return h.EffectSet()
 }
 
 // bind gives fx its instance from set, reporting whether set has the effect.
@@ -204,6 +197,11 @@ func Use(h EffectHandle) SegOpt {
 			o.effects = append(o.effects, Applied{p: fx.inst.Params.Snapshot(), start: fx.inst.Start})
 		}
 	}
+}
+
+// UseApplied draws effects whose values are already settled. Runtime use.
+func UseApplied(fx []Applied) SegOpt {
+	return func(o *segOpts) { o.effects = append(o.effects, fx...) }
 }
 
 // Applied is an effect as a segment carries it, its values from when the

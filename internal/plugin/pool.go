@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/module"
 )
 
@@ -30,6 +31,8 @@ const (
 	// every bar passes on the same wake
 	wakeOnce = 2 * time.Second
 	maxNotes = 64
+	// triggers a bar that draws nothing holds on to
+	maxFires = 64
 )
 
 // Pool owns every running plugin process. All bars share one, and entries
@@ -78,6 +81,7 @@ type shared struct {
 	sentMons []monitorMsg
 	woke     time.Time
 	noted    map[string]bool
+	menus    map[int]*openMenu
 }
 
 // Holder is one bar's use of a plugin.
@@ -90,6 +94,10 @@ type Holder struct {
 	mon       monitorMsg
 	notify    chan struct{}
 	gone      bool
+	fires     []fire
+	// how the bar opens menus, nil without a bar
+	menus func() menu.Menus
+	spawn func(func())
 }
 
 // View is what a holder should show.
@@ -98,6 +106,8 @@ type View struct {
 	Render *Render
 	// Err is what the error chip says, "" without one.
 	Err string
+	// fires are the triggers since the last View.
+	fires []fire
 }
 
 func entryKey(m *Manifest, entry string) string { return m.Dir + "\x00" + entry }
@@ -124,7 +134,7 @@ func (p *Pool) join(h *Holder, m *Manifest) {
 		s = nil
 	}
 	if s == nil {
-		s = &shared{pool: p, key: h.want, man: m, mon: map[string]*Render{}, noted: map[string]bool{}}
+		s = &shared{pool: p, key: h.want, man: m, mon: map[string]*Render{}, noted: map[string]bool{}, menus: map[int]*openMenu{}}
 		p.shared[h.want] = s
 	}
 	if s.grace != nil {
@@ -249,6 +259,7 @@ func (s *shared) exited(err error, lived time.Duration) {
 	s.backoff = min(max(2*s.backoff, backoffMin), backoffMax)
 	s.err = "plugin stopped: " + what
 	s.all, s.mon = nil, map[string]*Render{}
+	s.dropMenus(nil)
 	s.trace('!', fmt.Sprintf("%s, starting it again in %v", what, s.backoff))
 	s.logf(true, "%s, starting it again in %v", what, s.backoff)
 	gen := s.gen
@@ -286,6 +297,18 @@ func (s *shared) line(b []byte, msg message, warnings []string, err error) {
 	case "error":
 		s.err = msg.text
 		s.logf(true, "error: %.300s", msg.text)
+	case "trigger":
+		if msg.fire == nil {
+			return
+		}
+		for _, h := range s.holders {
+			if len(h.fires) < maxFires {
+				h.fires = append(h.fires, *msg.fire)
+			}
+		}
+	case "menu", "submenu", "menu_close":
+		s.menuLine(msg)
+		return
 	default:
 		return
 	}
@@ -353,6 +376,7 @@ func (s *shared) monitorsChanged() {
 }
 
 func (s *shared) leave(h *Holder) {
+	s.dropMenus(h)
 	s.holders = slices.DeleteFunc(s.holders, func(x *Holder) bool { return x == h })
 	if len(s.holders) > 0 {
 		s.syncOptions()
@@ -380,6 +404,7 @@ func (s *shared) stop() {
 		}
 	}
 	s.gen++ // nothing it still says matters
+	s.dropMenus(nil)
 	p := s.pool
 	if p.shared[s.key] == s {
 		delete(p.shared, s.key)
@@ -435,7 +460,9 @@ func (h *Holder) View() View {
 	if r == nil {
 		r = h.s.all
 	}
-	return View{Render: r, Err: h.s.err}
+	v := View{Render: r, Err: h.s.err, fires: h.fires}
+	h.fires = nil
+	return v
 }
 
 var errDown = errors.New("the plugin is not running")
@@ -456,11 +483,46 @@ func (h *Holder) Verb(v module.VerbDef, a module.VerbArgs) error {
 		m.Args = []string{}
 	}
 	if v.Menu {
-		p.open++
-		m.Open = p.open
+		m.Open = h.s.expectMenu(h, v, a)
 	}
 	h.s.proc.send(m)
 	return nil
+}
+
+// Hover says the pointer came to an item or left it.
+func (h *Holder) Hover(item string, in bool) {
+	h.send(hoverMsg{Type: "hover", Monitor: h.mon.Name, Item: item, In: in})
+}
+
+// Mouse passes on a mouse event, the position counting from the item's box.
+func (h *Holder) Mouse(ev module.Mouse) {
+	m := mouseMsg{
+		Type: "mouse", Monitor: h.mon.Name, Item: ev.Region, Kind: ev.Kind, Button: ev.Button,
+		X: ev.XPixel - ev.Module.Min.X, Y: ev.YPixel - ev.Module.Min.Y,
+	}
+	switch {
+	case ev.Kind == "motion":
+		m.Kind = "move"
+	case strings.HasPrefix(ev.Button, "scroll-"):
+		m.Kind = "wheel"
+	}
+	h.send(m)
+}
+
+func (h *Holder) send(v any) {
+	h.pool.mu.Lock()
+	defer h.pool.mu.Unlock()
+	if h.s.proc != nil {
+		h.s.proc.send(v)
+	}
+}
+
+// SetMenus says how to open menus on the holder's bar, spawn running what
+// blocks.
+func (h *Holder) SetMenus(menus func() menu.Menus, spawn func(func())) {
+	h.pool.mu.Lock()
+	defer h.pool.mu.Unlock()
+	h.menus, h.spawn = menus, spawn
 }
 
 // SetOptions says what the options are now, base being them without any

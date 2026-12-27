@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/yamlx"
 	"github.com/nekorg/pawbar/pkg/module"
 )
@@ -58,7 +59,9 @@ type Manifest struct {
 	States []module.StateDef
 	Verbs  []module.VerbDef
 
-	Effects  []string
+	Effects []string
+	// decls are the effects known well enough to check values for
+	decls    map[string]effects.Decl
 	Defaults []byte
 
 	Dir string
@@ -211,7 +214,7 @@ func (m *Manifest) parse(root ast.Node, src string) error {
 	case !protocol:
 		return manifestErr{0, fmt.Sprintf("protocol is missing, write protocol: %d", Protocol)}
 	}
-	return nil
+	return m.findEffects(yamlx.Sub(root, "effects"))
 }
 
 // section cuts the text under a top-level key out of the document.
@@ -421,8 +424,12 @@ func (m *Manifest) Def(pool *Pool) module.Def {
 		States:       m.States,
 		Placeholders: m.Placeholders,
 		OpenData:     m.Open,
+		Items:        m.Items,
+		HandlesMouse: slices.Contains(m.Events, "mouse"),
 		Verbs:        m.Verbs,
 		Defaults:     m.Defaults,
+
+		AttachedEffects: m.Effects,
 		Plugin: &module.PluginDef{
 			Dir: m.Dir, Rev: m.Rev, Fixed: m.fixed(), Check: m.checkOptions,
 		},

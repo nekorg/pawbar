@@ -418,6 +418,8 @@ func (e *Engine) Mouse(side Side, idx int, region string, ev vaxis.Mouse, hitOK 
 		if btn := buttonName(ev); btn != "" && !isScroll(btn) {
 			e.postMouse(cur, ev, btn, "release", region)
 		}
+	case vaxis.EventMotion:
+		e.postMotion(cur, ev, region)
 	}
 }
 
@@ -502,6 +504,29 @@ func (e *Engine) postMouse(r *runner, ev vaxis.Mouse, btn, kind, region string) 
 	r.post(func() {
 		if r.hooks.Mouse != nil {
 			r.hooks.Mouse(r.ctx, m)
+		}
+	})
+}
+
+// Motion passes on the pointer moving within the item it was on already.
+func (e *Engine) Motion(side Side, idx int, region string, ev vaxis.Mouse) {
+	if r := e.runnerAt(side, idx); r != nil && !r.broken.Load() {
+		e.postMotion(r, ev, region)
+	}
+}
+
+// postMotion keeps one motion queued at most, a busy module gets the newest.
+func (e *Engine) postMotion(r *runner, ev vaxis.Mouse, region string) {
+	if !r.hooks.Motion || r.hooks.Mouse == nil {
+		return
+	}
+	m := &module.Mouse{Kind: "motion", Region: region, Col: ev.Col, XPixel: ev.XPixel, YPixel: ev.YPixel, Module: e.box(r, region)}
+	if r.motion.Swap(m) != nil {
+		return
+	}
+	r.post(func() {
+		if m := r.motion.Swap(nil); m != nil {
+			r.hooks.Mouse(r.ctx, *m)
 		}
 	})
 }

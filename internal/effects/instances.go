@@ -27,6 +27,15 @@ func NewInstances(set *Set) *Instances {
 // Set is the set the cache makes instances from.
 func (c *Instances) Set() *Set { return c.set }
 
+// Keep forgets every instance keep says no to.
+func (c *Instances) Keep(keep func(key, name string) bool) {
+	for k := range c.m {
+		if !keep(k.key, k.name) {
+			delete(c.m, k)
+		}
+	}
+}
+
 // Get returns key's instance of effect name, making it on first use with
 // Start at now. made reports that it is new; ok is false when the set has
 // no such effect.

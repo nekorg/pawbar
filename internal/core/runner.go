@@ -86,6 +86,9 @@ type runner struct {
 	scrollMu     sync.Mutex
 	scrollQueued map[string]scrollAmount
 	scrollPosted bool
+
+	// motion the module has not seen yet, see Engine.postMotion
+	motion atomic.Pointer[module.Mouse]
 }
 
 func newRunner(eng *Engine, side Side, idx int, inst *config.Instance) *runner {

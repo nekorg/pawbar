@@ -7,6 +7,13 @@ import (
 	"unicode"
 )
 
+// SourceDecl is what an effect file declares, read without slangc. ok is
+// false for the few files that need it.
+func SourceDecl(src []byte) (Decl, bool) {
+	d, err, ok := parseDeclFast(src)
+	return d, ok && err == nil
+}
+
 // parseDeclFast lexes Params/State structs and user attributes straight from
 // slang source, bypassing slangc -reflection-json. returns ok=false on
 // preprocessor macros or unsupported syntax so caller falls back to slangc.

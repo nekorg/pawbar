@@ -884,9 +884,12 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 	}
 	l.engine.PointerAt(ev.XPixel, ev.YPixel)
 	// Motion carries nothing else downstream but the slot/group it landed
-	// on: engine.Mouse only reads the pixels on a press.
+	// on, except for modules that follow the pointer.
 	st := hitState{hit: hit, ok: ok, group: colGroup}
 	if ev.EventType == vaxis.EventMotion && l.haveLastHit && st == l.lastHit {
+		if ok {
+			l.engine.Motion(core.Side(hit.Side), hit.Index, hit.Region, ev)
+		}
 		return
 	}
 	prevGroups := lay.GroupAncestors(l.lastHit.group)

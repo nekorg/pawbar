@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,6 +21,7 @@ import (
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/internal/plugin"
+	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/module"
 	"github.com/rs/zerolog"
 )
@@ -112,6 +114,9 @@ func runPlugin(m *plugin.Manifest, pool *plugin.Pool, inst *config.Instance, out
 	}
 	h := pool.AttachTest(m, base)
 	defer pool.Close()
+	menus := &termMenus{out: out}
+	h.SetMenus(func() menu.Menus { return menus }, func(fn func()) { go fn() })
+	hoverItem := ""
 
 	verbs := make([]string, len(m.Verbs))
 	for i, v := range m.Verbs {
@@ -121,7 +126,11 @@ func runPlugin(m *plugin.Manifest, pool *plugin.Pool, inst *config.Instance, out
 	if len(verbs) == 0 {
 		help = "the plugin has no verbs, "
 	}
-	out.line('#', help+":hover, :wake or :quit")
+	const others = ":hover, :mouse, :wake or :quit"
+	if m.Items {
+		help += "with @id for an item, "
+	}
+	out.line('#', help+others)
 
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
@@ -144,7 +153,7 @@ func runPlugin(m *plugin.Manifest, pool *plugin.Pool, inst *config.Instance, out
 		case v.Render.Hidden:
 			out.line('=', "(hidden)")
 		default:
-			showRender(inst.Table, v.Render, hovered, out)
+			showRender(inst.Table, m, v.Render, hovered, hoverItem, out)
 		}
 	}
 	for {
@@ -155,6 +164,16 @@ func runPlugin(m *plugin.Manifest, pool *plugin.Pool, inst *config.Instance, out
 			show()
 		case line, ok := <-input:
 			words := strings.Fields(line)
+			item := ""
+			if m.Items {
+				words = slices.DeleteFunc(words, func(w string) bool {
+					id, ok := strings.CutPrefix(w, "@")
+					if ok {
+						item = id
+					}
+					return ok
+				})
+			}
 			switch {
 			case !ok:
 				return out.code()
@@ -163,11 +182,32 @@ func runPlugin(m *plugin.Manifest, pool *plugin.Pool, inst *config.Instance, out
 				return out.code()
 			case words[0] == ":wake":
 				h.Wake()
+			case words[0] == ":pick" && len(words) == 2:
+				go menus.pick(words[1])
+			case words[0] == ":close":
+				menus.close()
+			case words[0] == ":mouse":
+				ev, err := typedMouse(words[1:])
+				if err == nil && !slices.Contains(m.Events, "mouse") {
+					err = errors.New("the manifest does not list mouse under events")
+				}
+				if err != nil {
+					out.line('#', err.Error())
+					continue
+				}
+				ev.Region = item
+				h.Mouse(ev)
 			case words[0] == ":hover":
 				if hovered == nil {
 					hovered = []string{config.HoverState}
 				} else {
 					hovered = nil
+				}
+				if hovered != nil {
+					hoverItem = item
+				}
+				if slices.Contains(m.Events, "hover") {
+					h.Hover(hoverItem, hovered != nil)
 				}
 				out.line('#', fmt.Sprintf("hover: %v", hovered != nil))
 				if base, cur, err := options(); err != nil {
@@ -179,10 +219,10 @@ func runPlugin(m *plugin.Manifest, pool *plugin.Pool, inst *config.Instance, out
 			default:
 				i := slices.IndexFunc(m.Verbs, func(v module.VerbDef) bool { return v.Name == words[0] })
 				if i < 0 {
-					out.line('#', "no verb "+words[0]+", "+help+":hover, :wake or :quit")
+					out.line('#', "no verb "+words[0]+", "+help+others)
 					continue
 				}
-				if err := h.Verb(m.Verbs[i], module.VerbArgs{Args: words[1:], Button: "left"}); err != nil {
+				if err := h.Verb(m.Verbs[i], module.VerbArgs{Args: words[1:], Button: "left", Region: item}); err != nil {
 					out.line('#', err.Error())
 				}
 			}
@@ -190,25 +230,72 @@ func runPlugin(m *plugin.Manifest, pool *plugin.Pool, inst *config.Instance, out
 	}
 }
 
+func typedMouse(words []string) (module.Mouse, error) {
+	ev := module.Mouse{Button: "left"}
+	usage := errors.New("write it as :mouse press|release|motion [BUTTON [X Y]]")
+	if len(words) == 0 || !slices.Contains([]string{"press", "release", "motion"}, words[0]) {
+		return ev, usage
+	}
+	ev.Kind = words[0]
+	if ev.Kind == "motion" {
+		ev.Button = ""
+	}
+	if len(words) > 1 {
+		ev.Button = words[1]
+	}
+	if len(words) > 3 {
+		var err1, err2 error
+		ev.XPixel, err1 = strconv.Atoi(words[2])
+		ev.YPixel, err2 = strconv.Atoi(words[3])
+		if err1 != nil || err2 != nil {
+			return ev, usage
+		}
+	}
+	return ev, nil
+}
+
 // showRender prints what the bar would show.
-func showRender(t *config.Table, r *plugin.Render, hovered []string, out *pluginPrinter) {
-	states := append(slices.Clone(r.States), hovered...)
-	when, err := t.WhenStates(states, r.Data)
+func showRender(t *config.Table, m *plugin.Manifest, r *plugin.Render, hovered []string, hoverItem string, out *pluginPrinter) {
+	if !m.Items {
+		showItem(t, r.Item, hovered, out)
+		return
+	}
+	for _, it := range r.Items {
+		on := hovered
+		if it.ID != hoverItem {
+			on = nil
+		}
+		showItem(t, it, on, out)
+	}
+}
+
+func showItem(t *config.Table, it plugin.Item, hovered []string, out *pluginPrinter) {
+	states := append(slices.Clone(it.States), hovered...)
+	when, err := t.WhenStates(states, it.Data)
 	if err != nil {
 		out.line('!', err.Error())
 	}
 	states = append(states, when...)
 	b := t.ResolveBlock(states)
 	data := module.P{}
-	for k, v := range r.Data {
+	for k, v := range it.Data {
 		data[k] = v
 	}
 	data["maps"] = b.Maps.Env()
 	var text string
-	if b.Format != nil {
+	if b.Format != nil && it.Data != nil {
 		if text, err = b.Format.Render(data); err != nil {
 			out.line('!', err.Error())
 		}
+	}
+	if it.Icon != nil {
+		text = "[" + it.Icon.String() + "] " + text
+	}
+	if it.ID != "" {
+		text = "@" + it.ID + "  " + text
+	}
+	for _, u := range it.Effects {
+		text += "  " + u.String()
 	}
 	if len(states) > 0 {
 		text += "  (" + strings.Join(states, ", ") + ")"

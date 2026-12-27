@@ -71,6 +71,15 @@ func RegularFile(path string) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
+// FileKey names what Load(path, size) returns, "" when there is no such file.
+func FileKey(path string, size int) string {
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	return fmt.Sprintf("file:%q/%d/%d/%d", path, size, st.Size(), st.ModTime().UnixNano())
+}
+
 // size is logical. a fractional output needs the next density bucket.
 type Request struct {
 	Size  int

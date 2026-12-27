@@ -11,7 +11,6 @@ import (
 	"hash/fnv"
 	"image"
 	"math"
-	"os"
 
 	"github.com/nekorg/pawbar/internal/icon"
 	"github.com/nekorg/pawbar/internal/services/sni"
@@ -35,11 +34,7 @@ type iconLook struct {
 }
 
 func (l iconLook) fileKey(path string) string {
-	st, err := os.Stat(path)
-	if err != nil || !st.Mode().IsRegular() {
-		return ""
-	}
-	return fmt.Sprintf("file:%q/%d/%d/%d", path, l.pixels, st.Size(), st.ModTime().UnixNano())
+	return icon.FileKey(path, l.pixels)
 }
 
 func pixmapHash(img image.Image) string {
