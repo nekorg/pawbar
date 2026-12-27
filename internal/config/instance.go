@@ -44,6 +44,9 @@ type Instance struct {
 	// entries with one by it, wherever they moved.
 	ID     string
 	idNode ast.Node
+	// Entry tells the bar's entries apart by what they say. Every bar with
+	// the same entry has the same one, which is how they share a plugin.
+	Entry string
 	// Hash identifies the entry's raw configuration; hot reload compares
 	// it to decide keep/reconfigure/restart.
 	Hash string
@@ -112,6 +115,12 @@ func Compile(f *File) (*Bar, Issues) {
 	bar.Middle = compileSide(f.Middle, 1, "middle", sp, theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
 	bar.Right = compileSide(f.Right, 2, "right", sp, theme, barDefaults, &nextGroupID, &bar.Groups, &issues)
 	checkIDs(bar, &issues)
+	seen := map[string]int{}
+	for _, inst := range bar.Instances() {
+		k := inst.Entry
+		inst.Entry = fmt.Sprintf("%s#%d", k, seen[k])
+		seen[k]++
+	}
 	return bar, issues
 }
 
@@ -179,11 +188,13 @@ func compileSide(entries []ModuleEntry, sideIdx int, side string, sp Spacing, th
 
 func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *compiledTheme, barDefaults bool, issues *Issues) *Instance {
 	h := entryHash(e)
+	entry := h
 	if scope.styleHash != "" {
 		h = h + ":" + scope.styleHash
 	}
 	inst := &Instance{
 		Name:      e.Name,
+		Entry:     entry,
 		Hash:      h,
 		Groups:    slices.Clone(scope.ancestors),
 		GroupPads: scope.groupPads,
@@ -213,6 +224,15 @@ func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *co
 		return inst
 	}
 	inst.Def = def
+	if p := def.Plugin; p != nil {
+		if p.Problem != "" {
+			before := len(*issues)
+			issues.add(path, e.node(), "plugin %q: %s", e.Name, p.Problem)
+			inst.Err = &(*issues)[before]
+			return inst
+		}
+		inst.Hash += ":" + p.Rev
+	}
 
 	before := len(*issues)
 	inst.ID, inst.idNode = parseID(e.Node, path, issues)

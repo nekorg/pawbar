@@ -16,7 +16,6 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/nekorg/katnip/shader"
-	"github.com/nekorg/pawbar/internal/config"
 )
 
 // version is stamped by the Makefile; empty falls back to go's build info
@@ -85,7 +84,7 @@ func (versionCmd) Run(ctx *kong.Context) error {
 	stdout := ctx.Stdout
 	_, _ = fmt.Fprintln(stdout, readStamp())
 	kittyCmd := ""
-	if f, issues := config.Read(configPath()); !issues.Fatal() {
+	if f, issues := readConfig(configPath()); !issues.Fatal() {
 		kittyCmd = f.Bar.Kitty.Command
 	}
 	if kittyCmd == "" {

@@ -23,7 +23,7 @@ func (e *Engine) Click(side Side, idx int, region, key string, x, y int) {
 	if _, ok := menuAction(r.in().Def, acts); ok {
 		e.hovers.menuKey = key
 	}
-	e.runActions(r, acts, module.VerbArgs{Region: region, XPixel: x, YPixel: y, Module: e.box(r, region)})
+	e.runActions(r, acts, module.VerbArgs{Button: key, Region: region, XPixel: x, YPixel: y, Module: e.box(r, region)})
 }
 
 // SlotBinds reports whether the slot has bindings for key.
@@ -96,11 +96,11 @@ func (e *Engine) runScroll(r *runner, btn string, a scrollAmount) {
 	acts := r.in().On[btn]
 	for _, act := range acts {
 		if a.steps > 0 && act.Verb != "" && smoothVerb(r.in().Def, act.Verb) {
-			e.runVerb(r, act, module.VerbArgs{Args: act.Args, Region: region, XPixel: a.x, YPixel: a.y, Steps: a.steps, Module: a.box, Align: act.Align})
+			e.runVerb(r, act, module.VerbArgs{Args: act.Args, Button: btn, Region: region, XPixel: a.x, YPixel: a.y, Steps: a.steps, Module: a.box, Align: act.Align})
 			continue
 		}
 		for range a.whole {
-			e.runAction(r, act, module.VerbArgs{Region: region, XPixel: a.x, YPixel: a.y, Module: a.box})
+			e.runAction(r, act, module.VerbArgs{Button: btn, Region: region, XPixel: a.x, YPixel: a.y, Module: a.box})
 		}
 	}
 	if r.hooks.Mouse != nil {

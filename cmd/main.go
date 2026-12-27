@@ -40,7 +40,7 @@ func supervise(flagSel *config.OutputSel, exitWithoutMonitors, strict bool) int 
 
 	// The supervisor needs the bar-global settings even when --output
 	// pins the selection: how many kitty processes to run is in there too.
-	f, issues := config.Read(configPath())
+	f, issues := readConfig(configPath())
 	for _, issue := range issues {
 		log.Warn().Msgf("config: %s", issue.Error())
 	}
@@ -221,13 +221,16 @@ func configPath() string {
 // exists on the second monitor must still be checkable from the first.
 func checkConfig() int {
 	path := configPath()
-	f, issues := config.Read(path)
+	f, issues := readConfig(path)
 	_, ci := config.Compile(f)
 	issues = append(issues, ci...)
 	for _, issue := range issues {
 		fmt.Fprintf(os.Stderr, "%s:%s\n", path, issue.Error())
 	}
 	bad := len(issues) > 0
+	for _, p := range pluginProblems {
+		fmt.Fprintf(os.Stderr, "plugins: %s\n", p)
+	}
 
 	for _, name := range f.OutputNames() {
 		_, oi := config.Compile(f.For(name))

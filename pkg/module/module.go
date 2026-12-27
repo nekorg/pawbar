@@ -116,6 +116,7 @@ type VerbDef struct {
 // VerbArgs carries the invocation context of a verb.
 type VerbArgs struct {
 	Args   []string // extra words from the config binding
+	Button string   // the `on:` key that ran this ("left", "scroll-up", "hover")
 	Region string   // region under the pointer when mouse-invoked
 	XPixel int      // pointer position when mouse-invoked, 0 otherwise
 	YPixel int
@@ -186,6 +187,22 @@ type Def struct {
 	// bottom layer of the config cascade; users can override any key or
 	// drop the whole layer with `defaults: false`.
 	Defaults []byte
+	// Plugin is set on modules that come from a plugin.
+	Plugin *PluginDef
+}
+
+// PluginDef is what config needs to know about a plugin beyond its Def.
+type PluginDef struct {
+	// Dir is the plugin's folder.
+	Dir string
+	// Problem is why the plugin can't be used, "" when it can.
+	Problem string
+	// Rev changes when the manifest does.
+	Rev string
+	// Fixed are the options a state can't change.
+	Fixed []string
+	// Check looks for option values the types let through.
+	Check func(opts any) error
 }
 
 var (
@@ -217,6 +234,26 @@ func Register(def Def) {
 		panic(fmt.Sprintf("module.Register(%q): already registered", def.Name))
 	}
 	registry[def.Name] = def
+}
+
+// SetPlugins replaces every module that comes from a plugin. A plugin that
+// takes a built-in module's name is left out and returned.
+func SetPlugins(defs []Def) (taken []Def) {
+	registryMu.Lock()
+	defer registryMu.Unlock()
+	for name, d := range registry {
+		if d.Plugin != nil {
+			delete(registry, name)
+		}
+	}
+	for _, d := range defs {
+		if _, dup := registry[d.Name]; dup {
+			taken = append(taken, d)
+			continue
+		}
+		registry[d.Name] = d
+	}
+	return taken
 }
 
 // Lookup returns the registered definition for name.

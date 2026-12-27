@@ -188,10 +188,10 @@ func (i *instance[M, O, D]) wrap(c *CtxCore) *Ctx[O] {
 }
 
 func (i *instance[M, O, D]) Init(c *CtxCore) error {
-	c.declare(i.states)
+	c.Declare(i.states)
 	for _, v := range i.verbs {
 		fn := v.fn
-		c.handleVerb(v.def.Name, func(a VerbArgs) error { return fn(i.m, a) })
+		c.HandleVerb(v.def.Name, func(a VerbArgs) error { return fn(i.m, a) })
 	}
 	return i.m.Init(i.wrap(c))
 }

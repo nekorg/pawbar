@@ -597,12 +597,7 @@ func sameSegments(a, b []module.Segment) bool {
 }
 
 func (r *runner) chipSegments() [][]module.Segment {
-	return [][]module.Segment{{{
-		Style:   vaxis.Style{Foreground: vaxis.IndexColor(9)},
-		Region:  "error",
-		Shape:   vaxis.MouseShapeHelp,
-		Content: module.Text{S: "⚠" + r.in().Name},
-	}}}
+	return [][]module.Segment{{module.ChipSegment(r.in().Name)}}
 }
 
 // setState flips a state; runner goroutine only.
@@ -727,6 +722,16 @@ func (h host) SetState(name string, on bool) { h.r.setState(name, on) }
 func (h host) States() []string { return slices.Clone(h.r.active) }
 
 func (h host) Block() module.Block { return h.r.in().Table.ResolveBlock(h.r.active) }
+
+func (h host) EntryKey() string { return h.r.in().Entry }
+
+func (h host) BaseOptions() any {
+	o, err := h.r.in().Table.ResolveOptions(nil)
+	if err != nil {
+		return nil
+	}
+	return o
+}
 
 func (h host) Refresh() { h.r.postNudge() }
 

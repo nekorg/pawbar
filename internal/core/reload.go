@@ -231,5 +231,9 @@ func canReconfigure(o *runner, inst *config.Instance) bool {
 	if cur.Name != inst.Name || cur.Err != nil || inst.Err != nil || o.broken.Load() {
 		return false
 	}
+	// a changed manifest changes the options type, states and verbs
+	if a, b := cur.Def.Plugin, inst.Def.Plugin; (a == nil) != (b == nil) || a != nil && (a.Rev != b.Rev || a.Dir != b.Dir) {
+		return false
+	}
 	return o.hooks.Config != nil
 }

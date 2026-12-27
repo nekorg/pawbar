@@ -130,7 +130,7 @@ func TestDefineInstanceWiring(t *testing.T) {
 
 func TestStateSetPanicsWhenUndeclared(t *testing.T) {
 	ctx := NewCtxCore(&stateHost{set: map[string]bool{}}, nil)
-	ctx.declare([]StateDef{defBusy})
+	ctx.Declare([]StateDef{defBusy})
 	defer func() {
 		if recover() == nil {
 			t.Error("undeclared state did not panic")

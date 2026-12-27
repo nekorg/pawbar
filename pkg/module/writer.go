@@ -339,6 +339,32 @@ func (w *WriterCore) Icon(img image.Image, key string, cells int, opts ...SegOpt
 	w.ops = append(w.ops, op{levels: [][]Segment{w.padSegments([]Segment{seg}, o, r, nil, tip)}})
 }
 
+// Chip emits the error chip: something is broken, tip says what.
+func (w *WriterCore) Chip(name, tip string) {
+	seg := ChipSegment(name)
+	if tip != "" {
+		var lines [][]TooltipSpan
+		for l := range strings.SplitSeq(tip, "\n") {
+			lines = append(lines, []TooltipSpan{{Text: l}})
+		}
+		seg.Tooltip = &TooltipContent{
+			Lines: lines, Delay: DefaultTooltipDelay,
+			MaxWidth: DefaultTooltipMaxWidth, Padding: DefaultTooltipPadding,
+		}
+	}
+	w.fixed(seg)
+}
+
+// ChipSegment is what a broken module shows in its place.
+func ChipSegment(name string) Segment {
+	return Segment{
+		Style:   vaxis.Style{Foreground: vaxis.IndexColor(9)},
+		Region:  "error",
+		Shape:   vaxis.MouseShapeHelp,
+		Content: Text{S: "⚠" + name},
+	}
+}
+
 func (w *WriterCore) renderTooltip(r Resolved, data P) *TooltipContent {
 	if r.Tooltip == nil || r.Tooltip.Clear {
 		return nil

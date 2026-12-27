@@ -118,7 +118,8 @@ func (c *CtxCore) SetOptions(opts any) { c.opts = opts }
 // Core returns c, so *CtxCore and every *Ctx[O] are a Context.
 func (c *CtxCore) Core() *CtxCore { return c }
 
-func (c *CtxCore) declare(states []StateDef) {
+// Declare lists the states the module may set. Runtime use.
+func (c *CtxCore) Declare(states []StateDef) {
 	c.declared = make(map[string]bool, len(states))
 	for _, s := range states {
 		c.declared[s.Name] = true
@@ -151,6 +152,21 @@ func (c *CtxCore) States() []string { return c.host.States() }
 // states. This is how clock reads the effective format to derive its tick.
 func (c *CtxCore) ActiveBlock() Block { return c.host.Block() }
 
+// EntryHost is a Host that knows which config entry it runs.
+type EntryHost interface {
+	// EntryKey tells config entries apart. The bars of all monitors that
+	// show the same entry agree on it.
+	EntryKey() string
+	// BaseOptions are the options with no state active.
+	BaseOptions() any
+}
+
+// Entry returns the host's EntryHost, nil when it has none. Runtime use.
+func (c *CtxCore) Entry() EntryHost {
+	e, _ := c.host.(EntryHost)
+	return e
+}
+
 // Refresh schedules an extra redraw. Rarely needed: every hook and source
 // delivery is followed by an automatic render.
 func (c *CtxCore) Refresh() { c.host.Refresh() }
@@ -159,7 +175,8 @@ func (c *CtxCore) Refresh() { c.host.Refresh() }
 // work. fn must not touch module state directly.
 func (c *CtxCore) Go(fn func()) { c.host.Go(fn) }
 
-func (c *CtxCore) handleVerb(name string, fn func(VerbArgs) error) {
+// HandleVerb binds a verb's implementation. Runtime use.
+func (c *CtxCore) HandleVerb(name string, fn func(VerbArgs) error) {
 	c.verbs[name] = fn
 }
 

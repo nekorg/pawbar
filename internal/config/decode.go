@@ -44,19 +44,21 @@ func tagsOf(v any) []string {
 	return out
 }
 
-var optionTagsCache sync.Map // module name -> []string
+var optionTagsCache sync.Map // options type -> []string
 
 // optionTags returns the yaml keys of a module's options struct, cached
-// per module name.
+// per type.
 func optionTags(def module.Def) []string {
-	if tags, ok := optionTagsCache.Load(def.Name); ok {
+	if def.Options == nil {
+		return nil
+	}
+	opts := def.Options()
+	t := reflect.TypeOf(opts)
+	if tags, ok := optionTagsCache.Load(t); ok {
 		return tags.([]string)
 	}
-	var tags []string
-	if def.Options != nil {
-		tags = tagsOf(def.Options())
-	}
-	optionTagsCache.Store(def.Name, tags)
+	tags := tagsOf(opts)
+	optionTagsCache.Store(t, tags)
 	return tags
 }
 

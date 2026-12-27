@@ -382,7 +382,7 @@ func (c *warmupCmd) Run() error { return exit(c.run()) }
 func (c *warmupCmd) run() int {
 	t0 := time.Now()
 	cfgPath := configPath()
-	f, issues := config.Read(cfgPath)
+	f, issues := readConfig(cfgPath)
 	if issues.Fatal() {
 		for _, is := range issues {
 			fmt.Fprintf(os.Stderr, "%s:%s\n", cfgPath, is.Error())

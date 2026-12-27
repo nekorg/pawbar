@@ -409,7 +409,7 @@ func (s *supervisor) nextPoll(watched bool) (time.Duration, bool) {
 // reloadSelection re-reads the config after a change and reports whether the
 // output selection moved. Bars that stay selected reload their own section.
 func (s *supervisor) reloadSelection() bool {
-	f, issues := config.Read(configPath())
+	f, issues := readConfig(configPath())
 	for _, issue := range issues {
 		s.log.Warn().Msgf("config: %s", issue.Error())
 	}
@@ -723,6 +723,7 @@ wait:
 			break wait
 		}
 	}
+	plugins.Close()
 	if s.desk != nil {
 		s.desk.stop()
 	}

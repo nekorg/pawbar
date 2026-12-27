@@ -133,7 +133,7 @@ func (e *Engine) runHover(r *runner, region string, acts ...module.Action) {
 	if len(acts) == 0 {
 		return
 	}
-	e.runActions(r, acts, module.VerbArgs{Region: region, XPixel: e.hovers.x, YPixel: e.hovers.y, Hover: true, Module: e.box(r, region)})
+	e.runActions(r, acts, module.VerbArgs{Button: "hover", Region: region, XPixel: e.hovers.x, YPixel: e.hovers.y, Hover: true, Module: e.box(r, region)})
 }
 
 // HoverDue is when RunHovers next has something to do.

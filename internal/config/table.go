@@ -226,8 +226,25 @@ func (t *Table) ResolveOptions(active []string) (any, error) {
 			}
 		}
 	}
+	if p := t.def.Plugin; p != nil && p.Check != nil {
+		if err := p.Check(opts); err != nil {
+			return nil, err
+		}
+	}
 	t.optsCache[k] = opts
 	return opts, nil
+}
+
+// checkFixed reports state options a plugin only reads when it starts.
+func checkFixed(def module.Def, state ast.Node, path string, issues *Issues) {
+	if def.Plugin == nil {
+		return
+	}
+	for _, name := range def.Plugin.Fixed {
+		if n := yamlx.Sub(state, name); n != nil {
+			issues.add(path+"."+name, n, "plugin %q can't change %q while it runs, so a state can't set it", def.Name, name)
+		}
+	}
 }
 
 // OptionStates reports whether any state overrides module options (used
@@ -430,6 +447,7 @@ func buildTableAt(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 		if n, ok := defsStates[s]; ok {
 			sp := fmt.Sprintf("%s.states.%s", dpath, s)
 			checkKeys(n, sp, stateKeys, issues)
+			checkFixed(def, n, sp, issues)
 			b = decodeBlock(n, sp, issues)
 			t.stateOptNodes[s] = append(t.stateOptNodes[s], n)
 			t.hasStateOption[s] = t.hasStateOption[s] || nodeHasAnyKey(n, optTags)
@@ -443,6 +461,7 @@ func buildTableAt(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 		if n, ok := entryStates[s]; ok {
 			sp := fmt.Sprintf("%s.states.%s", path, s)
 			checkKeys(n, sp, stateKeys, issues)
+			checkFixed(def, n, sp, issues)
 			b = decodeBlock(n, sp, issues).Over(b)
 			t.stateOptNodes[s] = append(t.stateOptNodes[s], n)
 			t.hasStateOption[s] = t.hasStateOption[s] || nodeHasAnyKey(n, optTags)
