@@ -7,7 +7,7 @@ CONFIG ?= $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/pawbar/pawbar.yaml
 # outside a git checkout (a release tarball) the VERSION file says it.
 # sdk/go/v* tags are the go sdk's
 VERSION ?= $(if $(wildcard .git),$(shell git describe --tags --match 'v*' --always 2>/dev/null),$(shell cat VERSION 2>/dev/null))
-# extra go linker flags; not LDFLAGS, which makepkg and rpmbuild fill with C ones
+# extra go linker flags; not LDFLAGS, which makepkg fills with C ones
 GOLDFLAGS ?=
 GO_LDFLAGS = -X github.com/nekorg/pawbar/cmd.version=$(VERSION) -extldflags=-Wl,-z,relro,-z,now $(GOLDFLAGS)
 ARCH := $(shell uname -m)
@@ -15,7 +15,7 @@ DIST := pawbar-$(VERSION)-linux-$(ARCH)
 TAG ?= $(shell git describe --tags --match 'v*' --abbrev=0 2>/dev/null)
 SIGNKEY ?= 808E666A17023046!
 
-.PHONY: all pawbar resvg hold test test-race bench-render dist packages vendored sign-release sign-packages aur copr bump install uninstall init-config clean
+.PHONY: all pawbar resvg hold test test-race bench-render dist packages sign-release sign-packages aur bump install uninstall init-config clean
 
 all: pawbar
 
@@ -88,27 +88,11 @@ packages: dist
 	for f in deb rpm; do VERSION=$(VERSION) GOARCH=$(GOARCH) $(NFPM) package -f packaging/nfpm.yaml -p $$f -t dist/ || exit 1; done
 	cd dist && sha256sum pawbar-*.tar.gz pawbar_*.deb pawbar-*.rpm > SHA256SUMS
 
-# source that builds offline: HEAD with vaxis, go and cargo deps vendored,
-# cargo pointed at its copy. run after packages, it adds to dist/SHA256SUMS
-SRC := pawbar-$(VERSION)
-vendored:
-	rm -rf dist/src && mkdir -p dist/src/$(SRC)
-	git archive HEAD -- . ':!docs/public' | tar -C dist/src/$(SRC) -xf -
-	mkdir -p dist/src/$(SRC)/vaxis && git -C vaxis archive $$(git rev-parse HEAD:vaxis) | tar -C dist/src/$(SRC)/vaxis -xf -
-	cd dist/src/$(SRC) && GOWORK=off GOFLAGS=-mod=mod go mod vendor
-	cd dist/src/$(SRC) && cargo vendor -q --locked --manifest-path native/resvg/Cargo.toml native/resvg/vendor >/dev/null
-	mkdir dist/src/$(SRC)/.cargo
-	printf '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "native/resvg/vendor"\n' > dist/src/$(SRC)/.cargo/config.toml
-	tar -C dist/src --sort=name --mtime=@$$(git log -1 --format=%ct) --owner=0 --group=0 --numeric-owner \
-		--pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime -cf - $(SRC) | xz -9 -T1 > dist/$(SRC)-vendored.tar.xz
-	rm -rf dist/src
-	cd dist && sha256sum $(SRC)-vendored.tar.xz >> SHA256SUMS
-
 # sign a draft release: check every asset against the sums and its build
 # attestation, sign the packages in place, then re-sum and sign the sums and
 # tarballs. the signed packages no longer match their attestations, those
 # cover what ci built
-PKGS = pawbar-*.tar.gz pawbar-*.tar.xz pawbar_*.deb pawbar-*.rpm
+PKGS = pawbar-*.tar.gz pawbar_*.deb pawbar-*.rpm
 sign-release:
 	@if [ -z "$(TAG)" ]; then echo "no tag; run make sign-release TAG=vX.Y.Z" >&2; exit 1; fi
 	rm -rf dist/sign && mkdir -p dist/sign
@@ -118,7 +102,7 @@ sign-release:
 	for f in $(addprefix dist/sign/,$(PKGS)); do gh attestation verify "$$f" --repo "$$repo" >/dev/null || exit 1; done
 	$(MAKE) sign-packages SIGNDIR=dist/sign
 	cd dist/sign && sha256sum $(PKGS) > SHA256SUMS
-	for f in dist/sign/SHA256SUMS dist/sign/pawbar-*.tar.gz dist/sign/pawbar-*.tar.xz; do \
+	for f in dist/sign/SHA256SUMS dist/sign/pawbar-*.tar.gz; do \
 		gpg -u "$(SIGNKEY)" --yes --armor --detach-sign -o "$$f.asc" "$$f" || exit 1; \
 	done
 	gh release upload $(TAG) dist/sign/SHA256SUMS dist/sign/*.asc dist/sign/pawbar_*.deb dist/sign/pawbar-*.rpm --clobber
@@ -137,22 +121,6 @@ sign-packages:
 			ar q "$$f" _gpgorigin) || exit 1; \
 		rm -rf "$$d"; \
 	done
-
-# build a source rpm from the published, signed TAG and hand it to copr.
-# needs copr-cli and its config (login, username, token) in pass
-COPR ?= @nekorg/pawbar
-COPR_PASS ?= nekorg/copr-config
-copr:
-	@if [ -z "$(TAG)" ]; then echo "no tag; run make copr TAG=vX.Y.Z" >&2; exit 1; fi
-	rm -rf dist/copr && mkdir -p dist/copr
-	gh release download $(TAG) -D dist/copr -p 'pawbar-$(TAG)-vendored.tar.xz*'
-	gpg --verify dist/copr/pawbar-$(TAG)-vendored.tar.xz.asc dist/copr/pawbar-$(TAG)-vendored.tar.xz
-	git show $(TAG):packaging/rpm/pawbar.spec > dist/copr/pawbar.spec
-	git show $(TAG):packaging/rpm/pawbar.asc > dist/copr/pawbar.asc
-	rpmbuild -bs --define "_sourcedir $(CURDIR)/dist/copr" --define "_srcrpmdir $(CURDIR)/dist/copr" dist/copr/pawbar.spec
-	cfg=$$(mktemp) && pass show $(COPR_PASS) > "$$cfg" && \
-		copr-cli --config "$$cfg" build $(COPR) dist/copr/pawbar-*.src.rpm; \
-		e=$$?; rm -f "$$cfg"; exit $$e
 
 # bump the AUR packages to TAG and stage a signed commit for each in
 # dist/aur/<pkg>; pushing them is up to you
@@ -180,13 +148,12 @@ aur:
 		echo "staged $$d, push with: git -C $$d push origin master"; \
 	done
 
-# set VERSION, which the nix flake reads, and the rpm spec's version before
-# tagging TAG; the release workflow refuses a tag that doesn't match them
+# set VERSION, which the nix flake reads, before tagging TAG; the release
+# workflow refuses a tag that doesn't match it
 bump:
 	@case "$(TAG)" in v[0-9]*) ;; *) echo "run make bump TAG=vX.Y.Z" >&2; exit 1;; esac
 	@if [ "$(origin TAG)" != "command line" ]; then echo "run make bump TAG=vX.Y.Z" >&2; exit 1; fi
 	echo $(TAG) > VERSION
-	sed -i -e 's/^\(Version:\s*\).*/\1$(TAG:v%=%)/' -e 's/^\(Release:\s*\)[0-9]*/\11/' packaging/rpm/pawbar.spec
 
 # no pawbar prerequisite: sudo make install should never run cargo/go as root
 install:
