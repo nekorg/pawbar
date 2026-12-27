@@ -218,6 +218,13 @@ func (p *proc) fail(err error) {
 	p.stop()
 }
 
+// kill is fail without the time to clean up, for a plugin that takes
+// something down with it.
+func (p *proc) kill(err error) {
+	p.fail(err)
+	p.signal(syscall.SIGKILL)
+}
+
 // stop asks the plugin to exit: stdin closes, SIGTERM, and SIGKILL when it
 // takes too long. It does not wait, done says when it is gone.
 func (p *proc) stop() { p.stopOnce.Do(func() { close(p.stopping) }) }

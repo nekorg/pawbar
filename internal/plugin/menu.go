@@ -117,6 +117,9 @@ type openMenu struct {
 	waits  map[string]chan struct{}
 	// updating is a goroutine passing on rows, stale that it has to go again
 	updating, stale bool
+
+	// draw is set for a menu the plugin draws itself, which has no rows
+	draw *drawing
 }
 
 // menuKey tells a module's menus apart, the same one again closes it.
@@ -157,6 +160,10 @@ func (s *shared) menuLine(msg message) {
 			s.note("menu without rows, ignored")
 			return
 		}
+		if m.draw != nil {
+			s.note("menu for one opened with menu_draw, ignored")
+			return
+		}
 		m.rows = msg.rows
 		if m.answered {
 			m.update()
@@ -176,6 +183,8 @@ func (s *shared) menuLine(msg message) {
 			return
 		}
 		m.update()
+	case "menu_draw", "menu_ready", "menu_focus", "menu_pointer":
+		m.drawLine(msg)
 	case "menu_close":
 		m.close()
 		if !m.answered {
@@ -184,18 +193,23 @@ func (s *shared) menuLine(msg message) {
 	}
 }
 
+// tooLate is whether nobody waits for the menu anymore.
+func (m *openMenu) tooLate() bool {
+	for _, o := range m.s.menus {
+		if o.h == m.h && o.open > m.open {
+			return true
+		}
+	}
+	return time.Since(m.sent) > answerIn || m.h.gone || m.h.menus == nil
+}
+
 // show opens the menu, unless the moment for it has passed.
 func (m *openMenu) show() {
-	h := m.h
-	newer := func(o *openMenu) bool { return o.h == h && o.open > m.open }
-	late := time.Since(m.sent) > answerIn
-	for _, o := range m.s.menus {
-		late = late || newer(o)
-	}
-	if late || h.gone || h.menus == nil {
+	if m.tooLate() {
 		m.ended()
 		return
 	}
+	h := m.h
 	items := m.items(m.rows)
 	h.spawn(func() {
 		handle, err := h.menus().OpenListH(m.at, &menu.List{Items: items, Key: m.key})
@@ -259,6 +273,9 @@ func (m *openMenu) close() {
 	}
 	if m.handle != nil {
 		go m.handle.Close()
+	}
+	if m.draw != nil && m.draw.handle != nil {
+		go m.draw.handle.Close()
 	}
 }
 

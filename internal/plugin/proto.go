@@ -118,12 +118,12 @@ type message struct {
 	open    int
 	id      string
 	rows    []row
+	// of menu_draw, 0 when they were no good
+	width, height int
+	in            bool
 }
 
 var errNotJSON = errors.New("not a json object, skipped")
-
-// messages that belong to parts of pawbar not built yet
-var later = []string{"menu_draw", "menu_ready", "menu_focus", "menu_pointer", "pong"}
 
 // parseLine reads one line. warnings are mistakes that don't stop the rest of
 // the message from working.
@@ -164,12 +164,20 @@ func (m *Manifest) parseLine(line []byte) (msg message, warnings []string, err e
 		if msg.kind != "menu_close" {
 			msg.rows = p.rows(raw["items"], "items", 0)
 		}
-	default:
-		if slices.Contains(later, msg.kind) {
-			p.warn("%q messages do nothing in this version of pawbar yet", msg.kind)
-		} else {
-			p.warn("unknown message type %q, ignored", msg.kind)
+	case "menu_draw":
+		msg.open = p.open(raw)
+		msg.width, msg.height = p.size(raw)
+	case "menu_ready":
+		msg.open = p.open(raw)
+	case "menu_focus", "menu_pointer":
+		msg.open = p.open(raw)
+		if _, ok := raw["in"]; !ok {
+			p.warn(`%s without "in"`, msg.kind)
 		}
+		msg.in = p.flag(raw, "in")
+	case "pong":
+	default:
+		p.warn("unknown message type %q, ignored", msg.kind)
 	}
 	return msg, p.warnings, nil
 }
@@ -228,6 +236,23 @@ func (p *parser) open(f fields) int {
 		return 0
 	}
 	return int(i)
+}
+
+// size reads the cells of a menu, zeros when they make no sense.
+func (p *parser) size(f fields) (w, h int) {
+	for _, d := range []struct {
+		name string
+		to   *int
+	}{{"width", &w}, {"height", &h}} {
+		n, _ := f[d.name].(json.Number)
+		i, err := n.Int64()
+		if err != nil || i < 1 || i > maxCells {
+			p.warn("%s must be a number of cells, 1 to %d", d.name, maxCells)
+			return 0, 0
+		}
+		*d.to = int(i)
+	}
+	return w, h
 }
 
 func (p *parser) render(raw fields) *Render {

@@ -104,11 +104,11 @@ func TestKittyConfOpacity(t *testing.T) {
 func TestMenusInheritKittyOpacity(t *testing.T) {
 	t.Cleanup(func() { setInheritedOpacity(1) })
 	setInheritedOpacity(0.8)
-	if th := compileMenuTheme(config.MenuTheme{}); !th.HasOpacity || th.Opacity != 0.8 {
+	if th := compileMenuTheme(config.MenuTheme{}, nil); !th.HasOpacity || th.Opacity != 0.8 {
 		t.Fatalf("unset theme.menus.opacity: %v %v", th.HasOpacity, th.Opacity)
 	}
 	half := 0.5
-	if th := compileMenuTheme(config.MenuTheme{Opacity: &half}); th.Opacity != 0.5 {
+	if th := compileMenuTheme(config.MenuTheme{Opacity: &half}, nil); th.Opacity != 0.5 {
 		t.Fatalf("theme.menus.opacity lost: %v", th.Opacity)
 	}
 	if a, _ := barBgAlpha(config.BarSettings{}); a != 0.8 {

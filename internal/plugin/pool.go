@@ -82,6 +82,10 @@ type shared struct {
 	woke     time.Time
 	noted    map[string]bool
 	menus    map[int]*openMenu
+	// watching is a goroutine pinging the plugin, owes since when a ping
+	// has no answer
+	watching bool
+	owes     time.Time
 }
 
 // Holder is one bar's use of a plugin.
@@ -306,8 +310,11 @@ func (s *shared) line(b []byte, msg message, warnings []string, err error) {
 				h.fires = append(h.fires, *msg.fire)
 			}
 		}
-	case "menu", "submenu", "menu_close":
+	case "menu", "submenu", "menu_close", "menu_draw", "menu_ready", "menu_focus", "menu_pointer":
 		s.menuLine(msg)
+		return
+	case "pong":
+		s.owes = time.Time{}
 		return
 	default:
 		return

@@ -43,6 +43,12 @@ const (
 	MsgStrip       // 2px invisible hover strip at top edge on overlay layer
 	MsgStripHover  // catcher -> parent: pointer entered the strip
 	MsgStripLeave  // catcher -> parent: pointer left the strip
+
+	// a menu drawn by another program, see menus.TTYOpener
+	MsgReveal  // parent -> child: the first frame is drawn, show it
+	MsgResize  // parent -> child: become Cols x Rows
+	MsgTTY     // child -> parent: the terminal is ready, or changed
+	MsgStalled // child -> parent: kitty stopped answering
 )
 
 type Toggle = menu.Toggle
@@ -132,6 +138,8 @@ type MenuTheme struct {
 	Pad         Pad
 	Effects     []MenuEffect
 	MaxWidth    MaxWidth
+	// Colors are the theme's named colors, without the @
+	Colors map[string]uint32
 }
 
 // MaxWidth is how wide a list may get, in whichever one of these is set.
@@ -194,6 +202,16 @@ func (p Pad) Y() int { return max(p.Top, 0) + max(p.Bottom, 0) }
 // HasPx reports whether any side is in pixels.
 func (p Pad) HasPx() bool { return p.PxTop > 0 || p.PxRight > 0 || p.PxBottom > 0 || p.PxLeft > 0 }
 
+// TTY is a panel's terminal, for another program to draw in.
+type TTY struct {
+	Path           string
+	Cols, Rows     int
+	XPixel, YPixel int
+	// Keyboard is whether key presses go to the panel.
+	Keyboard bool
+	Theme    MenuTheme
+}
+
 type Msg struct {
 	Type       MsgType
 	Kind       string // menu renderer to run (MsgOpen)
@@ -201,6 +219,7 @@ type Msg struct {
 	Keep       bool   // stay on screen for the next menu (MsgClose)
 	Items      []Item
 	Tooltip    *TooltipData
+	TTY        *TTY
 	ItemID     int32
 	Row        int
 	Cols, Rows int // panel size in cells (MsgOpen, MsgResized)

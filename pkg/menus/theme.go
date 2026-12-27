@@ -6,13 +6,22 @@
 
 package menus
 
-import "github.com/nekorg/pawbar/pkg/menus/wire"
+import (
+	"reflect"
 
-// SetTheme installs the menu visual theme sent on every subsequent MsgOpen.
+	"github.com/nekorg/pawbar/pkg/menus/wire"
+)
+
+// SetTheme installs the menu visual theme sent on every subsequent MsgOpen,
+// and to an open menu another program draws.
 func (m *Menus) SetTheme(t wire.MenuTheme) {
 	m.themeMu.Lock()
+	old := m.theme
 	m.theme = t
 	m.themeMu.Unlock()
+	if !reflect.DeepEqual(old, t) {
+		m.themeTTY(old, t)
+	}
 }
 
 func (m *Menus) currentTheme() wire.MenuTheme {

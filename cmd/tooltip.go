@@ -216,7 +216,7 @@ func serializeMenuEffects(fx *module.Effects) []wire.MenuEffect {
 }
 
 func compileTooltipTheme(base config.MenuTheme, tip *module.TooltipContent) wire.MenuTheme {
-	t := compileMenuTheme(base)
+	t := compileMenuTheme(base, nil)
 	if tip == nil {
 		return t
 	}

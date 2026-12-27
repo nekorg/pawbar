@@ -673,6 +673,10 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 		// content (which triggers the on-screen reveal), not an empty frame.
 		drainEvents(vx)
 
+		if open.Kind == ttyKind {
+			s.lend(in)
+			return 0
+		}
 		app := appLookup(open.Kind)
 		if app == nil {
 			logging.Log.Error().Msgf("menus: unknown menu kind %q", open.Kind)

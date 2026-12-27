@@ -114,7 +114,13 @@ func (m *Menus) openRoot(o owner, name string, at menu.Anchor, wCells, hCells in
 
 	var p *Conn
 	if cur != nil {
-		p = cur.yield()
+		if cur.foreign || name == ttyKind {
+			// a terminal somebody else drew in is not one to reuse, and an
+			// empty panel is nothing to look at while they start
+			cur.close()
+		} else {
+			p = cur.yield()
+		}
 	}
 	if p == nil {
 		var err error
@@ -124,7 +130,7 @@ func (m *Menus) openRoot(o owner, name string, at menu.Anchor, wCells, hCells in
 		}
 	}
 	_, _, geo := m.clampRoot(at, wCells, hCells)
-	t := &tree{m: m, owner: o, autoClose: autoClose, stays: stays, focused: make(map[*Handle]bool), inside: make(map[*Handle]bool)}
+	t := &tree{m: m, owner: o, foreign: name == ttyKind, autoClose: autoClose, stays: stays, focused: make(map[*Handle]bool), inside: make(map[*Handle]bool)}
 	h, err := t.spawn(p, name, wCells, hCells, 0, geo)
 	if err != nil {
 		p.Release(false)
@@ -197,6 +203,8 @@ type tree struct {
 	m         *Menus
 	owner     owner
 	autoClose bool
+	// foreign says another program has the terminal
+	foreign bool
 
 	mu            sync.Mutex
 	panels        []*Handle // [0] = root, deeper submenus after

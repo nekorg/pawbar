@@ -109,7 +109,7 @@ func barThicknessPx(b config.BarSettings) int {
 	return 0
 }
 
-func compileMenuTheme(m config.MenuTheme) wire.MenuTheme {
+func compileMenuTheme(m config.MenuTheme, vars map[string]string) wire.MenuTheme {
 	t := wire.MenuTheme{
 		Pad:      wirePad(m.Padding),
 		Hover:    compileMenuStyle(m.States.Hover),
@@ -117,6 +117,12 @@ func compileMenuTheme(m config.MenuTheme) wire.MenuTheme {
 		Disabled: compileMenuStyle(m.States.Disabled),
 	}
 	t.MenuStyle = compileMenuStyle(m.MenuStyle)
+	t.Colors = make(map[string]uint32, len(vars))
+	for name, raw := range vars {
+		if c, ok := menuColor(raw); ok {
+			t.Colors[name] = c
+		}
+	}
 	t.HasOpacity, t.Opacity = true, kittyOpacity()
 	if m.Opacity != nil {
 		t.Opacity = *m.Opacity

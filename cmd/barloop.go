@@ -268,7 +268,7 @@ func (b *bar) run() int {
 
 	l := &barLoop{b: b, log: log, cfg: cfg, vx: vx, mouseShape: vaxis.MouseShapeDefault, tooltips: tooltipCtrl{m: b.menus}}
 	l.themeVars.Store(&cfg.Vars)
-	b.menus.SetTheme(compileMenuTheme(cfg.Menus))
+	b.menus.SetTheme(compileMenuTheme(cfg.Menus, cfg.Vars))
 	b.menus.SetSwitchOnHover(cfg.Settings.Menus.SwitchOnHover)
 	b.menus.SetAlign(cfg.Settings.Menus.Align.Click, cfg.Settings.Menus.Align.Hover)
 	l.margin = marginPx(cfg.Settings.Layout.Margin, 0, 0)
@@ -1012,7 +1012,7 @@ func (l *barLoop) reload(rl barReload) {
 	l.tooltips.reset()
 	l.tipAt.stop()
 	l.fx.resetCaches()
-	l.b.menus.SetTheme(compileMenuTheme(next.Menus))
+	l.b.menus.SetTheme(compileMenuTheme(next.Menus, next.Vars))
 	l.b.menus.SetSwitchOnHover(s.Menus.SwitchOnHover)
 	l.b.menus.SetAlign(s.Menus.Align.Click, s.Menus.Align.Hover)
 	l.syncMargin()
@@ -1038,7 +1038,7 @@ func (l *barLoop) reload(rl barReload) {
 func (l *barLoop) kittyReloaded() {
 	l.lastVertPad = -1
 	applyBarSurface(l.b.p, l.cfg.Settings, l.fx.set.HasBg())
-	l.b.menus.SetTheme(compileMenuTheme(l.cfg.Menus))
+	l.b.menus.SetTheme(compileMenuTheme(l.cfg.Menus, l.cfg.Vars))
 	applyBarSpacing(l.b.p, l.b.mon.Scale(), l.cfg.Settings, l.vx.Size(), &l.lastVertPad)
 	l.fx.backdropSynced = false
 	// the reload turned the tick off with everything else
