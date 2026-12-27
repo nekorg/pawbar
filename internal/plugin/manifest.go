@@ -101,7 +101,9 @@ func Load(dir string) (*Manifest, error) {
 	if err != nil {
 		return m, err
 	}
-	sum := sha256.Sum256(data)
+	// an update may change the program and not the manifest
+	rec, _ := os.ReadFile(filepath.Join(dir, recordName))
+	sum := sha256.Sum256(append(slices.Clone(data), rec...))
 	m.Rev = hex.EncodeToString(sum[:8])
 	root, err := yamlx.Parse(data)
 	if err != nil {

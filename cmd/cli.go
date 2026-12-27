@@ -21,7 +21,7 @@ type cli struct {
 
 	Run        runCmd     `cmd:"" default:"withargs" help:"Run the bar (what a bare pawbar does)."`
 	ConfigCmd  configCmd  `cmd:"" name:"config" help:"Check and inspect the config."`
-	Plugin     pluginCmd  `cmd:"" help:"Tools for plugins."`
+	Plugin     pluginCmd  `cmd:"" help:"Install plugins, and run one by hand."`
 	Dev        devCmd     `cmd:"" help:"Preview and screenshot tooling."`
 	Shaders    shadersCmd `cmd:"" help:"Shader effect tooling."`
 	VersionCmd versionCmd `cmd:"" name:"version" help:"Print the version, the kitty in use and what it supports."`

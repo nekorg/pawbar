@@ -20,6 +20,9 @@ func TestCLIRouting(t *testing.T) {
 		"dev preview --full":      "dev preview",
 		"dev screenshot":          "dev screenshot",
 		"shaders warmup --all":    "shaders warmup",
+		"plugin add a/b@v1":       "plugin add <source>",
+		"plugin update":           "plugin update",
+		"plugin remove demo":      "plugin remove <name>",
 		"--config x config check": "config check",
 		"config check --config x": "config check",
 	}

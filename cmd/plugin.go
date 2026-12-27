@@ -49,7 +49,11 @@ func readConfig(path string) (*config.File, config.Issues) {
 }
 
 type pluginCmd struct {
-	Run pluginRunCmd `cmd:"" help:"Run a plugin in the terminal, without a bar, and show what is said both ways."`
+	Add    pluginAddCmd    `cmd:"" help:"Install a plugin from GitHub or a git URL. Nothing is run."`
+	List   pluginListCmd   `cmd:"" help:"List the plugins there are, and where they came from."`
+	Update pluginUpdateCmd `cmd:"" help:"Move installed plugins to their newest version."`
+	Remove pluginRemoveCmd `cmd:"" help:"Delete an installed plugin."`
+	Run    pluginRunCmd    `cmd:"" help:"Run a plugin in the terminal, without a bar, and show what is said both ways."`
 }
 
 type pluginRunCmd struct {
