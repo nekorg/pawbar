@@ -60,7 +60,7 @@ on the AUR: `pawbar` builds from source, `pawbar-bin` is the prebuilt tarball.
 
 ### deb, rpm
 
-signed `.deb` and `.rpm` packages sit on the
+`.deb` and signed `.rpm` packages sit on the
 [releases page](https://github.com/nekorg/pawbar/releases/latest) next to the
 tarballs.
 
