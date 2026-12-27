@@ -31,14 +31,14 @@ func TestWrapTooltipLinesAndDims(t *testing.T) {
 
 func TestClampAtCenteredTooltipAndGap(t *testing.T) {
 	geo := wire.Geometry{
-		MonW:  1280,
-		MonH:  720,
-		PPCX:  10,
-		PPCY:  20,
-		Scale: 1,
-		Pad:   6,
-		Align: menu.AlignCenter,
-		Gap:   4,
+		MonW:    1280,
+		MonH:    720,
+		PPCX:    10,
+		PPCY:    20,
+		Scale:   1,
+		MarginX: 12,
+		Align:   menu.AlignCenter,
+		Gap:     4,
 	}
 	// 20 cells = 200px wide; centered at x=640 -> left edge 540; y=36 + gap 4 = 40
 	x, y := clampAt(640, 36, 20, 3, geo)
@@ -46,10 +46,11 @@ func TestClampAtCenteredTooltipAndGap(t *testing.T) {
 		t.Fatalf("top centered = (%d, %d), want (540, 40)", x, y)
 	}
 
-	// near left edge clamps cleanly to 0
-	x, _ = clampAt(30, 36, 20, 3, geo)
-	if x != 0 {
-		t.Fatalf("left clamp = %d, want 0", x)
+	// off both sides by the margin, and still 4 from the bar
+	for at, want := range map[int]int{30: 12, 1270: 1280 - 200 - 12 - kittyExtra} {
+		if x, y = clampAt(at, 36, 20, 3, geo); x != want || y != 40 {
+			t.Fatalf("clamped at %d = (%d, %d), want (%d, 40)", at, x, y, want)
+		}
 	}
 
 	// bottom bar opens upward with gap above bar

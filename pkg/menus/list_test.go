@@ -120,13 +120,13 @@ func TestListDims(t *testing.T) {
 
 func TestListDimsStaysOnScreen(t *testing.T) {
 	items := []wire.Item{{Label: strings.Repeat("x", 500)}}
-	geo := wire.Geometry{MonW: 1440, PPCX: 16, Scale: 2}
+	geo := wire.Geometry{MonW: 1440, PPCX: 16, Scale: 2, MarginX: 12}
 	most := fitCells(geo)
 	w, _ := listDimsPadded(items, wire.Pad{Left: 2, Right: 2}, most)
 	if w != most {
 		t.Errorf("width = %d, want %d", w, most)
 	}
-	if px := cellsToLogical(w, geo.PPCX, geo.Scale) + 2*geo.Pad; px > geo.MonW {
+	if px := cellsToLogical(w, geo.PPCX, geo.Scale) + 2*geo.MarginX; px > geo.MonW {
 		t.Errorf("%dpx on a %dpx monitor", px, geo.MonW)
 	}
 	if w, _ := listDimsPadded([]wire.Item{{Label: "short"}}, wire.Pad{}, most); w != 5+gutterCells+rightPadCells {
@@ -135,7 +135,7 @@ func TestListDimsStaysOnScreen(t *testing.T) {
 }
 
 func TestListMost(t *testing.T) {
-	geo := wire.Geometry{MonW: 1440, PPCX: 16, Scale: 2}
+	geo := wire.Geometry{MonW: 1440, PPCX: 16, Scale: 2, MarginX: 12}
 	fit := fitCells(geo)
 	for _, c := range []struct {
 		w    wire.MaxWidth
@@ -180,7 +180,7 @@ func TestListDimsMeasuresCellsNotBytes(t *testing.T) {
 func TestWireMsgRoundTrip(t *testing.T) {
 	geo := wire.Geometry{
 		MonW: 1000, MonH: 500, PanelX: 12, PanelY: 34,
-		PPCX: 10.5, PPCY: 21.25, Scale: 2, Pad: 2,
+		PPCX: 10.5, PPCY: 21.25, Scale: 2, MarginX: 2, MarginY: 3,
 		ParentX: 4, ParentY: 6, ParentW: 18, Row: 7,
 	}
 	in := wire.Msg{

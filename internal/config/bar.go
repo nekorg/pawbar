@@ -7,6 +7,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -358,6 +359,49 @@ type MenuPool struct {
 	SwitchOnHover bool `yaml:"switch_on_hover"`
 	// Align is where along the bar a menu opens.
 	Align MenuAlign `yaml:"align"`
+	// Margin is the room between menus and the sides of the monitor.
+	Margin MenuMargin `yaml:"margin"`
+}
+
+// MenuMargin is how far menus and tooltips stay off the monitor's edges at
+// the two ends of the bar.
+type MenuMargin struct {
+	Menu, Tooltip module.Length
+}
+
+// UnmarshalYAML takes one length for both, or a mapping with either.
+func (m *MenuMargin) UnmarshalYAML(n ast.Node) error {
+	set := func(n ast.Node, to ...*module.Length) error {
+		var l module.Length
+		if err := l.UnmarshalYAML(n); err != nil {
+			return err
+		}
+		if l.Value < 0 {
+			return errors.New("a margin can't be negative")
+		}
+		for _, t := range to {
+			*t = l
+		}
+		return nil
+	}
+	if !yamlx.IsMap(n) {
+		return set(n, &m.Menu, &m.Tooltip)
+	}
+	for k, v := range yamlx.Pairs(n) {
+		var err error
+		switch key := yamlx.KeyText(k); key {
+		case "menu":
+			err = set(v, &m.Menu)
+		case "tooltip":
+			err = set(v, &m.Tooltip)
+		default:
+			err = fmt.Errorf("unknown key %q, want menu or tooltip", key)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MenuAlign is where menus opened by a click and by hovering go.
@@ -434,6 +478,9 @@ func newBar() BarSettings {
 		Menus: MenuPool{Target: 2, Align: MenuAlign{
 			Click: menu.Align{To: menu.ToPointer, Edge: menu.AlignStart},
 			Hover: menu.Align{To: menu.ToModule, Edge: menu.AlignCenter},
+		}, Margin: MenuMargin{
+			Menu:    module.Length{Value: 12, Px: true},
+			Tooltip: module.Length{Value: 12, Px: true},
 		}},
 	}
 }

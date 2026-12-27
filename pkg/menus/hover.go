@@ -12,6 +12,7 @@ import (
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
+	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // leaveGrace is how long the pointer may be off a hovered menu and its
@@ -31,6 +32,14 @@ func (m *Menus) SetAlign(click, hover menu.Align) {
 	m.mu.Lock()
 	m.alignClick, m.alignHover = click, hover
 	m.mu.Unlock()
+}
+
+// SetMargin sets how far menus and tooltips stay off the monitor's edges at
+// the two ends of the bar.
+func (m *Menus) SetMargin(menus, tooltips module.Length) {
+	m.themeMu.Lock()
+	m.marginMenu, m.marginTip = menus, tooltips
+	m.themeMu.Unlock()
 }
 
 // PointerOn says which menu owner on the bar the pointer is on, nil for none.

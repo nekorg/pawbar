@@ -271,6 +271,7 @@ func (b *bar) run() int {
 	b.menus.SetTheme(compileMenuTheme(cfg.Menus, cfg.Vars))
 	b.menus.SetSwitchOnHover(cfg.Settings.Menus.SwitchOnHover)
 	b.menus.SetAlign(cfg.Settings.Menus.Align.Click, cfg.Settings.Menus.Align.Hover)
+	b.menus.SetMargin(cfg.Settings.Menus.Margin.Menu, cfg.Settings.Menus.Margin.Tooltip)
 	l.margin = marginPx(cfg.Settings.Layout.Margin, 0, 0)
 
 	// set only once the pipeline is loaded into the instance
@@ -1015,6 +1016,7 @@ func (l *barLoop) reload(rl barReload) {
 	l.b.menus.SetTheme(compileMenuTheme(next.Menus, next.Vars))
 	l.b.menus.SetSwitchOnHover(s.Menus.SwitchOnHover)
 	l.b.menus.SetAlign(s.Menus.Align.Click, s.Menus.Align.Hover)
+	l.b.menus.SetMargin(s.Menus.Margin.Menu, s.Menus.Margin.Tooltip)
 	l.syncMargin()
 	l.fx.revFx, l.fx.revOn = loadRevealEffect(l.fx.set, s.FullscreenReveal.Val.Effect, l.log)
 	if layer, _ := l.revAnim.SyncEffect(l.fx.revOn, s.FullscreenReveal.Val.Duration.Go()); layer != "" {

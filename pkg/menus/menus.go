@@ -31,6 +31,7 @@ import (
 	"github.com/nekorg/pawbar/internal/monitor"
 	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
+	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // Link is a bar's line to what every bar shares: the panel pool and the
@@ -73,6 +74,8 @@ type Menus struct {
 
 	themeMu sync.RWMutex
 	theme   wire.MenuTheme
+	// also under themeMu
+	marginMenu, marginTip module.Length
 
 	geoMu sync.Mutex
 	geo   barGeometry

@@ -16,10 +16,6 @@ import (
 	"github.com/nekorg/pawbar/pkg/menus/wire"
 )
 
-// tooltipPad keeps a tooltip off the right and bottom of the screen, in
-// logical units, counted twice. menus sit flush.
-const tooltipPad = 6
-
 // kittyExtra is the logical pixel kitty adds to the size of every panel
 const kittyExtra = 1
 
@@ -87,6 +83,25 @@ func (m *Menus) cellMetrics() (float64, float64) {
 	return 8 * f, 17 * f
 }
 
+// marginPx is how far menus or tooltips stay off the monitor's edges at the
+// two ends of the bar, in logical px.
+func (m *Menus) marginPx(tooltip bool, edge string, ppcX, ppcY, f float64) (x, y int) {
+	m.themeMu.RLock()
+	l := m.marginMenu
+	if tooltip {
+		l = m.marginTip
+	}
+	m.themeMu.RUnlock()
+	x, y = l.Value, l.Value
+	if !l.Px {
+		x, y = cellsToLogical(l.Value, ppcX, f), cellsToLogical(l.Value, ppcY, f)
+	}
+	if edge == "left" || edge == "right" {
+		return 0, y
+	}
+	return x, 0
+}
+
 // cellsToLogical converts a size in cells to compositor-logical units.
 // This is the panel's real footprint.
 func cellsToLogical(cells int, ppc, f float64) int {
@@ -136,6 +151,7 @@ func (m *Menus) placeRoot(mon outputs.Monitor, hasMon bool, f float64, at menu.A
 	x, y := int(float64(px)/f), int(float64(py)/f)
 
 	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Inset: m.currentTheme().Pad, Align: at.Align.Edge}
+	geo.MarginX, geo.MarginY = m.marginPx(false, edge, ppcX, ppcY, f)
 	if hasMon {
 		geo.MonW, geo.MonH = mon.ScaledWidth, mon.ScaledHeight
 	}
@@ -188,7 +204,7 @@ func fitCells(geo wire.Geometry) int {
 	if geo.MonW <= 0 || geo.PPCX <= 0 || geo.Scale <= 0 {
 		return 0
 	}
-	free := geo.MonW - geo.Inset.PxLeft - geo.Inset.PxRight - 2*geo.Pad - kittyExtra
+	free := geo.MonW - geo.Inset.PxLeft - geo.Inset.PxRight - 2*geo.MarginX - kittyExtra
 	return max(int(float64(free)*geo.Scale/geo.PPCX), 1)
 }
 
@@ -202,8 +218,11 @@ func (m *Menus) screenGeo() wire.Geometry {
 	if !ok {
 		return wire.Geometry{}
 	}
-	ppcX, _ := m.cellMetrics()
-	return wire.Geometry{MonW: mon.ScaledWidth, PPCX: ppcX, Scale: m.mon.Scale(), Inset: m.currentTheme().Pad}
+	ppcX, ppcY := m.cellMetrics()
+	geo := wire.Geometry{MonW: mon.ScaledWidth, PPCX: ppcX, Scale: m.mon.Scale(), Inset: m.currentTheme().Pad}
+	edge, _, _, _, _, _, _, _ := m.barGeom()
+	geo.MarginX, geo.MarginY = m.marginPx(false, edge, ppcX, ppcY, geo.Scale)
+	return geo
 }
 
 // listMost is the most cells a list gets on geo's monitor, 0 for no limit.
@@ -225,6 +244,7 @@ func listMost(geo wire.Geometry, t wire.MenuTheme) int {
 	return min(max(most, gutterCells+rightPadCells+t.Pad.X()+2), fit)
 }
 
+// tooltipGap keeps a tooltip off the bar, menus sit against it
 const tooltipGap = 4
 
 // clampTooltip positions a floating tooltip centered on at (horizontally for
@@ -235,7 +255,8 @@ func (m *Menus) clampTooltip(at menu.Anchor, wCells, hCells int, inset wire.Pad)
 	ppcX, ppcY := m.cellMetrics()
 	edge, mT, mB, mL, mR, thickPx, bx, by := m.barGeom()
 
-	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Pad: tooltipPad, Inset: inset}
+	geo := wire.Geometry{PPCX: ppcX, PPCY: ppcY, Scale: f, Inset: inset}
+	geo.MarginX, geo.MarginY = m.marginPx(true, edge, ppcX, ppcY, f)
 	mon, hasMon := m.mon.Info()
 	if hasMon {
 		geo.MonW, geo.MonH = mon.ScaledWidth, mon.ScaledHeight
@@ -296,8 +317,6 @@ func clampAt(x, y, wCells, hCells int, geo wire.Geometry) (int, int) {
 	}
 	wLog := cellsToLogical(wCells, geo.PPCX, geo.Scale) + geo.Inset.PxLeft + geo.Inset.PxRight
 	hLog := cellsToLogical(hCells, geo.PPCY, geo.Scale) + geo.Inset.PxTop + geo.Inset.PxBottom
-	w := wLog + 2*geo.Pad + kittyExtra
-	h := hLog + 2*geo.Pad + kittyExtra
 	back := wLog
 	if geo.Vertical {
 		back = hLog
@@ -322,7 +341,7 @@ func clampAt(x, y, wCells, hCells int, geo wire.Geometry) (int, int) {
 	if geo.OpenLeft {
 		x -= wLog + geo.Gap
 	}
-	return clamp(x, 0, geo.MonW-w), clamp(y, 0, geo.MonH-h)
+	return clamp(x, geo.MarginX, geo.MonW-wLog-geo.MarginX-kittyExtra), clamp(y, geo.MarginY, geo.MonH-hLog-geo.MarginY-kittyExtra)
 }
 
 // placeSubmenu positions a submenu of subW x subH cells next to its
@@ -351,13 +370,13 @@ func placeSubmenu(parent wire.Geometry, parentWCells, row, subWCells, subHCells 
 	geo.ParentX, geo.ParentY = parent.PanelX, parent.PanelY
 	geo.ParentW, geo.Row = parentWCells, row
 	if parent.MonW > 0 {
-		if x+sW+kittyExtra > parent.MonW {
+		if x+sW+kittyExtra > parent.MonW-parent.MarginX {
 			x = parent.PanelX - sW
-			if x < 0 {
-				x = max(0, parent.MonW-sW-kittyExtra)
+			if x < parent.MarginX {
+				x = max(parent.MarginX, parent.MonW-sW-parent.MarginX-kittyExtra)
 			}
 		}
-		y = clamp(y, 0, parent.MonH-sH-kittyExtra)
+		y = clamp(y, parent.MarginY, parent.MonH-sH-parent.MarginY-kittyExtra)
 	}
 	geo.PanelX, geo.PanelY = x, y
 	return x, y, geo

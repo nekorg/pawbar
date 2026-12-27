@@ -761,6 +761,34 @@ left:
 	}
 }
 
+func TestMenuMargin(t *testing.T) {
+	px := func(v int) module.Length { return module.Length{Value: v, Px: true} }
+	for src, want := range map[string]MenuMargin{
+		"left: []":                                {px(12), px(12)},
+		"bar: { menus: { margin: 0 } }":           {},
+		"bar: { menus: { margin: \"8px\" } }":     {px(8), px(8)},
+		"bar: { menus: { margin: { menu: 2 } } }": {module.Length{Value: 2}, px(12)},
+		"bar: { menus: { margin: { menu: 0 } } }\noutputs: { DP-1: { bar: { menus: { margin: { tooltip: 4px } } } } }": {module.Length{}, px(4)},
+	} {
+		bar, issues := compileFor(t, src, "DP-1")
+		if len(issues) > 0 {
+			t.Fatal(issues.Err())
+		}
+		if got := bar.Settings.Menus.Margin; got != want {
+			t.Errorf("%s: %+v, want %+v", src, got, want)
+		}
+	}
+	for _, src := range []string{
+		"bar: { menus: { margin: -4px } }",
+		"bar: { menus: { margin: [1, 2] } }",
+		"bar: { menus: { margin: { top: 4px } } }",
+	} {
+		if _, issues := compileString(t, src); len(issues) != 1 {
+			t.Errorf("%s: want one issue, got %v", src, issues.Err())
+		}
+	}
+}
+
 func TestMenuAlign(t *testing.T) {
 	str := func(a MenuAlign) string { return a.Click.String() + ", " + a.Hover.String() }
 	for src, want := range map[string]string{

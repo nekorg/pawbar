@@ -13,6 +13,7 @@ import (
 	"github.com/codelif/outputs"
 	"github.com/nekorg/pawbar/pkg/menus/menu"
 	"github.com/nekorg/pawbar/pkg/menus/wire"
+	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // testGeo is a 1000x500-logical monitor at 2x with 10x20 physical
@@ -364,5 +365,46 @@ func TestRootAlign(t *testing.T) {
 	row.Module = image.Rectangle{}
 	if x, _, _ := m.placeRoot(mon, true, 2, row, 20, 5); x != 170 {
 		t.Errorf("without a module x = %d, want it on the pointer", x)
+	}
+}
+
+func TestMarginIsOnlyAtTheEndsOfTheBar(t *testing.T) {
+	mon := outputs.Monitor{ScaledWidth: 1000, ScaledHeight: 500}
+	first, last := menu.Anchor{}, menu.Anchor{XPixel: 1990, YPixel: 990}
+	px, cell := module.Length{Value: 12, Px: true}, module.Length{Value: 2}
+	for _, tc := range []struct {
+		edge   string
+		margin module.Length
+		at     menu.Anchor
+		x, y   int
+	}{
+		// a 100x50 menu on a 30 thick bar, a cell being 5x10
+		{"top", px, first, 12, 30},
+		{"top", px, last, 1000 - 100 - 12 - kittyExtra, 30},
+		{"top", cell, first, 10, 30},
+		{"bottom", px, last, 1000 - 100 - 12 - kittyExtra, 500 - 30 - 50},
+		{"left", px, first, 30, 12},
+		{"left", cell, first, 30, 20},
+		{"right", px, last, 1000 - 30 - 100, 500 - 50 - 12 - kittyExtra},
+	} {
+		m := New(nil, nil)
+		m.SetMargin(tc.margin, module.Length{})
+		if tc.edge == "top" || tc.edge == "bottom" {
+			m.SetCellMetrics(200, 3, 2000, 60)
+		} else {
+			m.SetCellMetrics(6, 50, 60, 1000)
+		}
+		m.SetBarGeometry(tc.edge, 0, 0, 0, 0, 0)
+		x, y, geo := m.placeRoot(mon, true, 2, tc.at, 20, 5)
+		if x != tc.x || y != tc.y {
+			t.Errorf("%s bar, %+v: (%d, %d), want (%d, %d)", tc.edge, tc.margin, x, y, tc.x, tc.y)
+		}
+		sx, sy, _ := placeSubmenu(geo, 20, 1, 10, 5)
+		if sx < geo.MarginX || sx+50+kittyExtra > 1000-geo.MarginX || sy < geo.MarginY || sy+50+kittyExtra > 500-geo.MarginY {
+			t.Errorf("%s bar: submenu at (%d, %d) is in the margin", tc.edge, sx, sy)
+		}
+		if sx != x+100 && sx != x-50 {
+			t.Errorf("%s bar: submenu at %d is not flush with its parent at %d", tc.edge, sx, x)
+		}
 	}
 }

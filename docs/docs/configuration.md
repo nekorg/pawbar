@@ -80,6 +80,7 @@ bar:
     target: 2
     switch_on_hover: false
     align: { click: pointer start, hover: module center }
+    margin: { menu: 12px, tooltip: 12px }
 ```
 
 ## `layout`
@@ -976,6 +977,21 @@ none of this.
 Clicking a hovered menu to keep it leaves it where it is, whatever `click`
 says. A menu moved by `switch_on_hover` was clicked open once and goes by
 `click`.
+
+`bar.menus.margin` keeps menus and tooltips off the monitor's left and right
+edges, `12px` unless you say otherwise. It takes a [length](#lengths-and-boxes)
+for both, or a mapping with `menu` and `tooltip`:
+
+```yaml
+bar:
+  menus:
+    margin: 0                        # flush, both of them
+    # margin: { menu: 0, tooltip: 8px }
+```
+
+**It is not a gap to the bar.** Menus sit against the bar, tooltips 4px off it,
+and no margin will talk either out of it. On a bar at the left or right of the
+screen it keeps them off the top and bottom instead.
 
 Think twice before pairing `bar` with `hover`. The menu may open half a
 monitor away, and you have 300ms to get there.
