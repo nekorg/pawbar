@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# the release steps, in order:
+#   bump vX.Y.Z    write VERSION, then commit, tag and push by hand
+#   build          tarball, deb and rpm in dist/, ci runs this on the tag
+#   sign vX.Y.Z    check and sign the draft release ci made
+#   aur vX.Y.Z     stage the aur commits in dist/aur, pushing is up to you
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+key=${SIGNKEY:-808E666A17023046!}
+cmd=${1:-} tag=${2:-}
+case $cmd in
+bump | sign | aur) [[ $tag == v[0-9]* ]] || { echo "usage: $0 $cmd vX.Y.Z" >&2; exit 1; } ;;
+esac
+
+build() {
+	local version=${VERSION:-$(git describe --tags --match 'v*' --always)} arch goarch name
+	arch=$(uname -m)
+	goarch=${arch/x86_64/amd64} goarch=${goarch/aarch64/arm64}
+	name=pawbar-$version-linux-$arch
+
+	# go.mod alone, a local go.work is ignored
+	GOWORK=off make pawbar VERSION="$version" GOLDFLAGS="-s -w"
+	rm -rf dist && mkdir -p "dist/$name"
+	cp pawbar LICENSE README.md docs/examples/pawbar.yaml "dist/$name/"
+	tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$name"
+	rm -r "dist/$name"
+	for f in deb rpm; do
+		VERSION=$version GOARCH=$goarch "${NFPM:-nfpm}" package -f packaging/nfpm.yaml -p $f -t dist/
+	done
+	(cd dist && sha256sum pawbar* >SHA256SUMS)
+}
+
+# the signed rpms no longer match their attestations, those cover what ci built
+sign() {
+	local repo f
+	rm -rf dist/sign && mkdir -p dist/sign
+	gh release download "$tag" -D dist/sign
+	repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+	cd dist/sign
+	sha256sum -c SHA256SUMS
+	for f in pawbar*.tar.gz pawbar*.deb pawbar*.rpm; do gh attestation verify "$f" --repo "$repo" >/dev/null; done
+	# newer rpms refuse unsigned packages
+	rpmsign --addsign --define "_openpgp_sign_id $key" pawbar-*.rpm >/dev/null
+	sha256sum pawbar*.tar.gz pawbar*.deb pawbar*.rpm >SHA256SUMS
+	for f in SHA256SUMS pawbar-*.tar.gz; do gpg -u "$key" --yes --armor --detach-sign -o "$f.asc" "$f"; done
+	gh release upload "$tag" SHA256SUMS ./*.asc pawbar-*.rpm --clobber
+}
+
+aur() {
+	local ver=${tag#v} sums a h p d
+	sums=$(gh release download "$tag" -p SHA256SUMS -O -)
+	for a in x86_64 aarch64; do
+		h=$(awk -v f="pawbar-$tag-linux-$a.tar.gz" '$2 == f { print $1 }' <<<"$sums")
+		[[ $h ]] || { echo "no $a tarball in SHA256SUMS" >&2; exit 1; }
+		sed -i "s/^sha256sums_$a=.*/sha256sums_$a=('$h' 'SKIP')/" packaging/aur/pawbar-bin/PKGBUILD
+	done
+	for p in pawbar pawbar-bin; do
+		sed -i "s/^pkgver=.*/pkgver=$ver/; s/^pkgrel=.*/pkgrel=1/" packaging/aur/$p/PKGBUILD
+		(cd packaging/aur/$p && makepkg --printsrcinfo >.SRCINFO)
+		d=dist/aur/$p
+		rm -rf $d
+		git clone -q "ssh://aur@aur.archlinux.org/$p.git" $d
+		git -C $d checkout -q -B master
+		cp packaging/aur/$p/{PKGBUILD,.SRCINFO} $d/
+		git -C $d add PKGBUILD .SRCINFO
+		git -C $d commit -q -S"$key" -m "chore: update to $ver"
+		echo "staged $d, push with: git -C $d push origin master"
+	done
+}
+
+case $cmd in
+bump) echo "$tag" >VERSION ;;
+build | sign | aur) $cmd ;;
+*) sed -n '2,6s/^# //p' "$0" >&2; exit 1 ;;
+esac

@@ -32,7 +32,7 @@ jobs:
         run: |
           v=$(cat VERSION)
           if [ "$v" != "$TAG" ]; then
-            echo "::error::VERSION says $v but the tag is $TAG, run make bump TAG=$TAG before tagging"
+            echo "::error::VERSION says $v but the tag is $TAG, run scripts/release.sh bump $TAG before tagging"
             exit 1
           fi
 
@@ -61,7 +61,9 @@ jobs:
           tar xf "$f" nfpm && sudo install nfpm /usr/local/bin/
 
       - name: Build
-        run: make packages VERSION=${{ github.ref_name }}
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: scripts/release.sh build
 
       - name: Attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2

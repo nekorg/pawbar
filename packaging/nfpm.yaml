@@ -1,4 +1,4 @@
-# make packages fills VERSION and GOARCH
+# scripts/release.sh fills VERSION and GOARCH
 name: pawbar
 arch: ${GOARCH}
 platform: linux

@@ -79,7 +79,8 @@ won't apologize.
 ```sh
 git clone https://github.com/nekorg/pawbar.git
 cd pawbar
-make && make init-config && sudo make install
+make && sudo make install
+mkdir -p ~/.config/pawbar && cp -n docs/examples/pawbar.yaml ~/.config/pawbar/
 ```
 
 then put `pawbar` in your autostart.

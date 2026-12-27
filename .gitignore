@@ -273,8 +273,8 @@ $RECYCLE.BIN/
 # rust
 native/resvg/target
 
-# built by make hold, embedded by internal/hold
+# built by native/Makefile, embedded by internal/hold
 internal/hold/pawbar-hold
 
-# make aur regenerates these
+# scripts/release.sh aur regenerates these
 packaging/aur/*/.SRCINFO

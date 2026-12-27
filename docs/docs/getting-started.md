@@ -118,8 +118,8 @@ compiler.
 git clone https://github.com/nekorg/pawbar.git
 cd pawbar
 make
-make init-config     # writes a starter config, skips if one exists
 sudo make install    # /usr/local/bin; make PREFIX=~/.local install for a user install
+mkdir -p ~/.config/pawbar && cp -n docs/examples/pawbar.yaml ~/.config/pawbar/   # skips if you have one
 ```
 
 Then add `pawbar` to your compositor's autostart. One instance covers every
@@ -141,8 +141,8 @@ right:
   - clock
 ```
 
-That is a working bar. A more useful one, which is what
-`make init-config` writes:
+That is a working bar. A more useful one, the example that ships with
+pawbar:
 
 <<< @/examples/pawbar.yaml
 
