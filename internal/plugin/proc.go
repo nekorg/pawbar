@@ -61,6 +61,8 @@ func startProc(m *Manifest, ev procEvents) (*proc, error) {
 	argv := m.argv()
 	cmd := osexec.Command(argv[0], argv[1:]...)
 	cmd.Dir = m.Dir
+	// menus are kitty, whatever the bar was started from
+	cmd.Env = append(os.Environ(), "TERM=xterm-kitty", "COLORTERM=truecolor")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	// plain pipes and not cmd.StdoutPipe: Wait would close those under the

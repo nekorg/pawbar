@@ -303,6 +303,15 @@ echo '{"type":"render","data":{"left":"x"}}'; sleep 60`)
 	until(t, "a render clears it", func() bool { return h.View().Err == "" && shows(h, "x")() })
 }
 
+func TestTermIsKitty(t *testing.T) {
+	t.Setenv("TERM", "linux")
+	h := testPool(t).Attach(load(t, `echo '{"type":"error","text":"'$TERM'"}'; cat >/dev/null`), "e", opts(1, 1), on1)
+	until(t, "a term", func() bool { return h.View().Err != "" })
+	if got := h.View().Err; got != "xterm-kitty" {
+		t.Errorf("TERM=%s", got)
+	}
+}
+
 func TestDeafPluginBlocksNothing(t *testing.T) {
 	m := load(t, "echo '{\"type\":\"render\",\"data\":{\"left\":\"x\"}}'; exec sleep 60")
 	h := testPool(t).Attach(m, "e", opts(1, 1), on1)
