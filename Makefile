@@ -89,9 +89,9 @@ packages: dist
 	cd dist && sha256sum pawbar-*.tar.gz pawbar_*.deb pawbar-*.rpm > SHA256SUMS
 
 # sign a draft release: check every asset against the sums and its build
-# attestation, sign the packages in place, then re-sum and sign the sums and
-# tarballs. the signed packages no longer match their attestations, those
-# cover what ci built
+# attestation, sign the rpms in place, then re-sum and sign the sums and
+# tarballs. the signed rpms no longer match their attestations, those cover
+# what ci built
 PKGS = pawbar-*.tar.gz pawbar_*.deb pawbar-*.rpm
 sign-release:
 	@if [ -z "$(TAG)" ]; then echo "no tag; run make sign-release TAG=vX.Y.Z" >&2; exit 1; fi
@@ -105,21 +105,13 @@ sign-release:
 	for f in dist/sign/SHA256SUMS dist/sign/pawbar-*.tar.gz; do \
 		gpg -u "$(SIGNKEY)" --yes --armor --detach-sign -o "$$f.asc" "$$f" || exit 1; \
 	done
-	gh release upload $(TAG) dist/sign/SHA256SUMS dist/sign/*.asc dist/sign/pawbar_*.deb dist/sign/pawbar-*.rpm --clobber
+	gh release upload $(TAG) dist/sign/SHA256SUMS dist/sign/*.asc dist/sign/pawbar-*.rpm --clobber
 
-# rpmsign the .rpm files in SIGNDIR, and give each .deb what debsigs would:
-# a detached signature over its three members, appended as _gpgorigin
+# rpmsign the .rpm files in SIGNDIR. newer rpms refuse unsigned ones
 SIGNDIR ?= dist/sign
 sign-packages:
 	for f in $(SIGNDIR)/pawbar-*.rpm; do \
 		rpmsign --addsign --define "_openpgp_sign_id $(SIGNKEY)" "$$f" >/dev/null || exit 1; \
-	done
-	for f in $(SIGNDIR)/pawbar_*.deb; do \
-		f=$$(realpath "$$f"); d=$$(mktemp -d); \
-		(cd "$$d" && ar x "$$f" && \
-			cat debian-binary control.tar.* data.tar.* | gpg -u "$(SIGNKEY)" --yes --armor --detach-sign -o _gpgorigin && \
-			ar q "$$f" _gpgorigin) || exit 1; \
-		rm -rf "$$d"; \
 	done
 
 # bump the AUR packages to TAG and stage a signed commit for each in

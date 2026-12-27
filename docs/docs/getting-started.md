@@ -67,7 +67,7 @@ sudo dnf install ./pawbar-${V#v}-1.*.rpm
 
 kitty is only suggested: Debian 13 and Ubuntu before 26.04 ship one older
 than 0.42.2, so get kitty from [its site](https://sw.kovidgoyal.net/kitty/binary/)
-there. The packages are signed with the maintainer's key. For the `.rpm`:
+there. The `.rpm` is signed with the maintainer's key:
 
 ```sh
 gpg --locate-keys harsh@codelif.in
@@ -76,9 +76,7 @@ sudo rpm --import pawbar.asc
 rpm -K pawbar-${V#v}-1.*.rpm   # digests signatures OK
 ```
 
-The `.deb` carries a debsigs signature, which `debsig-verify` checks once it
-has a policy for signing subkey `808E666A17023046`; see `debsig-verify(1)`.
-Both are also in `SHA256SUMS`, see [verifying](#verifying).
+Both packages are in `SHA256SUMS`, see [verifying](#verifying).
 
 ### Prebuilt
 
