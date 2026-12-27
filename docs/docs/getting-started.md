@@ -46,7 +46,7 @@ dependencies; pacman lists them after the install.
 nix run github:nekorg/pawbar
 ```
 
-The flake also has an overlay, a NixOS module and a home-manager module
+The flake also has an overlay and a home-manager module
 that writes your config and starts the bar with your session. kitty isn't
 included. All of it, plus the binary cache, is on the [Nix page](/docs/nix).
 

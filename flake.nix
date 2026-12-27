@@ -57,7 +57,6 @@
       ];
 
       homeModules.default = import ./nix/hm-module.nix self;
-      nixosModules.default = import ./nix/nixos-module.nix self;
 
       devShells = eachSystem (pkgs: {
         default = pkgs.mkShell {

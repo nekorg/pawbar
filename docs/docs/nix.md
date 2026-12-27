@@ -8,8 +8,8 @@ next:
 ---
 # Nix
 
-The pawbar repo is a flake. It gives you the package, an overlay, a NixOS
-module and a home-manager module, for x86_64-linux and aarch64-linux.
+The pawbar repo is a flake. It gives you the package, an overlay and a
+home-manager module, for x86_64-linux and aarch64-linux.
 
 kitty is not part of the package. You almost certainly have one already,
 and pulling in nixpkgs' copy would add 600 MiB to pawbar's closure for the
@@ -69,21 +69,13 @@ nix.settings = {
 nixpkgs.overlays = [ pawbar.overlays.default ];
 ```
 
-### NixOS module
+### NixOS
 
 ```nix
-{
-  imports = [ pawbar.nixosModules.default ];
-  programs.pawbar.enable = true;
-}
+environment.systemPackages = [ pawbar.packages.${system}.default ];
 ```
 
-| option | default | |
-|---|---|---|
-| `programs.pawbar.enable` | `false` | puts pawbar in `environment.systemPackages` |
-| `programs.pawbar.package` | the flake's | the pawbar to install |
-
-That's all it does. Config and startup are per user, which is what the
+That only installs it. Config and startup are per user, which is what the
 home-manager module is for.
 
 ### home-manager module

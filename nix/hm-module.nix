@@ -27,8 +27,8 @@ in
       default = { };
       example = lib.literalExpression ''
         {
-          bar.left = [ "ws" ];
-          bar.right = [ "clock" ];
+          left = [ "ws" ];
+          right = [ "clock" ];
         }
       '';
       description = ''
