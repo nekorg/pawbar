@@ -19,12 +19,9 @@ SIGNKEY ?= 808E666A17023046!
 
 all: pawbar
 
-.PHONY: check-pawxis check-staged install-hooks
+.PHONY: check-staged install-hooks
 
-check-pawxis:
-	@bash scripts/check-pawxis
-
-check-staged: check-pawxis
+check-staged:
 	@git diff --cached --check
 	@bash scripts/check-staged-go
 

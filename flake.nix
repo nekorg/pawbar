@@ -7,12 +7,6 @@
   };
 
   inputs = {
-    # the vaxis submodule: github: fetches leave submodules empty, so it comes
-    # in as an input pinned to the same commit (ci checks they agree)
-    pawxis = {
-      url = "github:nekorg/pawxis/b083bf18060ca1cd8e9b8eb8faee1a3557dd20ba";
-      flake = false;
-    };
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     gomod2nix = {
       url = "github:nix-community/gomod2nix";
@@ -25,7 +19,6 @@
       self,
       nixpkgs,
       gomod2nix,
-      pawxis,
     }:
     let
       inherit (nixpkgs) lib;
@@ -38,7 +31,7 @@
       overlay = final: _: {
         pawbar = final.callPackage ./nix/package.nix {
           src = self;
-          inherit pawxis version rev;
+          inherit version rev;
         };
       };
       pkgsFor =

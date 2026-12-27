@@ -134,16 +134,14 @@ pawbar won't find it.
 ## Hacking on it
 
 ```sh
-git clone --recurse-submodules https://github.com/nekorg/pawbar.git
+git clone https://github.com/nekorg/pawbar.git
 cd pawbar
 nix develop      # go, rust, a C compiler, slangc and gomod2nix
 make
 ```
 
 After changing Go dependencies, run `gomod2nix` and commit
-`gomod2nix.toml` with them, or the Nix build fails. After moving the
-`vaxis` submodule, put its commit in the `pawxis` url in `flake.nix` and
-run `nix flake lock`; CI refuses the two disagreeing.
+`gomod2nix.toml` with them, or the Nix build fails.
 
 A flake build calls itself `v0.1.1-<commit>`: the last release, from the
 `VERSION` file, and the commit it was built from.

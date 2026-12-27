@@ -2,7 +2,7 @@ module github.com/nekorg/pawbar
 
 go 1.25.6
 
-replace go.rockorager.dev/vaxis => ./vaxis
+replace go.rockorager.dev/vaxis => github.com/nekorg/pawxis v0.18.1-0.20261217075533-b083bf18060c
 
 require (
 	github.com/Wifx/gonetworkmanager/v3 v3.2.0

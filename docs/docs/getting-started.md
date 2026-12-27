@@ -115,7 +115,7 @@ Building needs go 1.25.6+, cargo for the svg renderer, make and a C
 compiler.
 
 ```sh
-git clone --recurse-submodules https://github.com/nekorg/pawbar.git
+git clone https://github.com/nekorg/pawbar.git
 cd pawbar
 make
 make init-config     # writes a starter config, skips if one exists

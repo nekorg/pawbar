@@ -50,6 +50,8 @@ github.com/mattn/go-isatty v0.0.20 h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWE
 github.com/mattn/go-isatty v0.0.20/go.mod h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=
 github.com/nekorg/katnip v0.13.0 h1:7bb25O6S5Q++1y9DF1l4PXIuoC7IzPaG/5svf6B32fc=
 github.com/nekorg/katnip v0.13.0/go.mod h1:wCXnLullM8YtI07ZWaKxOqGP1vNifTF9AYn8Ov6GNl0=
+github.com/nekorg/pawxis v0.18.1-0.20261217075533-b083bf18060c h1:4aGE2bAnCSAnWs+lqrwJ9OfGL+o4MKpjaKufCTYyshQ=
+github.com/nekorg/pawxis v0.18.1-0.20261217075533-b083bf18060c/go.mod h1:i41nbDq0NbWl/G8XjhUIvjw696NIWrUOmM9q/sufErg=
 github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c h1:ncq/mPwQF4JjgDlrVEn3C11VoGHZN7m8qihwgMEtzYw=
 github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c/go.mod h1:OmDBASR4679mdNQnz2pUhc2G8CO2JrUAVFDRBDP/hJE=
 github.com/rockorager/go-uucode v1.2.2 h1:bqVVrZtdwb8v4OB5BIw/aSAKXvGMbOjQwDTHsRC7XhU=

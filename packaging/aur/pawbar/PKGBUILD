@@ -18,18 +18,12 @@ optdepends=('shader-slang: shader effects'
             'pipewire-pulse: volume module (or pulseaudio)'
             'xdg-desktop-portal: idleinhibitor module'
             'libnotify: startup warnings as notifications')
-source=("git+https://github.com/nekorg/pawbar.git#tag=v$pkgver?signed"
-        'git+https://github.com/nekorg/pawxis.git')
-sha256sums=('SKIP'
-            'SKIP')
+source=("git+https://github.com/nekorg/pawbar.git#tag=v$pkgver?signed")
+sha256sums=('SKIP')
 validpgpkeys=('E67627614BDDA9C01076F211F558B2A2512E1295')
 
 prepare() {
   cd pawbar
-  git submodule init
-  git config submodule.vaxis.url "$srcdir/pawxis"
-  git -c protocol.file.allow=always submodule update
-
   export GOPATH="$srcdir/go" RUSTUP_TOOLCHAIN=stable
   go mod download
   cargo fetch --locked --manifest-path native/resvg/Cargo.toml --target "$(rustc --print host-tuple)"

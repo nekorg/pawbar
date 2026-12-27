@@ -1,5 +1,0 @@
-[submodule "vaxis"]
-	path = vaxis
-	url = https://github.com/nekorg/pawxis
-	branch = main
-	update = rebase

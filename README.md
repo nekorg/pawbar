@@ -77,7 +77,7 @@ needs go 1.25.6+, make, a C compiler, cargo. yes there's rust in here. no i
 won't apologize.
 
 ```sh
-git clone --recurse-submodules https://github.com/nekorg/pawbar.git
+git clone https://github.com/nekorg/pawbar.git
 cd pawbar
 make && make init-config && sudo make install
 ```

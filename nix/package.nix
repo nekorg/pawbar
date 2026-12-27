@@ -12,7 +12,6 @@
   makeFontsConf,
   dejavu_fonts,
   src,
-  pawxis,
   version,
   rev,
 }:
@@ -35,15 +34,6 @@ buildGoApplication {
 
   # the freestanding hold binary has no libc to back a stack protector
   hardeningDisable = [ "stackprotector" ];
-
-  # gomod2nix links the ./vaxis replace to src's copy, empty in a github: fetch
-  preBuild = ''
-    chmod u+w vendor/go.rockorager.dev
-    rm -rf vaxis vendor/go.rockorager.dev/vaxis
-    cp -r ${pawxis} vaxis
-    chmod -R u+w vaxis
-    ln -s $PWD/vaxis vendor/go.rockorager.dev/vaxis
-  '';
 
   buildPhase = ''
     runHook preBuild

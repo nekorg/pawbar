@@ -55,28 +55,10 @@
         "type": "github"
       }
     },
-    "pawxis": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797494133,
-        "narHash": "sha256-h0QAPcmBvtQcEm9V3cig9M3VDPskXJKHBQkqK43eq9c=",
-        "owner": "nekorg",
-        "repo": "pawxis",
-        "rev": "b083bf18060ca1cd8e9b8eb8faee1a3557dd20ba",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nekorg",
-        "repo": "pawxis",
-        "rev": "b083bf18060ca1cd8e9b8eb8faee1a3557dd20ba",
-        "type": "github"
-      }
-    },
     "root": {
       "inputs": {
         "gomod2nix": "gomod2nix",
-        "nixpkgs": "nixpkgs",
-        "pawxis": "pawxis"
+        "nixpkgs": "nixpkgs"
       }
     },
     "systems": {
