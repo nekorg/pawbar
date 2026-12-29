@@ -7,8 +7,8 @@
 package i3
 
 import (
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/services"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // service is the shared refcounted i3/sway service.

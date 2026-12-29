@@ -7,7 +7,7 @@
 // Package core is pawbar's module runtime: it owns every module's
 // goroutine, event delivery, state resolution, redraw pipeline and
 // lifecycle. Module authors never see any of this; they write against
-// pkg/module.
+// internal/module.
 package core
 
 import (
@@ -23,8 +23,8 @@ import (
 
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/effects"
-	"github.com/nekorg/pawbar/pkg/menus/menu"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/menus/menu"
+	"github.com/nekorg/pawbar/internal/module"
 	"go.rockorager.dev/vaxis"
 )
 

@@ -12,8 +12,8 @@ import (
 	"sync"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/yamlx"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // blockTags are the yaml keys of module.Block, the style surface shared by

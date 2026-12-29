@@ -18,7 +18,7 @@ import (
 
 	"github.com/codelif/outputs"
 	"github.com/nekorg/pawbar/internal/logging"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 // cacheTTL bounds how stale the monitor list can be. Geometry only changes

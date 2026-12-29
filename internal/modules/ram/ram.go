@@ -15,8 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nekorg/pawbar/internal/lookup/units"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 type memStat struct {
@@ -108,20 +107,20 @@ func usedPct(used, total uint64) int {
 }
 
 func (m *ramModule) Render(w *module.Writer[data]) {
-	system := units.IEC
+	system := module.IEC
 	if m.opts.UseSI {
-		system = units.SI
+		system = module.SI
 	}
 	unit := m.opts.Scale.Unit
 	if m.opts.Scale.Dynamic || unit.Name == "" {
-		unit = units.Choose(m.stat.Total, system)
+		unit = module.ChooseUnit(m.stat.Total, system)
 	}
 	pct := usedPct(m.stat.Used, m.stat.Total)
 	w.Text(data{
 		Icon:    m.opts.Icon.Go(),
-		Used:    round2(units.Format(m.stat.Used, unit)),
-		Free:    round2(units.Format(m.stat.Available, unit)),
-		Total:   round2(units.Format(m.stat.Total, unit)),
+		Used:    round2(unit.Of(m.stat.Used)),
+		Free:    round2(unit.Of(m.stat.Available)),
+		Total:   round2(unit.Of(m.stat.Total)),
 		UsedPct: pct,
 		FreePct: 100 - pct,
 		Unit:    unit.Name,

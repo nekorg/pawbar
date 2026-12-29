@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/nekorg/pawbar/internal/config"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 // reconfMod is a Reconfigurer: hot reload swaps its options in place.

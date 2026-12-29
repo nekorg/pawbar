@@ -19,34 +19,10 @@ import (
 	"syscall"
 
 	"github.com/nekorg/pawbar/internal/config"
-	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/internal/menus/menu"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/plugin"
-	"github.com/nekorg/pawbar/pkg/menus/menu"
-	"github.com/nekorg/pawbar/pkg/module"
-	"github.com/rs/zerolog"
 )
-
-// plugins runs every plugin process, for all bars.
-var plugins = plugin.NewPool(func(name string, bad bool, format string, args ...any) {
-	level := zerolog.InfoLevel
-	if bad {
-		level = zerolog.WarnLevel
-	}
-	logging.Log.WithLevel(level).Str("module", name).Msgf(format, args...)
-})
-
-// pluginProblems is what the last look for plugins complained about.
-var pluginProblems []string
-
-// readConfig looks for plugins, whose modules the config may name, and
-// reads the config.
-func readConfig(path string) (*config.File, config.Issues) {
-	pluginProblems = plugin.Refresh(path, plugins)
-	for _, p := range pluginProblems {
-		logging.Log.Warn().Msgf("plugins: %s", p)
-	}
-	return config.Read(path)
-}
 
 type pluginCmd struct {
 	Add    pluginAddCmd    `cmd:"" help:"Install a plugin from GitHub or a git URL. Nothing is run."`

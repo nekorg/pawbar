@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nekorg/pawbar/internal/app"
 )
 
 func TestCLIRouting(t *testing.T) {
@@ -17,8 +19,6 @@ func TestCLIRouting(t *testing.T) {
 		"config check":            "config check",
 		"config resolved":         "config resolved",
 		"config defaults clock":   "config defaults <modules>",
-		"dev preview --full":      "dev preview",
-		"dev screenshot":          "dev screenshot",
 		"shaders warmup --all":    "shaders warmup",
 		"plugin add a/b@v1":       "plugin add <source>",
 		"plugin update":           "plugin update",
@@ -45,11 +45,12 @@ func TestCLIEnvBindings(t *testing.T) {
 	t.Setenv("PAWBAR_OUTPUT", "eDP-1,DP-2")
 	t.Setenv("PAWBAR_LOG_LEVEL", "debug")
 	t.Setenv("PAWBAR_KITTY_PERSIST", "0")
+	t.Setenv("PAWBAR_KITTY_CMD", "/env/kitty")
 	var c cli
 	if _, err := newParser(&c, io.Discard, io.Discard).Parse(nil); err != nil {
 		t.Fatal(err)
 	}
-	if c.Config != "/env/pawbar.yaml" || !c.Run.Strict || len(c.Run.Output) != 2 || c.LogLevel != "debug" || c.KittyPersist != persistOff {
+	if c.Config != "/env/pawbar.yaml" || !c.Run.Strict || len(c.Run.Output) != 2 || c.LogLevel != "debug" || c.KittyCmd != "/env/kitty" || c.KittyPersist != app.PersistOff {
 		t.Errorf("env not applied: %+v", c)
 	}
 
@@ -85,5 +86,33 @@ func TestCLIExitCodes(t *testing.T) {
 	}
 	if code := run([]string{"config", "check", "--config", bad}, io.Discard, io.Discard); code != 1 {
 		t.Errorf("bad config: code %d, want 1", code)
+	}
+}
+
+func TestOutputFlagSelection(t *testing.T) {
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{nil, "<nil>"},
+		{[]string{"--output", "eDP-1"}, "[eDP-1]"},
+		{[]string{"--output", "eDP-1,HDMI-A-1"}, "[eDP-1, HDMI-A-1]"},
+		{[]string{"--output", "eDP-1", "--output", "HDMI-A-1"}, "[eDP-1, HDMI-A-1]"},
+		{[]string{"--output", "all"}, "all"},
+		{[]string{"--output", "none"}, "none"},
+		{[]string{"run", "--output=eDP-1"}, "[eDP-1]"},
+	}
+	for _, c := range cases {
+		var cl cli
+		if _, err := newParser(&cl, io.Discard, io.Discard).Parse(c.args); err != nil {
+			t.Fatalf("%v: %v", c.args, err)
+		}
+		got := "<nil>"
+		if sel := outputList(cl.Run.Output).sel(); sel != nil {
+			got = sel.String()
+		}
+		if got != c.want {
+			t.Errorf("--output %v = %s, want %s", c.args, got, c.want)
+		}
 	}
 }

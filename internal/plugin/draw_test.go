@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nekorg/pawbar/pkg/menus"
-	"github.com/nekorg/pawbar/pkg/menus/menu"
-	"github.com/nekorg/pawbar/pkg/menus/wire"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/menus"
+	"github.com/nekorg/pawbar/internal/menus/menu"
+	"github.com/nekorg/pawbar/internal/menus/wire"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 // fakeTTYs lends terminals that aren't there.

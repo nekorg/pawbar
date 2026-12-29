@@ -17,8 +17,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/nekorg/pawbar/internal/lookup/units"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 // probes only feed the route lookup, no packet is sent to them
@@ -217,9 +216,9 @@ func (m *netModule) Render(w *module.Writer[data]) {
 // human scales bytes per second into the configured unit: one decimal
 // below 10, none above, so the width stays put
 func human(bps float64, o *Options) string {
-	sys := units.IEC
+	sys := module.IEC
 	if o.UseSI {
-		sys = units.SI
+		sys = module.SI
 	}
 	v := bps
 	if o.Bits {
@@ -227,11 +226,11 @@ func human(bps float64, o *Options) string {
 	}
 	u := o.Scale.Unit
 	if o.Scale.Dynamic || u.Name == "" {
-		u = units.Choose(uint64(v), sys)
+		u = module.ChooseUnit(uint64(v), sys)
 	}
 	name := u.Name
 	if o.Bits {
-		name = units.BitName(u)
+		name = u.BitName()
 	}
 	x := v / u.Div
 	prec := 0

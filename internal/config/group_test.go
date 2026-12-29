@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 	"go.rockorager.dev/vaxis"
 )
 

@@ -1,3 +1,5 @@
+//go:build dev
+
 package cmd
 
 import (
@@ -14,6 +16,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/nekorg/pawbar/internal/bar"
 	"github.com/nekorg/pawbar/internal/session"
 )
 
@@ -67,7 +70,7 @@ func barMatch(output string) string {
 	if output == "" {
 		return "var:katnip_tag=^bar:"
 	}
-	return "var:katnip_tag=^" + regexp.QuoteMeta(barTag(output)) + "$"
+	return "var:katnip_tag=^" + regexp.QuoteMeta(bar.Tag(output)) + "$"
 }
 
 var (

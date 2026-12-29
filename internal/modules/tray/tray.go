@@ -15,11 +15,11 @@ import (
 	"strconv"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/nekorg/pawbar/internal/icon"
-	"github.com/nekorg/pawbar/internal/services/sni"
+	"github.com/nekorg/pawbar/internal/draw/icon"
+	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/modules/tray/menu"
+	"github.com/nekorg/pawbar/internal/modules/tray/sni"
 	"github.com/nekorg/pawbar/internal/yamlx"
-	"github.com/nekorg/pawbar/pkg/dbusmenukitty"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 //go:embed tray.yaml
@@ -108,7 +108,7 @@ func (m *trayModule) OnMouse(ctx *module.Ctx[Options], ev module.Mouse) {
 		}
 	case "right":
 		if item.MenuPath != "" {
-			dbusmenukitty.Open(ctx, ev.Anchor(), item.BusName, string(item.MenuPath))
+			menu.Open(ctx, ev.Anchor(), item.BusName, string(item.MenuPath))
 		} else if err := m.svc.ContextMenu(item, x, y); err != nil {
 			ctx.Log("context menu: %v", err)
 		}

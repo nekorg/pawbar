@@ -10,7 +10,7 @@ import (
 	_ "embed"
 	"time"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 //go:embed clock.yaml

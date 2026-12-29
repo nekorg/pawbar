@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/nekorg/pawbar/internal/config"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 func TestBuiltinsRegistered(t *testing.T) {

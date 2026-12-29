@@ -14,7 +14,7 @@ import (
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/katnip"
-	"github.com/nekorg/pawbar/internal/lookup/colors"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
@@ -160,7 +160,7 @@ func ParseSurfaceColor(s string) (SurfaceColor, error) {
 			Transparent: a == 0,
 		}, nil
 	}
-	c, err := colors.ParseColor(s)
+	c, err := module.ParseColor(s)
 	if err != nil {
 		return SurfaceColor{}, err
 	}

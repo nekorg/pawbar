@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 // Test module: a fake "clock" and "volume" mirroring the real archetypes.

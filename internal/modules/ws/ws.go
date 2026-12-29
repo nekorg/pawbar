@@ -14,10 +14,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/module/fx"
 	"github.com/nekorg/pawbar/internal/services/hypr"
 	"github.com/nekorg/pawbar/internal/services/i3"
-	"github.com/nekorg/pawbar/pkg/module"
-	"github.com/nekorg/pawbar/pkg/module/fx"
 )
 
 type Workspace struct {

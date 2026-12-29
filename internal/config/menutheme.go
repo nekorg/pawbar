@@ -12,8 +12,8 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/yamlx"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // MenuStyle is how a menu item looks. At the top of theme.menus it is an

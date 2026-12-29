@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 func piecesText(ps []SepPiece) string {

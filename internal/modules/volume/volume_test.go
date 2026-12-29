@@ -9,8 +9,7 @@ package volume
 import (
 	"testing"
 
-	"github.com/nekorg/pawbar/internal/menus/sink"
-	"github.com/nekorg/pawbar/internal/services/pulse"
+	"github.com/nekorg/pawbar/internal/modules/volume/pulse"
 )
 
 func st(defName string, vol float64) pulse.State {
@@ -21,7 +20,7 @@ func st(defName string, vol float64) pulse.State {
 }
 
 func sig(s pulse.State) string {
-	return itemSig(sink.Items(s, true, func(string) error { return nil }))
+	return itemSig(sinkItems(s, true, func(string) error { return nil }))
 }
 
 // The open menu only redraws when something it shows actually moved.

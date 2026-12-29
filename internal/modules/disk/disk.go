@@ -10,8 +10,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/nekorg/pawbar/internal/lookup/units"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/shirou/gopsutil/v3/disk"
 )
 
@@ -48,13 +47,13 @@ func (m *diskModule) sample(ctx *module.Ctx[Options]) {
 }
 
 func (m *diskModule) Render(w *module.Writer[data]) {
-	system := units.IEC
+	system := module.IEC
 	if m.opts.UseSI {
-		system = units.SI
+		system = module.SI
 	}
 	unit := m.opts.Scale.Unit
 	if m.opts.Scale.Dynamic || unit.Name == "" {
-		unit = units.Choose(m.total, system)
+		unit = module.ChooseUnit(m.total, system)
 	}
 	pct := 0
 	if m.total > 0 {
@@ -62,9 +61,9 @@ func (m *diskModule) Render(w *module.Writer[data]) {
 	}
 	w.Text(data{
 		Icon:    m.opts.Icon.Go(),
-		Used:    round2(units.Format(m.used, unit)),
-		Free:    round2(units.Format(m.free, unit)),
-		Total:   round2(units.Format(m.total, unit)),
+		Used:    round2(unit.Of(m.used)),
+		Free:    round2(unit.Of(m.free)),
+		Total:   round2(unit.Of(m.total)),
 		UsedPct: pct,
 		FreePct: 100 - pct,
 		Unit:    unit.Name,

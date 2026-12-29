@@ -13,8 +13,8 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/yamlx"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // Option is one key a plugin adds to its config entry.

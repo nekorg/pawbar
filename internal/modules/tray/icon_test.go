@@ -6,8 +6,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/nekorg/pawbar/internal/icon"
-	"github.com/nekorg/pawbar/internal/services/sni"
+	"github.com/nekorg/pawbar/internal/draw/icon"
+	"github.com/nekorg/pawbar/internal/modules/tray/sni"
 )
 
 func TestDrawingBounds(t *testing.T) {

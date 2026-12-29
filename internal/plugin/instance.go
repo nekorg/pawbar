@@ -9,7 +9,7 @@ package plugin
 import (
 	"slices"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 // instance is a plugin as one bar's module.

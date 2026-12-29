@@ -11,8 +11,7 @@ import (
 	"fmt"
 
 	"github.com/godbus/dbus/v5"
-	"github.com/nekorg/pawbar/internal/menus/power"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 //go:embed powerprofiles.yaml
@@ -117,7 +116,7 @@ func (m *ppModule) toggle(module.VerbArgs) error {
 }
 
 func (m *ppModule) menu(a module.VerbArgs) error {
-	return m.ctx.Menus().OpenList(a.Anchor(), power.Menu(m.profile, m.setProfile))
+	return m.ctx.Menus().OpenList(a.Anchor(), profileMenu(m.profile, m.setProfile))
 }
 
 func (m *ppModule) Stop(ctx *module.Ctx[module.None]) {

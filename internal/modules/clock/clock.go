@@ -9,8 +9,7 @@ package clock
 import (
 	"time"
 
-	"github.com/nekorg/pawbar/internal/menus/calendar"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 type clockModule struct {
@@ -28,7 +27,7 @@ func (m *clockModule) Init(ctx *module.Ctx[Options]) error {
 }
 
 func (m *clockModule) calendar(a module.VerbArgs) error {
-	return m.ctx.Menus().Open(a.Anchor(), calendar.Spec())
+	return m.ctx.Menus().Open(a.Anchor(), calendarSpec())
 }
 
 // OnState retunes the ticker: a state flip can swap the format, and with

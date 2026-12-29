@@ -14,8 +14,8 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/modules/backlight/ddc"
 	"github.com/nekorg/pawbar/internal/monitor"
-	"github.com/nekorg/pawbar/internal/services/ddc"
 	"github.com/nekorg/pawbar/internal/yamlx"
 )
 

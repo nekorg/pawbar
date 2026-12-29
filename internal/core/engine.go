@@ -13,8 +13,8 @@ import (
 
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/effects"
-	"github.com/nekorg/pawbar/pkg/menus/menu"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/menus/menu"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/rs/zerolog"
 	"go.rockorager.dev/vaxis"
 )

@@ -10,9 +10,9 @@ import (
 	_ "embed"
 	"errors"
 
-	"github.com/nekorg/pawbar/internal/menus/player"
-	"github.com/nekorg/pawbar/internal/services/mpris"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/modules/mpris/menu"
+	"github.com/nekorg/pawbar/internal/modules/mpris/player"
 )
 
 //go:embed mpris.yaml
@@ -49,21 +49,21 @@ var (
 
 type mprisModule struct {
 	ctx   *module.Ctx[Options]
-	svc   *mpris.Service
-	track mpris.Track
+	svc   *player.Service
+	track player.Track
 }
 
 func (m *mprisModule) Init(ctx *module.Ctx[Options]) error {
 	m.ctx = ctx
-	svc, err := mpris.Use(ctx)
+	svc, err := player.Use(ctx)
 	if err != nil {
 		return err
 	}
 	m.svc = svc
-	module.On(ctx, svc.OnBar(), func(t mpris.Track) {
+	module.On(ctx, svc.OnBar(), func(t player.Track) {
 		m.track = t
-		playing.Set(ctx, t.Status == mpris.Playing)
-		paused.Set(ctx, t.Status == mpris.Paused)
+		playing.Set(ctx, t.Status == player.Playing)
+		paused.Set(ctx, t.Status == player.Paused)
 	})
 	return nil
 }
@@ -89,7 +89,7 @@ func (m *mprisModule) raise(module.VerbArgs) error {
 }
 
 func (m *mprisModule) menu(a module.VerbArgs) error {
-	return m.ctx.Menus().Open(a.Anchor(), player.Spec(m.svc.State(), m.ctx.Options().WebCovers))
+	return m.ctx.Menus().Open(a.Anchor(), menu.Spec(m.svc.State(), m.ctx.Options().WebCovers))
 }
 
 func (m *mprisModule) Render(w *module.Writer[data]) {

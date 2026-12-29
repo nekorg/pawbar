@@ -8,8 +8,7 @@ package battery
 
 import (
 	"github.com/godbus/dbus/v5"
-	"github.com/nekorg/pawbar/internal/utils"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 type batteryModule struct {
@@ -86,5 +85,5 @@ func pickIcon(icons []string, pct int) string {
 	if len(icons) == 0 {
 		return ""
 	}
-	return icons[utils.Clamp(pct*len(icons)/100, 0, len(icons)-1)]
+	return icons[max(0, min(pct*len(icons)/100, len(icons)-1))]
 }

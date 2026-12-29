@@ -17,7 +17,7 @@ import (
 	"github.com/anatol/uevent.go"
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/logging"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 	"golang.org/x/sys/unix"
 )
 

@@ -11,7 +11,7 @@ linters:
         linters: [staticcheck]
         text: "ST1005"
       # the fixture is an unexported field on purpose
-      - path: pkg/module/define_test\.go
+      - path: internal/module/define_test\.go
         linters: [unused]
         text: "field x is unused"
       # proper noun

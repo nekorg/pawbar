@@ -9,8 +9,7 @@ package net
 import (
 	"testing"
 
-	"github.com/nekorg/pawbar/internal/lookup/units"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 func TestLinksSeesLoopback(t *testing.T) {
@@ -59,7 +58,7 @@ func TestRouteToLoopback(t *testing.T) {
 
 func TestHuman(t *testing.T) {
 	auto := module.Scale{Dynamic: true}
-	kib, _ := units.ParseUnit("kib")
+	kib, _ := module.ParseUnit("kib")
 	cases := []struct {
 		bps  float64
 		o    Options

@@ -16,6 +16,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/nekorg/katnip/shader"
+	"github.com/nekorg/pawbar/internal/app"
 )
 
 // version is stamped by the Makefile; empty falls back to go's build info
@@ -84,13 +85,13 @@ func (versionCmd) Run(ctx *kong.Context) error {
 	stdout := ctx.Stdout
 	_, _ = fmt.Fprintln(stdout, readStamp())
 	kittyCmd := ""
-	if f, issues := readConfig(configPath()); !issues.Fatal() {
+	if f, issues := app.ReadConfig(configPath()); !issues.Fatal() {
 		kittyCmd = f.Bar.Kitty.Command
 	}
 	if kittyCmd == "" {
 		kittyCmd = "kitty"
 	}
-	info, err := probeKitty(kittyCmd)
+	info, err := app.ProbeKitty(kittyCmd)
 	v := info.Version
 	if v == ([3]int{}) {
 		_, _ = fmt.Fprintf(stdout, "kitty: %v\n", err)
@@ -117,7 +118,7 @@ func (versionCmd) Run(ctx *kong.Context) error {
 	tier("shader effects", shaders, why)
 	persist := info.PersistPerWindow()
 	why = "needs kitty 1.0"
-	if on, forced := persistOverride(); forced {
+	if on, forced := app.PersistOverride(); forced {
 		persist, why = on, "forced off by --kitty-persist"
 	}
 	if !shaders {

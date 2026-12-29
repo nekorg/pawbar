@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 // what pawbar sends

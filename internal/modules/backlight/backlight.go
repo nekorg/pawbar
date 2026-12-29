@@ -12,11 +12,10 @@ import (
 	"strconv"
 
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/module/fx"
+	"github.com/nekorg/pawbar/internal/modules/backlight/ddc"
 	"github.com/nekorg/pawbar/internal/monitor"
-	"github.com/nekorg/pawbar/internal/services/ddc"
-	"github.com/nekorg/pawbar/internal/utils"
-	"github.com/nekorg/pawbar/pkg/module"
-	"github.com/nekorg/pawbar/pkg/module/fx"
 )
 
 // monitorSelf means "the output this bar is pinned to".
@@ -90,7 +89,7 @@ func (m *backlightModule) setBrightness(a module.VerbArgs) error {
 	if err != nil {
 		return fmt.Errorf("set-brightness: %q is not a percentage", a.Args[0])
 	}
-	if err := m.b.Set(utils.Clamp(pct, 0, 100)); err != nil {
+	if err := m.b.Set(max(0, min(pct, 100))); err != nil {
 		return err
 	}
 	m.syncMeter()
@@ -214,7 +213,7 @@ func (m *backlightModule) step(steps float64) error {
 	if whole == 0 {
 		return nil
 	}
-	if err := m.b.Set(utils.Clamp(m.b.Pct()+whole, 0, 100)); err != nil {
+	if err := m.b.Set(max(0, min(m.b.Pct()+whole, 100))); err != nil {
 		return err
 	}
 	m.syncMeter()
@@ -257,14 +256,14 @@ func (m *backlightModule) Stop(ctx *module.Ctx[Options]) {
 }
 
 func (m *backlightModule) Render(w *module.Writer[data]) {
-	now, max := m.b.Raw()
-	if max == 0 {
+	now, top := m.b.Raw()
+	if top == 0 {
 		return
 	}
 	pct := m.b.Pct()
 	icon := ""
 	if len(m.opts.Icons) > 0 {
-		icon = m.opts.Icons[utils.Clamp(pct*len(m.opts.Icons)/100, 0, len(m.opts.Icons)-1)]
+		icon = m.opts.Icons[max(0, min(pct*len(m.opts.Icons)/100, len(m.opts.Icons)-1))]
 	}
-	w.Text(data{Icon: icon, Light: pct, Now: now, Max: max, Backend: m.b.Name()}, module.Use(m.meter))
+	w.Text(data{Icon: icon, Light: pct, Now: now, Max: top, Backend: m.b.Name()}, module.Use(m.meter))
 }

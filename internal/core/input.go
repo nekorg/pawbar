@@ -9,7 +9,7 @@ package core
 import (
 	"image"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 // Click runs a slot's bindings for key: a button, or a double- or triple-

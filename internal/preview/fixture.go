@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/yamlx"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 type Fixture struct {

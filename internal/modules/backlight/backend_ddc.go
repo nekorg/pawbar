@@ -9,8 +9,8 @@ package backlight
 import (
 	"time"
 
-	"github.com/nekorg/pawbar/internal/services/ddc"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/modules/backlight/ddc"
 )
 
 // The DDC/CI backend: a thin adapter over the ddc service.

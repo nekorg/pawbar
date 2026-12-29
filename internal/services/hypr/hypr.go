@@ -343,14 +343,6 @@ func GetWorkspaceRules() ([]WorkspaceRule, error) {
 	return o, nil
 }
 
-func GetActiveWorkspace() (Workspace, error) {
-	var o Workspace
-	if err := request("-j/activeworkspace", &o); err != nil {
-		return Workspace{}, err
-	}
-	return o, nil
-}
-
 type ClientWS struct {
 	Id   int
 	Name string

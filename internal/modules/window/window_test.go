@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/services/hypr"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 func TestClientWindow(t *testing.T) {

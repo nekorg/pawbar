@@ -11,8 +11,8 @@ import (
 	"fmt"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/yamlx"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // SeparatorSpec is a divider drawn between a container's children: text,
@@ -24,11 +24,6 @@ type SeparatorSpec struct {
 
 // separatorKeys are the block keys a separator mapping takes.
 var separatorKeys = []string{"format", "fg", "bg", "bold", "dim", "italic", "underline", "blink", "reverse", "strikethrough", "padding"}
-
-// TextSeparator is a plain separator of s, mostly for tests.
-func TextSeparator(s string) SeparatorSpec {
-	return SeparatorSpec{Block: module.Block{Format: module.MustFormat(s)}}
-}
 
 // Empty reports whether the separator draws nothing.
 func (s SeparatorSpec) Empty() bool {

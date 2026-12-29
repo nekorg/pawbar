@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nekorg/pawbar/internal/handshake"
+	"github.com/nekorg/pawbar/internal/session"
 )
 
 type SessionOptions struct {
@@ -279,7 +279,7 @@ func (s *Session) Capture(spec ShotSpec) (image.Image, error) {
 	args := []string{"--config", cfgAbs, "--output", "HEADLESS-1", "--exit-without-monitors"}
 	cmd := exec.Command(s.binPath, args...)
 	cmd.Env = append(append([]string{}, s.env...),
-		handshake.Handshake{
+		session.Handshake{
 			SessionKey: fmt.Sprintf("preview-%d", time.Now().UnixNano()),
 			Fixture:    fixtureVal,
 			Control:    ctlSock,
@@ -322,7 +322,7 @@ func (s *Session) Capture(spec ShotSpec) (image.Image, error) {
 		return nil, err
 	}
 
-	// let async textrun/icon encodes and first gpu shader frame settle
+	// let async text and icon encodes and first gpu shader frame settle
 	time.Sleep(350 * time.Millisecond)
 
 	if spec.Hover != "" {

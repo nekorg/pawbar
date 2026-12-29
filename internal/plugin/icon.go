@@ -17,8 +17,8 @@ import (
 	"math"
 	"path/filepath"
 
-	"github.com/nekorg/pawbar/internal/icon"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/draw/icon"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 const (

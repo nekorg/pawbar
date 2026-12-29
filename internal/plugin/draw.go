@@ -11,8 +11,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/nekorg/pawbar/pkg/menus"
-	"github.com/nekorg/pawbar/pkg/menus/wire"
+	"github.com/nekorg/pawbar/internal/menus"
+	"github.com/nekorg/pawbar/internal/menus/wire"
 )
 
 const (

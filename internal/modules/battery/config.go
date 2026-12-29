@@ -9,7 +9,7 @@ package battery
 import (
 	_ "embed"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 //go:embed battery.yaml

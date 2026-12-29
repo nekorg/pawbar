@@ -8,8 +8,8 @@ import (
 
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/effects"
-	"github.com/nekorg/pawbar/pkg/module"
-	"github.com/nekorg/pawbar/pkg/module/fx"
+	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/module/fx"
 	"github.com/rs/zerolog"
 )
 

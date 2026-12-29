@@ -9,8 +9,7 @@ package sessioncontrols
 import (
 	_ "embed"
 
-	"github.com/nekorg/pawbar/internal/menus/session"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 //go:embed sessioncontrols.yaml
@@ -34,7 +33,7 @@ func (m *scModule) Init(ctx *module.Ctx[module.None]) error {
 }
 
 func (m *scModule) menu(a module.VerbArgs) error {
-	return m.ctx.Menus().OpenList(a.Anchor(), session.Menu())
+	return m.ctx.Menus().OpenList(a.Anchor(), sessionMenu())
 }
 
 func (m *scModule) Render(w *module.Writer[module.None]) {

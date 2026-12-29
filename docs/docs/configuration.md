@@ -482,7 +482,7 @@ right:
 | key | meaning |
 |---|---|
 | `modules` | the entries inside, required |
-| `id` | a unique name; also a target for `pawbar dev preview --hover` and friends |
+| `id` | a unique name |
 | `gap`, `separator`, `gap_hit` | [spacing](#separators-and-gaps) between children, inherited key by key from the enclosing group or side |
 | `padding` | room inside the group's edges; see [Blocks](#blocks) |
 | style keys | `fg`, `bg`, the attributes, `cursor`, `text_size`, `valign`, `font`: inherited by the children |

@@ -10,8 +10,8 @@ import (
 	"sync"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/yamlx"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 var defaultsCache sync.Map // defaults yaml -> ast.Node (nil when none shipped)

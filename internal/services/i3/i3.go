@@ -376,19 +376,6 @@ func GetWorkspaces() ([]Workspace, error) {
 	return workspaces, nil
 }
 
-// GetOutputs lists the monitors i3/sway knows about.
-func GetOutputs() ([]Output, error) {
-	payload, err := roundTrip(msgTypeGetOutputs, nil)
-	if err != nil {
-		return nil, err
-	}
-	var out []Output
-	if err := json.Unmarshal(payload, &out); err != nil {
-		return nil, fmt.Errorf("unmarshaling outputs: %w", err)
-	}
-	return out, nil
-}
-
 // RunCommand sends a command to i3/sway over the IPC socket. Shelling out
 // to i3-msg would fail on sway, where only swaymsg exists.
 func RunCommand(command string) error {
@@ -431,19 +418,6 @@ func FocusOutput(name string) error {
 // can contain spaces, and i3 splits on them.
 func quoteCriteria(name string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(name) + `"`
-}
-
-func GetActiveWorkspace() (Workspace, error) {
-	workspaces, err := GetWorkspaces()
-	if err != nil {
-		return Workspace{}, err
-	}
-	for _, ws := range workspaces {
-		if ws.Focused {
-			return ws, nil
-		}
-	}
-	return Workspace{}, nil
 }
 
 // WindowInfo is what the tree says about one window.

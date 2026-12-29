@@ -39,8 +39,8 @@ import (
 )
 ```
 
-The SDK itself is `pkg/module`, with typed effect handles in
-`pkg/module/fx`.
+The SDK itself is `internal/module`, with typed effect handles in
+`internal/module/fx`.
 
 ## The module
 
@@ -54,7 +54,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 //go:embed pomodoro.yaml
@@ -182,7 +182,7 @@ known at run time. Formats are checked against the declared placeholders
 at load, so a typo is a config error; a `module.P` module opts out of that
 check, and a name its data lacks fails at render instead.
 
-Option types in `pkg/module` parse the way users expect:
+Option types in `internal/module` parse the way users expect:
 `module.Duration` (`5s`, `1m30s`), `module.Percent` (0 to 100),
 `module.Color`, `module.Icon`, `module.Scale`, `module.Cursor`.
 
@@ -302,7 +302,7 @@ module and settles for the pointer.
 
 ## Effects and services
 
-Built-in shader effects have typed handles in `pkg/module/fx`, generated
+Built-in shader effects have typed handles in `internal/module/fx`, generated
 from their parameters:
 
 ```go
@@ -315,8 +315,9 @@ Taking the handle attaches the effect. Users still tune it in yaml or turn
 it off with `meter: false`. A user effect from a `.slang` file goes through
 the string-keyed `ctx.Effect(name)`.
 
-Shared system connections live in `internal/services`: `pulse`, `sni`,
-`hypr`, `i3`, `ddc`. `pulse.Use(ctx)` returns the one shared connection,
+Shared system connections live in `internal/services`: `hypr`, `i3`. One
+that a single module uses sits in that module's folder, like
+`internal/modules/volume/pulse`. `pulse.Use(ctx)` returns the one shared connection,
 reference counted and released when the module stops, so ten volume
 entries do not open ten sockets. New daemons get a service when more than
 one module will want them; otherwise keep the connection in the module.
@@ -348,15 +349,11 @@ the build. It also checks that `docs/docs/modules.md` has a section for
 every module with its shipped defaults, options, placeholders, states and
 verbs, so document the module or the tests will make you.
 
-Then look at it:
+Then check the defaults it ships:
 
 ```sh
 pawbar config defaults pomodoro
-pawbar dev preview --out bar.png --click pomodoro
 ```
-
-`dev preview` renders in a headless sway, so nothing lands on your real
-desktop.
 
 ## Build notes
 

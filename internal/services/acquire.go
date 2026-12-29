@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/nekorg/pawbar/internal/logging"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 // lingerDelay keeps a service alive briefly after its last release so a

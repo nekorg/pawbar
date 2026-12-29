@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/services/hypr"
 	"github.com/nekorg/pawbar/internal/services/i3"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // Window is the window on show; the zero value is none.

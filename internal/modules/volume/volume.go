@@ -10,14 +10,12 @@ import (
 	"math"
 	"strings"
 
-	"github.com/nekorg/pawbar/pkg/menus/menu"
-	"github.com/nekorg/pawbar/pkg/module/fx"
+	"github.com/nekorg/pawbar/internal/menus/menu"
+	"github.com/nekorg/pawbar/internal/module/fx"
 
 	"github.com/nekorg/pawbar/internal/logging"
-	"github.com/nekorg/pawbar/internal/menus/sink"
-	"github.com/nekorg/pawbar/internal/services/pulse"
-	"github.com/nekorg/pawbar/internal/utils"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/modules/volume/pulse"
 )
 
 type volumeModule struct {
@@ -104,7 +102,7 @@ func (m *volumeModule) step() float64 { return float64(m.opts.Step.Go()) }
 // rather than reading module state.
 func liveSinkMenu(ctx *module.Ctx[Options], at menu.Anchor, svc *pulse.PulseService, only bool) {
 	set := svc.SetDefaultSink
-	items := sink.Items(svc.State(), only, set)
+	items := sinkItems(svc.State(), only, set)
 
 	h, err := ctx.Menus().OpenListH(at, &menu.List{Items: items})
 	if err != nil {
@@ -124,7 +122,7 @@ func liveSinkMenu(ctx *module.Ctx[Options], at menu.Anchor, svc *pulse.PulseServ
 		case <-h.Done():
 			return
 		case st := <-l:
-			next := sink.Items(st, only, set)
+			next := sinkItems(st, only, set)
 			// most snapshots change nothing the menu shows; resending
 			// them would respawn ids and resize the panel for nothing.
 			if sig := itemSig(next); sig != shown {
@@ -158,5 +156,5 @@ func (m *volumeModule) icon(vol int) string {
 	if len(icons) == 0 {
 		return ""
 	}
-	return icons[utils.Clamp(vol*len(icons)/100, 0, len(icons)-1)]
+	return icons[max(0, min(vol*len(icons)/100, len(icons)-1))]
 }

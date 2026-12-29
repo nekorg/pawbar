@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 
+	"github.com/nekorg/pawbar/internal/app"
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/plugin"
 	"golang.org/x/sys/unix"
@@ -212,7 +213,7 @@ func (c *pluginRemoveCmd) Run() error {
 
 // configUses reports whether any bar has the module.
 func configUses(name string) bool {
-	f, _ := readConfig(configPath())
+	f, _ := app.ReadConfig(configPath())
 	files := []*config.File{f}
 	for _, o := range f.OutputNames() {
 		files = append(files, f.For(o))

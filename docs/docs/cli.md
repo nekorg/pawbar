@@ -34,8 +34,6 @@ variable reads it when the flag is not given.
 | [`plugin remove`](#plugin) | delete a plugin |
 | [`plugin run`](#plugin-run) | run a plugin in the terminal, without a bar |
 | [`shaders warmup`](#shaders-warmup) | compile effects ahead of a start |
-| [`dev preview`](#dev-preview) | render the bar in a headless sway and save a PNG |
-| [`dev screenshot`](#dev-screenshot) | capture the running bar |
 
 `pawbar <command> --help` prints a command's flags.
 
@@ -127,39 +125,6 @@ editing a `.slang` file.
 |---|---|
 | `--all` | also precompile unused built-in and user effects |
 | `--no-kitty` | skip warming kitty's own shader cache |
-
-## `dev preview`
-
-Starts a headless sway, runs the bar in it, and saves a PNG. Needs `sway`,
-`swaymsg` and `grim`. Nothing touches your session.
-
-| flag | default | meaning |
-|---|---|---|
-| `--out=PATH` | | output PNG |
-| `--fixture=PATH` | | fixture yaml with fake module data, or `default` |
-| `--resolution=WxH` | `1920x1080` | virtual output size |
-| `--scale=N` | `1` | virtual output scale |
-| `--wallpaper=VALUE` | `#1a1f2b` | background hex or image path |
-| `--hover=TARGET` | | hover a module, a `module:region`, or a group `id` |
-| `--press=TARGET` | | press one |
-| `--click=TARGET` | | press and release one |
-| `--wait=MS` | | wait after hover, press or click before capturing |
-| `--height=INT` | `0` | crop height in logical pixels; `0` is bar height plus margin |
-| `--full` | | capture the whole output instead of cropping to the bar |
-| `--software` | | force software GL (llvmpipe) |
-| `--batch=PATH` | | yaml manifest of shots to take in one session |
-| `--sheet=PATH` | | stack the batch into one contact sheet PNG |
-
-## `dev screenshot`
-
-Captures the bar that is already running, through kitty.
-
-| flag | meaning |
-|---|---|
-| `--out=PATH` | output PNG; empty writes it to stdout |
-| `--output=NAME` | the monitor whose bar to capture |
-| `--socket=PATH` | kitty control socket; default is the running bar's |
-| `--match=EXPR` | an explicit kitty `--match` expression |
 
 ## Environment
 

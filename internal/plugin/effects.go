@@ -19,7 +19,7 @@ import (
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/effects"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 // EffectUse is an effect with the values a plugin gave it.

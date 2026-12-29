@@ -10,7 +10,7 @@ import (
 	"os/exec"
 	"slices"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/rs/zerolog"
 )
 

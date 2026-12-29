@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/nekorg/pawbar/internal/effects"
-	"github.com/nekorg/pawbar/pkg/menus/menu"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/menus/menu"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 const itemsManifest = `

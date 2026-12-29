@@ -12,9 +12,10 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml"
+	"github.com/nekorg/pawbar/internal/app"
 	"github.com/nekorg/pawbar/internal/config"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/yamlx"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 // printDefaults implements `pawbar config defaults [module...]`: with no names it
@@ -53,7 +54,7 @@ func printDefaults(names []string) int {
 // not expanded; this shows the base layer each module starts from. With
 // --output it resolves the bar as that monitor sees it.
 func dumpResolved(output string) int {
-	f, issues := readConfig(configPath())
+	f, issues := app.ReadConfig(configPath())
 	if output != "" && f.Outputs[output] == nil && len(f.Outputs) > 0 {
 		fmt.Fprintf(os.Stderr, "# %s has no outputs: section; showing the base configuration\n", output)
 	}

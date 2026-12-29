@@ -12,8 +12,8 @@ import (
 	"image"
 	"math"
 
-	"github.com/nekorg/pawbar/internal/icon"
-	"github.com/nekorg/pawbar/internal/services/sni"
+	"github.com/nekorg/pawbar/internal/draw/icon"
+	"github.com/nekorg/pawbar/internal/modules/tray/sni"
 )
 
 // iconCells is how many bar columns a rendered tray icon spans.

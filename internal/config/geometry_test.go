@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/nekorg/katnip"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 func TestBarGeometryAndSurfaceParsing(t *testing.T) {

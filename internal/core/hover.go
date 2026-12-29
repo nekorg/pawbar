@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 // hoverMenuDelay is how long the pointer rests on a module before its

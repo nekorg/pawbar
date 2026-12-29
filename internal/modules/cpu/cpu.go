@@ -9,7 +9,7 @@ package cpu
 import (
 	"time"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/shirou/gopsutil/v3/cpu"
 )
 

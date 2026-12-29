@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/yamlx"
-	"github.com/nekorg/pawbar/pkg/module"
 )
 
 func TestSplitName(t *testing.T) {

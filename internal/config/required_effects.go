@@ -1,6 +1,6 @@
 package config
 
-import "github.com/nekorg/pawbar/pkg/module"
+import "github.com/nekorg/pawbar/internal/module"
 
 // include every configured output because panels share a pipeline.
 func (f *File) RequiredEffects() map[string]bool {

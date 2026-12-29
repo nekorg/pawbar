@@ -12,8 +12,7 @@ import (
 
 	nm "github.com/Wifx/gonetworkmanager/v3"
 	"github.com/godbus/dbus/v5"
-	"github.com/nekorg/pawbar/internal/utils"
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 type wifiModule struct {
@@ -142,7 +141,7 @@ func (m *wifiModule) refreshStrength(ctx *module.Ctx[Options]) {
 func (m *wifiModule) Render(w *module.Writer[data]) {
 	icon := ""
 	if len(m.opts.Icons) > 0 {
-		idx := utils.Clamp(m.strength*len(m.opts.Icons)/100, 0, len(m.opts.Icons)-1)
+		idx := max(0, min(m.strength*len(m.opts.Icons)/100, len(m.opts.Icons)-1))
 		icon = m.opts.Icons[idx]
 	}
 	w.Text(data{Icon: icon, SSID: m.ssid, Interface: m.iface, Strength: m.strength})

@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/nekorg/pawbar/pkg/menus/menu"
+	"github.com/nekorg/pawbar/internal/menus/menu"
 )
 
 // termMenus shows the menus of `plugin run` as text, to pick from by number.

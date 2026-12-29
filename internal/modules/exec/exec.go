@@ -13,7 +13,7 @@ import (
 	"maps"
 	"time"
 
-	"github.com/nekorg/pawbar/pkg/module"
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 const (
