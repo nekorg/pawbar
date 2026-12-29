@@ -34,7 +34,7 @@ const (
 	TickOff = "pawbar-idle"
 
 	// bump when moduleSource or a Decl changes, it voids cached checks
-	genVersion = 10
+	genVersion = 11
 
 	manifestFile = "effects.json"
 	manifestVer  = 6

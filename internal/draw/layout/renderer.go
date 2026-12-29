@@ -1155,12 +1155,7 @@ func (lay *Layout) layout() {
 				if space <= 0 {
 					break
 				}
-				visible := lay.trimBlockEnd(block.rows, space, false)
-				if lay.useEllipsis {
-					for r := range visible {
-						visible[r] = lay.withEllipsisBefore(visible[r])
-					}
-				}
+				visible := lay.trimBlockEnd(block.rows, space+ellW, lay.useEllipsis)
 				if len(visible) > 0 && len(visible[0]) > 0 {
 					lay.placeBlock(visible, end-totalWidth(visible[0]), mark)
 				}
@@ -1170,12 +1165,7 @@ func (lay *Layout) layout() {
 				if space <= 0 {
 					break
 				}
-				visible := lay.trimBlockStart(block.rows, space, false)
-				if lay.useEllipsis {
-					for r := range visible {
-						visible[r] = lay.withEllipsisAfter(visible[r])
-					}
-				}
+				visible := lay.trimBlockStart(block.rows, space+ellW, lay.useEllipsis)
 				lay.placeBlock(visible, start, mark)
 			}
 
@@ -1206,7 +1196,7 @@ func (lay *Layout) layout() {
 func (lay *Layout) trimBlockStart(rows [][]cell, w int, ellipsis bool) [][]cell {
 	out := make([][]cell, len(rows))
 	for r := range rows {
-		out[r] = lay.trimStart(rows[r], w, ellipsis)
+		out[r] = lay.trimStart(rows[r], w, ellipsis && !blankRow(rows[r]))
 	}
 	return out
 }
@@ -1214,7 +1204,7 @@ func (lay *Layout) trimBlockStart(rows [][]cell, w int, ellipsis bool) [][]cell 
 func (lay *Layout) trimBlockEnd(rows [][]cell, w int, ellipsis bool) [][]cell {
 	out := make([][]cell, len(rows))
 	for r := range rows {
-		out[r] = lay.trimEnd(rows[r], w, ellipsis)
+		out[r] = lay.trimEnd(rows[r], w, ellipsis && !blankRow(rows[r]))
 	}
 	return out
 }

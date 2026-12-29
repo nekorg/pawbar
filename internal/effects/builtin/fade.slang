@@ -18,6 +18,9 @@ bar_pair(Ctx c, float ty, float h) {
 
 float4
 draw(float4 color, Ctx c, Params p) {
+    // the history has no background effects in it, so compare without them
+    Ctx raw = c;
+    raw.bd_tex = 0u;
     float4 hist = c.history(c.px);
     if (p.strength <= 0.0 || hist.a <= 0.0)
         return color;
@@ -28,10 +31,10 @@ draw(float4 color, Ctx c, Params p) {
     float u = y - 0.5;
     float ty0 = floor(u);
     float ty1 = min(ty0 + 1.0, rows - 1.0);
-    float4 cur = lerp(bar_pair(c, ty0, h), bar_pair(c, ty1, h), u - ty0);
+    float4 cur = lerp(bar_pair(raw, ty0, h), bar_pair(raw, ty1, h), u - ty0);
     float4 delta = hist - cur;
     float d = length(delta.rgb) + abs(delta.a);
     float k = p.strength * smoothstep(0.02, 0.06, d);
-    float4 out_c = clamp(color + delta * k, 0.0, 1.0);
+    float4 out_c = clamp(color + (delta - c.backdrop * delta.a) * k, 0.0, 1.0);
     return float4(min(out_c.rgb, float3(out_c.a)), out_c.a);
 }

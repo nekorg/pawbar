@@ -1,10 +1,45 @@
 package menus
 
 import (
+	"context"
 	"time"
 
 	"github.com/nekorg/pawbar/internal/effects"
+	"github.com/nekorg/pawbar/internal/module"
+	"go.rockorager.dev/vaxis"
 )
+
+// effectColor looks up the colour names in effect parameters: the theme's
+// variables, then the built-in ones. kitty answers for the palette, once
+// per name and open.
+func (s *Session) effectColor() func(string) (r, g, b float64, ok bool) {
+	asked := map[string]vaxis.Color{}
+	return func(name string) (r, g, b float64, ok bool) {
+		if c, ok := s.Theme().Colors[name]; ok {
+			return float64(c>>16&0xff) / 255, float64(c>>8&0xff) / 255, float64(c&0xff) / 255, true
+		}
+		c, seen := asked[name]
+		if !seen {
+			var err error
+			if c, err = module.ParseColor("@" + name); err != nil {
+				return 0, 0, 0, false
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+			if len(c.Params()) == 0 {
+				c = s.vx.QueryForegroundContext(ctx)
+			} else {
+				c = s.vx.QueryColorContext(ctx, c)
+			}
+			asked[name] = c
+		}
+		rgb := c.Params()
+		if len(rgb) != 3 {
+			return 0, 0, 0, false
+		}
+		return float64(rgb[0]) / 255, float64(rgb[1]) / 255, float64(rgb[2]) / 255, true
+	}
+}
 
 // Glow is where theme.menus' glow sits on the panel, in pixels, Y1 and X1
 // exclusive.

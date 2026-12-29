@@ -117,7 +117,7 @@ func (versionCmd) Run(ctx *kong.Context) error {
 	}
 	tier("shader effects", shaders, why)
 	persist := info.PersistPerWindow()
-	why = "needs kitty 1.0"
+	why = "needs a kitty newer than 0.51.1"
 	if on, forced := app.PersistOverride(); forced {
 		persist, why = on, "forced off by --kitty-persist"
 	}

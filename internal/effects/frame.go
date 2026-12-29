@@ -204,12 +204,12 @@ func (s *Set) New(effect string) (Params, bool) {
 		case q.Color != "" && q.Color[0] == '@':
 			p.names[q.Offset] = q.Color[1:]
 		case q.Color != "":
-			var c [3]float64
-			for i := range c {
+			c := [4]float64{3: 1}
+			for i := range len(q.Color) / 2 {
 				n, _ := strconv.ParseUint(q.Color[1+2*i:3+2*i], 16, 8)
 				c[i] = float64(n) / 255
 			}
-			p.putColor(q, c[0], c[1], c[2], 1)
+			p.putColor(q, c[0], c[1], c[2], c[3])
 		default:
 			v := make([]float64, q.N)
 			for i := range v {
@@ -229,11 +229,14 @@ func (p Params) resolve() {
 		if !ok {
 			continue
 		}
-		var r, g, b float64
+		// a name without a colour is alpha 0, like a parameter left out
+		var r, g, b, a float64
 		if p.set.Theme != nil {
-			r, g, b, _ = p.set.Theme(name)
+			if tr, tg, tb, ok := p.set.Theme(name); ok {
+				r, g, b, a = tr, tg, tb, 1
+			}
 		}
-		p.putColor(q, r, g, b, 1)
+		p.putColor(q, r, g, b, a)
 	}
 }
 
@@ -264,6 +267,15 @@ func (p Params) Snapshot() Params {
 	c.state = stateVals{slices.Clone(p.state.v), slices.Clone(p.state.n)}
 	c.resolve()
 	return c
+}
+
+// current is p with its theme colours looked up again. kitty answers for
+// palette colours late, after most snapshots are taken.
+func (p Params) current() Params {
+	if len(p.names) == 0 {
+		return p
+	}
+	return p.Snapshot()
 }
 
 // Equal reports whether two blocks would draw the same.
@@ -396,6 +408,9 @@ func (p Params) put(q Param, v ...float64) {
 		binary.BigEndian.PutUint32(p.b[q.Offset+4*i:], u)
 	}
 }
+
+// WholePanel as X1 also covers the pixels beside the first and last cell
+const WholePanel = 0xffff
 
 // Entry is one effect drawn over one module this frame.
 type Entry struct {
@@ -892,6 +907,7 @@ func (p *Painter) Draw(entries []Entry) bool {
 	pixelsSettle := 0
 	for i := range entries {
 		e := &entries[i]
+		e.Params = e.Params.current()
 		d := e.Params.decl
 		if d == nil {
 			continue

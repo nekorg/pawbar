@@ -789,6 +789,13 @@ func (h host) CellSize() (float64, float64) {
 	return h.r.eng.env.CellSize()
 }
 
+func (h host) RGB(c vaxis.Color) (vaxis.Color, bool) {
+	if h.r.eng.env.RGB == nil {
+		return module.StockRGB(c), true
+	}
+	return h.r.eng.env.RGB(c)
+}
+
 // noMenus is a bar without menus, as in tests and previews.
 type noMenus struct{}
 

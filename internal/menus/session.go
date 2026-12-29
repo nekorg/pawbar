@@ -632,6 +632,9 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 		if open.Theme != nil {
 			s.setTheme(*open.Theme)
 		}
+		if fx != nil {
+			fx.Theme = s.effectColor()
+		}
 		if held != nil {
 			s.focused = held.focused
 		}

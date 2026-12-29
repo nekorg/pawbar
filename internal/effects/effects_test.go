@@ -508,6 +508,34 @@ func TestBulkSnapshotAndTheme(t *testing.T) {
 	}
 }
 
+// kitty answers for palette colours after the first frames are built
+func TestColorDefaultAlpha(t *testing.T) {
+	for color, want := range map[string]float32{"#ff0000": 1, "#ff000080": 128.0 / 255} {
+		s := newSet([]loaded{{Effect{Name: "x"}, Decl{Params: []Param{{Name: "tint", Kind: Float, N: 4, Color: color}}}}}, nil)
+		p, _ := s.New("x")
+		if f32(p.b, 0) != 1 || f32(p.b, 12) != want {
+			t.Errorf("%s: red %v alpha %v", color, f32(p.b, 0), f32(p.b, 12))
+		}
+	}
+}
+
+func TestLateThemeColor(t *testing.T) {
+	s := bulkSet()
+	known := false
+	s.Theme = func(string) (float64, float64, float64, bool) { return 1, 0, 0, known }
+	p, _ := s.New("meter")
+	if f32(p.b, 4) != 0 {
+		t.Fatal("an unknown colour was drawn")
+	}
+	known = true
+	if c := p.current(); f32(c.b, 4) != 1 || f32(p.b, 4) != 0 {
+		t.Fatal("the answer was not picked up, or the original changed")
+	}
+	if g, _ := s.New("glow"); &g.current().b[0] != &g.b[0] {
+		t.Fatal("copied an effect without theme colours")
+	}
+}
+
 func TestEncodeBulk(t *testing.T) {
 	s := bulkSet()
 	m, _ := s.New("meter")

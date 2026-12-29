@@ -94,7 +94,7 @@ Attributes are written in front of a field:
 |---|---|
 | `[Default(v)]` | default value, for every component of a vector; `0` without it, or `lo` with `[Range]` |
 | `[Range(lo, hi)]` | values outside of the range are set to its nearest end |
-| `[Color("#rrggbb")]` | default color, or a theme variable such as `[Color("@accent")]` |
+| `[Color("#rrggbb")]` | default color, also with an alpha as `#rrggbbaa`, or a theme variable such as `[Color("@accent")]` |
 | `[Max(n)]` | size limit of a `Bulk` in bytes, `256` by default and at most `16384` |
 
 A color has the alpha `0` if it has no default, or if the theme variable doesn't exist. The built-in

@@ -11,6 +11,7 @@ import (
 
 	"github.com/nekorg/pawbar/internal/effects"
 	"github.com/nekorg/pawbar/internal/menus/menu"
+	"go.rockorager.dev/vaxis"
 )
 
 // Host is the runtime side of a module context. It is implemented by
@@ -95,6 +96,23 @@ func (c *CtxCore) IconBox(span int, region string) int { return c.host.IconBox(s
 // CellSize is the logical px size of one bar cell, 0s until the terminal
 // reports it. like IconBox, read it in Render.
 func (c *CtxCore) CellSize() (w, h float64) { return c.host.CellSize() }
+
+// ColorHost is a Host that can ask kitty about its palette.
+type ColorHost interface {
+	RGB(c vaxis.Color) (rgb vaxis.Color, known bool)
+}
+
+// RGB is c as the terminal shows it. known is false until kitty has
+// answered, which renders the module again.
+func (c *CtxCore) RGB(col vaxis.Color) (rgb vaxis.Color, known bool) {
+	if len(col.Params()) == 3 {
+		return col, true
+	}
+	if h, ok := c.host.(ColorHost); ok {
+		return h.RGB(col)
+	}
+	return StockRGB(col), true
+}
 
 // Name returns the module's registered name.
 func (c *CtxCore) Name() string { return c.host.Name() }

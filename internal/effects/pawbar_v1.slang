@@ -133,7 +133,7 @@ public struct Ctx {
     // seconds since Go last triggered the effect, saturating at 65.535, also
     // when it never did. pointer changes leave it alone
     public float triggered;
-    // the pointer in content pixels, outside size when it is elsewhere
+    // the pointer in content pixels, stays at the last position once it left the bar
     public float2 mouse;
     // kitty's colours, linear rgb
     public float4 fg;
@@ -332,6 +332,9 @@ pv1_entry(Pv1Frame f, uint i) {
     uint y1 = data_u16(f.s, f.t, f.d, o + 14u);
     float fy1 = y1 > 0u ? float(y1) : e.c.size.y;
     e.c.rect = float4(float(data_u16(f.s, f.t, f.d, o)), float(y0), float(data_u16(f.s, f.t, f.d, o + 2u)), fy1);
+    // WholePanel in frame.go
+    if (e.c.rect.z >= 65535.0)
+        e.c.rect.xz = float2(-f.s.origin.x, vp.x - f.s.origin.x);
     e.c.pad_px = float2(float(data_byte(f.s, f.t, f.d, o + 16u)), float(data_byte(f.s, f.t, f.d, o + 17u)));
     uint state = data_byte(f.s, f.t, f.d, o + 5u);
     e.c.state = state & ~STATE_PAUSED;
@@ -349,7 +352,7 @@ pv1_entry(Pv1Frame f, uint i) {
     float4 m = f.d.mouse_pos;
     e.c.mouse = float2(m.x * vp.x - f.s.origin.x, (1.0 - m.y) * vp.y);
     e.c.fg = f.d.foreground;
-    e.c.bg = f.d.background;
+    e.c.bg = f.d.active_window_background;
     e.c.time = e.c.paused ? 0.0 : f.d.wrapped_time(3600u);
     e.c.dt = f.d.time_since_last_render;
     e.c.t = f.t;

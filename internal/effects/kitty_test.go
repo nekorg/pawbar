@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -136,6 +137,32 @@ float4 draw(float4 color, Ctx c, Params p) {
     return float4(st.rgb, 1.0);
 }
 `
+	// c.bg over the module
+	bgSrc = `#language slang 2026
+import pawbar_v1;
+
+struct Params {
+    float unused;
+};
+
+float4 draw(float4 color, Ctx c, Params p) {
+    return float4(c.bg.rgb, 1.0);
+}
+`
+	solidSrc = `#language slang 2026
+import pawbar_v1;
+
+struct Params {
+    float unused;
+};
+
+float4 draw(float4 color, Ctx c, Params p) {
+    return float4(0.0, 1.0, 0.0, 1.0);
+}
+`
+	// what the bar does for bar.bg, with a color kitty's config doesn't have
+	barBgSeq = "\x1b]11;#1a4b26\x1b\\" +
+		"\x1bP@kitty-cmd" + `{"cmd":"set-background-opacity","version":[0,42,2],"no_response":true,"payload":{"opacity":0}}` + "\x1b\\"
 )
 
 func TestMain(m *testing.M) {
@@ -177,6 +204,13 @@ func child(dir string) error {
 	trail, _ := set.New("trail")
 	bigbulk, _ := set.New("bigbulk")
 	pxtest, _ := set.New("pxtest")
+	pill, _ := set.New("pill")
+	if pill.decl != nil {
+		_ = pill.SetColor("fill", 0.18, 0.44, 0.29, 1)
+	}
+	bg, _ := set.New("bg")
+	fade, _ := set.New("fade")
+	solid, _ := set.New("solid")
 	if bars.decl != nil {
 		_ = bars.SetColor("tint", 1, 0, 0, 1)
 		_ = bars.SetBulk("levels", barsBytes)
@@ -222,6 +256,24 @@ func child(dir string) error {
 			fx = append(fx, Entry{X0: 800, X1: 1600, Params: trail})
 		case "bigbulk":
 			fx = append(fx, Entry{X0: 0, X1: 400, Params: bigbulk})
+		case "bg":
+			if fresh {
+				_, _ = io.WriteString(vx.ControlWriter(), barBgSeq)
+				painter.SetBackdrop(true, 1)
+			}
+			fx = append(fx, Entry{X0: 0, X1: 400, Params: pill})
+			fx = append(fx, Entry{X0: 800, X1: 1200, Params: bg})
+		case "pill":
+			if fresh {
+				_, _ = io.WriteString(vx.ControlWriter(), barBgSeq)
+				painter.SetBackdrop(true, 1)
+			}
+			fx = append(fx, Entry{X0: 0, X1: 400, Params: pill})
+			if arg == "fade" {
+				fx = append(fx, Entry{X0: 0, X1: 400, Params: fade})
+			}
+		case "whole":
+			fx = append(fx, Entry{X1: WholePanel, Params: solid})
 		case "px":
 			var st uint8
 			if arg == "press" {
@@ -261,7 +313,7 @@ func (h *kharness) start(name string, args ...string) {
 func (h *kharness) shot(name string) image.Image {
 	h.t.Helper()
 	path := filepath.Join(h.dir, name+".png")
-	cmd := exec.Command("grim", "-g", "0,0 1920x42", path)
+	cmd := exec.Command("grim", "-g", "0,0 1920x64", path)
 	cmd.Env = h.env
 	if out, err := cmd.CombinedOutput(); err != nil {
 		h.t.Fatalf("grim: %v: %s", err, out)
@@ -303,7 +355,7 @@ func luma(img image.Image, x, y int) int {
 // startPanel runs the test binary as a panel in kitty, in a headless sway,
 // with the effects of list. PAWBAR_FX_KITTY picks the kitty, PAWBAR_FX_GPU
 // its gpu_driver.
-func startPanel(t *testing.T, list []Effect, persist bool) *kharness {
+func startPanel(t *testing.T, list []Effect, persist bool, kittyArgs ...string) *kharness {
 	if os.Getenv("PAWBAR_INTEGRATION") == "" {
 		t.Skip("set PAWBAR_INTEGRATION=1 to run against a real kitty")
 	}
@@ -354,11 +406,12 @@ func startPanel(t *testing.T, list []Effect, persist bool) *kharness {
 	env := h.env
 	h.env = append(append([]string{}, env...), childEnv+"="+h.dir, fxEnv+"="+o.Dir)
 	args := []string{"--config", "NONE", "--class", appID, "-o", res.Override, "-o", "allow_remote_control=yes",
+		"-o", "dynamic_background_opacity=yes",
 		"-o", "linux_display_server=wayland", "-o", "confirm_os_window_close=0"}
 	if g := os.Getenv("PAWBAR_FX_GPU"); g != "" {
 		args = append(args, "-o", "gpu_driver="+g)
 	}
-	h.start(kitty, append(args, self, "-test.run=^$")...)
+	h.start(kitty, append(append(args, kittyArgs...), self, "-test.run=^$")...)
 	h.env = env
 	// wait until kitty finishes compiling shaders and paints its first frame
 	deadline := time.Now().Add(15 * time.Second)
@@ -392,8 +445,14 @@ func TestGlowInKitty(t *testing.T) {
 	h.send("bars")
 	bars := h.shot("bars")
 
-	const bottom = 40 // the last row of the 42 px window
 	inside, outside := (glowX0+glowX1)/2, 1500
+	// kitty rounds the window height up to whole cells
+	bottom := 0
+	for y := range on.Bounds().Dy() {
+		if luma(on, inside, y)-luma(off, inside, y) > luma(on, inside, bottom)-luma(off, inside, bottom) {
+			bottom = y
+		}
+	}
 	if d := luma(on, inside, bottom) - luma(off, inside, bottom); d < 60 {
 		t.Errorf("glow line not lit: %d -> %d", luma(off, inside, bottom), luma(on, inside, bottom))
 	}
@@ -434,6 +493,53 @@ func TestGlowInKitty(t *testing.T) {
 func pixel(img image.Image, x, y int) (r, g, b int) {
 	R, G, B, _ := img.At(x, y).RGBA()
 	return int(R >> 8), int(G >> 8), int(B >> 8)
+}
+
+func TestBarBgInKitty(t *testing.T) {
+	h := startPanel(t, append(Builtins(), Effect{Name: "bg", File: "bg.slang", Source: []byte(bgSrc)}), false)
+	h.send("bg")
+	img := h.shot("bar-bg")
+	near := func(a, b int) bool { return a-b <= 2 && b-a <= 2 }
+	for where, x := range map[string]int{"empty bar": 1500, "c.bg": 1000} {
+		if r, g, b := pixel(img, x, 38); !near(r, 0x1a) || !near(g, 0x4b) || !near(b, 0x26) {
+			t.Errorf("%s is #%02x%02x%02x, want #1a4b26", where, r, g, b)
+		}
+	}
+	h.send("quit")
+}
+
+func TestFadeOverPillInKitty(t *testing.T) {
+	list := slices.DeleteFunc(Builtins(), func(e Effect) bool { return e.Name != "pill" && e.Name != "fade" })
+	h := startPanel(t, list, true)
+	h.send("pill")
+	plain := h.shot("pill")
+	h.send("pill:fade")
+	time.Sleep(time.Second)
+	faded := h.shot("pill-fade")
+	worst := 0
+	for x := range 400 {
+		for y := range 42 {
+			d := luma(plain, x, y) - luma(faded, x, y)
+			worst = max(worst, d, -d)
+		}
+	}
+	if worst > 6 {
+		t.Errorf("fade changes a still module on a pill by %d", worst)
+	}
+	h.send("quit")
+}
+
+func TestWholePanelInKitty(t *testing.T) {
+	h := startPanel(t, []Effect{{Name: "solid", File: "solid.slang", Source: []byte(solidSrc)}}, false, "-o", "font_size=11")
+	h.send("whole")
+	img := h.shot("whole")
+	// 1919 is past the last cell
+	for _, x := range []int{0, 960, 1919} {
+		if r, g, b := pixel(img, x, 20); r != 0 || g != 0xff || b != 0 {
+			t.Errorf("column %d is #%02x%02x%02x", x, r, g, b)
+		}
+	}
+	h.send("quit")
 }
 
 func TestStateInKitty(t *testing.T) {

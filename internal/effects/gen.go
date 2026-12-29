@@ -298,6 +298,12 @@ func moduleSource(e Effect, d Decl) string {
 	return b.String()
 }
 
+// historyKeep is how much of the history image a frame keeps. The step is
+// capped: after an idle second the first frame would drop the image whole.
+func historyKeep(half int) string {
+	return fmt.Sprintf("exp2(-min(d.time_since_last_render, 0.05) * 1000.0 / %s)", num(float64(half)))
+}
+
 // updateSource is the shader of the update pass. It writes texture a, which
 // katnip's copy group puts into persist: the history image, the slots of
 // every module with state, and the store's own texels. history is the half
@@ -338,13 +344,13 @@ fragment_main(float4 color, KittyTextures t, KittyCustomShaderData d) {
 		}
 		b.WriteString("            default:\n                break;\n            }\n        }\n")
 		if history > 0 {
-			fmt.Fprintf(&b, "        return store_history(f.st, x, t, d, exp2(-d.time_since_last_render * 1000.0 / %s));\n", num(float64(history)))
+			fmt.Fprintf(&b, "        return store_history(f.st, x, t, d, %s);\n", historyKeep(history))
 		} else {
 			b.WriteString("        return store_update(f.st, x, t, d);\n")
 		}
 		b.WriteString("    }\n")
 	} else if history > 0 {
-		fmt.Fprintf(&b, "    if (x.kind == STORE_IMAGE)\n        return store_history(f.st, x, t, d, exp2(-d.time_since_last_render * 1000.0 / %s));\n", num(float64(history)))
+		fmt.Fprintf(&b, "    if (x.kind == STORE_IMAGE)\n        return store_history(f.st, x, t, d, %s);\n", historyKeep(history))
 	}
 	if hasSlots {
 		b.WriteString(`    if (x.kind == STORE_SLOT) {
@@ -413,7 +419,7 @@ fragment_main(float4 color, KittyTextures t, KittyCustomShaderData d) {
     Pv1Frame f = pv1_open(t, d);
     if (!f.s.ok || !f.bg_active)
         return float4(0.0);
-    float4 out_c = float4(d.background.rgb * f.bg_alpha, f.bg_alpha);
+    float4 out_c = float4(d.active_window_background.rgb * f.bg_alpha, f.bg_alpha);
     for (uint i = 0u; i < f.count; i++) {
         Pv1Entry e = pv1_entry(f, i);
         switch (e.effect) {

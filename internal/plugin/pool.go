@@ -621,12 +621,12 @@ func (s *shared) regroup() {
 // AttachTest is Attach with a made up monitor, for running a plugin
 // without a bar.
 func (p *Pool) AttachTest(m *Manifest, opts any) *Holder {
-	return p.Attach(m, "test", m.wireOptions(opts), monitorMsg{
+	return p.Attach(m, "test", m.wireOptions(opts, module.StockRGB), monitorMsg{
 		Name: "TEST-1", Width: 1920, Height: 1080, Scale: 1, CellWidth: 9, CellHeight: 20,
 	})
 }
 
 // SetTestOptions is SetOptions for options as config decodes them.
 func (h *Holder) SetTestOptions(m *Manifest, base, cur any) {
-	h.SetOptions(m.wireOptions(base), m.wireOptions(cur))
+	h.SetOptions(m.wireOptions(base, module.StockRGB), m.wireOptions(cur, module.StockRGB))
 }

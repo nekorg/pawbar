@@ -7,7 +7,10 @@
 package layout
 
 import (
+	"context"
+	"slices"
 	"testing"
+	"testing/synctest"
 
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/module"
@@ -114,4 +117,29 @@ func TestEllipsisStaysPlainWithoutARun(t *testing.T) {
 	if len(cells) > 0 && cells[len(cells)-1].c.Grapheme != "f" {
 		t.Error("withEllipsisAfter wrote into its argument")
 	}
+}
+
+func TestAskColorRepeatsUntilAnswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		late := func(ctx context.Context) vaxis.Color {
+			if calls++; calls < 4 {
+				<-ctx.Done()
+				return 0
+			}
+			return vaxis.RGBColor(1, 2, 3)
+		}
+		if p := askColor(late, func() bool { return false }); !slices.Equal(p, []uint8{1, 2, 3}) || calls != 4 {
+			t.Errorf("got %v after %d queries", p, calls)
+		}
+		calls = 0
+		none := func(context.Context) vaxis.Color { calls++; return 0 }
+		if p := askColor(none, func() bool { return calls == 2 }); p != nil || calls != 2 {
+			t.Errorf("stale query: got %v after %d queries", p, calls)
+		}
+		calls = 0
+		if p := askColor(none, func() bool { return false }); p != nil || calls != colorTries {
+			t.Errorf("no answer: got %v after %d queries", p, calls)
+		}
+	})
 }

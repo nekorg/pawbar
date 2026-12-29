@@ -78,7 +78,7 @@ func TestInstallPixels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"STORE_IMAGE", "pawbar_pixels", "store_history", "STORE_SLOT"} {
+	for _, want := range []string{"STORE_IMAGE", "pawbar_pixels", "store_history", "min(d.time_since_last_render, 0.05)", "STORE_SLOT"} {
 		if !strings.Contains(string(upd), want) {
 			t.Errorf("updater lacks %q:\n%s", want, upd)
 		}

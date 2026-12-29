@@ -78,6 +78,15 @@ func (lay *Layout) plainEllipsisFor(from cell) []cell {
 	return out
 }
 
+// ellipsisCols is how wide the ellipsis gets next to from, whose text size it
+// takes.
+func (lay *Layout) ellipsisCols(from cell) int {
+	if lay.px > 0 || from.txt != nil || from.c.Size == 0 {
+		return lay.ellipsisWidth
+	}
+	return totalWidth(lay.plainEllipsisFor(from))
+}
+
 // ellipsisFor is the ellipsis handed to from's run as bare columns: the
 // terminal writes nothing in them, and the rasteriser spends them on the
 // ellipsis it draws inside the image. Trimming an already trimmed run folds
@@ -193,6 +202,10 @@ func (lay *Layout) iconPalette(st vaxis.Style, semantic bool) icon.Palette {
 	return p
 }
 
+// Color is c in RGB, known false until kitty has answered for a palette or
+// default colour. The answer posts a Redraw.
+func (lay *Layout) Color(c vaxis.Color) (rgb color.NRGBA, known bool) { return lay.lookupColor(c) }
+
 func (lay *Layout) lookupColor(c vaxis.Color) (color.NRGBA, bool) {
 	lay.colorMu.Lock()
 	defer lay.colorMu.Unlock()
@@ -211,16 +224,17 @@ func (lay *Layout) resolveColor(c vaxis.Color, revision uint64) {
 	if vx == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	var got vaxis.Color
-	if len(c.Params()) == 0 {
-		got = vx.QueryForegroundContext(ctx)
-	} else {
-		got = vx.QueryColorContext(ctx, c)
-	}
-	p := got.Params()
-	if len(p) != 3 {
+	p := askColor(func(ctx context.Context) vaxis.Color {
+		if len(c.Params()) == 0 {
+			return vx.QueryForegroundContext(ctx)
+		}
+		return vx.QueryColorContext(ctx, c)
+	}, func() bool {
+		lay.colorMu.Lock()
+		defer lay.colorMu.Unlock()
+		return revision != lay.colorRevision
+	})
+	if p == nil {
 		return
 	}
 	lay.colorMu.Lock()
@@ -231,6 +245,29 @@ func (lay *Layout) resolveColor(c vaxis.Color, revision uint64) {
 	lay.colorCache[c] = color.NRGBA{R: p[0], G: p[1], B: p[2], A: 0xff}
 	lay.colorMu.Unlock()
 	vx.PostEvent(vaxis.Redraw{})
+}
+
+const (
+	colorTries = 60
+	colorPause = 100 * time.Millisecond
+)
+
+// askColor repeats a query until it's answered or stale. kitty can take more
+// than a second on a cold start, while it compiles shaders.
+func askColor(query func(context.Context) vaxis.Color, stale func() bool) []uint8 {
+	for range colorTries {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		p := query(ctx).Params()
+		cancel()
+		if len(p) == 3 {
+			return p
+		}
+		if stale() {
+			return nil
+		}
+		time.Sleep(colorPause)
+	}
+	return nil
 }
 
 // ForgetColors drops the resolved palette. Call on a theme change: the

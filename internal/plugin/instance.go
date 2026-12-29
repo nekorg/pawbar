@@ -8,8 +8,10 @@ package plugin
 
 import (
 	"slices"
+	"time"
 
 	"github.com/nekorg/pawbar/internal/module"
+	"go.rockorager.dev/vaxis"
 )
 
 // instance is a plugin as one bar's module.
@@ -20,6 +22,8 @@ type instance struct {
 	h    *Holder
 	view View
 	mon  monitorMsg
+	// colors are the palette colors in the options, as last sent
+	colors map[vaxis.Color]vaxis.Color
 
 	icons icons
 	fx    painted
@@ -33,7 +37,7 @@ func (i *instance) Init(c *module.CtxCore) error {
 		entry = e.EntryKey()
 	}
 	i.mon = monitorOf(c)
-	i.h = i.pool.Attach(i.man, entry, i.man.wireOptions(c.Options()), i.mon)
+	i.h = i.pool.Attach(i.man, entry, i.man.wireOptions(c.Options(), i.rgb), i.mon)
 	i.h.SetMenus(c.Menus, c.Go)
 	c.OnTeardown(i.h.Release)
 	for _, v := range i.man.Verbs {
@@ -71,12 +75,7 @@ func (i *instance) Hooks() module.Hooks {
 			i.h.SetOptions(base, cur)
 		},
 		Config: func(c *module.CtxCore) error {
-			base, cur := i.options(c)
-			entry := i.man.Name
-			if e := c.Entry(); e != nil {
-				entry = e.EntryKey()
-			}
-			i.h.Reconfigure(i.man, entry, base, cur)
+			i.reconfigure()
 			i.update()
 			return nil
 		},
@@ -92,11 +91,59 @@ func (i *instance) Hooks() module.Hooks {
 }
 
 func (i *instance) options(c *module.CtxCore) (base, cur map[string]any) {
-	cur = i.man.wireOptions(c.Options())
+	cur = i.man.wireOptions(c.Options(), i.rgb)
 	if e := c.Entry(); e != nil {
-		return i.man.wireOptions(e.BaseOptions()), cur
+		return i.man.wireOptions(e.BaseOptions(), i.rgb), cur
 	}
 	return cur, cur
+}
+
+func (i *instance) reconfigure() {
+	base, cur := i.options(i.ctx)
+	entry := i.man.Name
+	if e := i.ctx.Entry(); e != nil {
+		entry = e.EntryKey()
+	}
+	i.h.Reconfigure(i.man, entry, base, cur)
+}
+
+// colorWait is how long a plugin waits for kitty to say what a color looks
+// like. less than the core gives a module to stop
+const colorWait = 1500 * time.Millisecond
+
+// rgb blocks the first time it sees a palette color, a wrong first answer
+// would restart the plugin.
+func (i *instance) rgb(c vaxis.Color) vaxis.Color {
+	if len(c.Params()) == 3 {
+		return c
+	}
+	was, seen := i.colors[c]
+	v, known := i.ctx.RGB(c)
+	for end := time.Now().Add(colorWait); !known && !seen && time.Now().Before(end); v, known = i.ctx.RGB(c) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	switch {
+	case known:
+	case seen:
+		v = was
+	default:
+		v = module.StockRGB(c)
+	}
+	if i.colors == nil {
+		i.colors = map[vaxis.Color]vaxis.Color{}
+	}
+	i.colors[c] = v
+	return v
+}
+
+// recolored reports whether kitty's palette changed under the options.
+func (i *instance) recolored() bool {
+	for c, was := range i.colors {
+		if v, known := i.ctx.RGB(c); known && v != was {
+			return true
+		}
+	}
+	return false
 }
 
 func (i *instance) Render(w *module.WriterCore) {
@@ -104,6 +151,9 @@ func (i *instance) Render(w *module.WriterCore) {
 	if m := monitorOf(i.ctx); m != i.mon {
 		i.mon = m
 		i.h.SetMonitor(m)
+	}
+	if i.recolored() {
+		i.reconfigure()
 	}
 	switch r := i.view.Render; {
 	case i.view.Err != "":

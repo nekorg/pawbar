@@ -15,6 +15,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/yamlx"
+	"go.rockorager.dev/vaxis"
 )
 
 // Option is one key a plugin adds to its config entry.
@@ -125,7 +126,7 @@ func (m *Manifest) checkOptions(opts any) error {
 
 // wireOptions turns decoded options into what the plugin gets: durations
 // in seconds, colors as #rrggbb.
-func (m *Manifest) wireOptions(opts any) map[string]any {
+func (m *Manifest) wireOptions(opts any, rgb func(vaxis.Color) vaxis.Color) map[string]any {
 	out := make(map[string]any, len(m.Options))
 	if opts == nil {
 		return out
@@ -139,7 +140,11 @@ func (m *Manifest) wireOptions(opts any) map[string]any {
 		case module.Percent:
 			f = x.Go()
 		case module.Color:
-			f, _ = x.MarshalYAML()
+			c := x.Go()
+			if c == module.PrevColor || c == module.NextColor {
+				c = 0 // only the bar knows its neighbors
+			}
+			f, _ = module.Color(rgb(c)).MarshalYAML()
 		case []string:
 			if x == nil {
 				f = []string{}

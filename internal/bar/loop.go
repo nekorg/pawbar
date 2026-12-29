@@ -282,7 +282,7 @@ func (b *Bar) Run() int {
 
 	l.syncIconGeom()
 	l.syncMargin()
-	l.engine = core.New(cfg, log, core.Env{Menus: b.menus.For, MenuUp: b.menus.Up, PointerOn: b.menus.PointerOn, Box: l.slotBox, Notify: l.notify, Monitor: b.mon.Module, IconBox: l.iconBox, CellSize: l.cellSize})
+	l.engine = core.New(cfg, log, core.Env{Menus: b.menus.For, MenuUp: b.menus.Up, PointerOn: b.menus.PointerOn, Box: l.slotBox, Notify: l.notify, Monitor: b.mon.Module, IconBox: l.iconBox, CellSize: l.cellSize, RGB: l.rgb})
 	l.engine.SetEffects(set)
 	if err := l.startControl(); err != nil {
 		log.Error().Msgf("preview: %v", err)
@@ -367,6 +367,11 @@ func (l *barLoop) cellSize() (w, h float64) {
 	return float64(g.cellW) / g.scale, float64(g.cellH) / g.scale
 }
 
+func (l *barLoop) rgb(c vaxis.Color) (vaxis.Color, bool) {
+	v, ok := l.lay.Color(c)
+	return vaxis.RGBColor(v.R, v.G, v.B), ok
+}
+
 // syncMargin sets the panel's margins from the config once the cell size
 // can turn cell sides into px, and tells the menus where the bar sits.
 func (l *barLoop) syncMargin() {
@@ -413,13 +418,20 @@ func (l *barLoop) bindTheme(set *effects.Set) {
 	set.Theme = func(name string) (r, g, b float64, ok bool) {
 		v, ok := (*l.themeVars.Load())[name]
 		if !ok {
-			return 0, 0, 0, false
+			v = "@" + name
 		}
 		c, err := module.ParseColor(v)
-		if rgb := c.Params(); err == nil && len(rgb) == 3 {
+		if err != nil {
+			return 0, 0, 0, false
+		}
+		if rgb := c.Params(); len(rgb) == 3 {
 			return float64(rgb[0]) / 255, float64(rgb[1]) / 255, float64(rgb[2]) / 255, true
 		}
-		return 0, 0, 0, false
+		if l.lay == nil {
+			return 0, 0, 0, false
+		}
+		rgb, ok := l.lay.Color(c)
+		return float64(rgb.R) / 255, float64(rgb.G) / 255, float64(rgb.B) / 255, ok
 	}
 }
 
@@ -720,7 +732,7 @@ func (l *barLoop) placeEffects() bool {
 		} else {
 			_ = p.Set("hiding", 0)
 		}
-		entries = append(entries, effects.Entry{X0: 0, X1: sz.XPixel, Params: p})
+		entries = append(entries, effects.Entry{X1: effects.WholePanel, Params: p})
 		if step.moving {
 			moving = true
 		}
@@ -806,13 +818,14 @@ func (l *barLoop) screen(ev vaxis.Event) bool {
 		// colour the terminal finally answered for. The cache is keyed on
 		// the snapshot and knows about neither.
 		l.lay.Invalidate()
+		l.engine.Refresh() // plugins get their colors in rgb
 		l.render()
 	case vaxis.ColorThemeUpdate:
 		// Indexed and default colours are resolved by asking the terminal,
 		// and it has just changed its mind.
 		icon.ResetTheme()
-		l.engine.Refresh()
 		l.lay.ForgetColors()
+		l.engine.Refresh()
 		l.fullResize()
 	case vaxis.Key:
 		if ev.String() == "Ctrl+c" {

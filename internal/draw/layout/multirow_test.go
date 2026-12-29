@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -212,6 +213,74 @@ func TestShrunkMultiRowRunElision(t *testing.T) {
 		}
 		if r1 != "          " {
 			t.Errorf("%v: row1 = %q, want blank: the filler row got its own ellipsis", c.elide, r1)
+		}
+	}
+}
+
+// the ellipsis takes the size of the text it cuts, so it needs that much room
+func TestCutScaledTextStaysOnTheBar(t *testing.T) {
+	sizes := []vaxis.TextSize{vaxis.Scaled(2, 0), vaxis.Scaled(2, 3), vaxis.Scaled(3, 0), vaxis.Scaled(1, 3)}
+	for _, first := range []string{"left", "middle", "right"} {
+		order := []string{first}
+		for _, s := range []string{"left", "middle", "right"} {
+			if s != first {
+				order = append(order, s)
+			}
+		}
+		settings := config.BarSettings{
+			Overflow: config.OverflowSettings{Priority: order, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}},
+			Layout:   config.LayoutSettings{Rows: 3},
+		}
+		for _, size := range sizes {
+			for width := 1; width <= 60; width++ {
+				lay := New(nil, nil, width, settings, config.Join{})
+				lay.SetSlotCounts(2, 1, 2)
+				seg := func(s string, size vaxis.TextSize) [][]module.Segment {
+					sg := module.Txt(s)
+					sg.TextSize = size
+					return [][]module.Segment{{sg}}
+				}
+				lay.SetSnapshot(0, 0, seg("abc", size))
+				lay.SetSnapshot(0, 1, seg("defg", 0))
+				lay.SetSnapshot(1, 0, seg("middle", size))
+				lay.SetSnapshot(2, 0, seg("hijk", 0))
+				lay.SetSnapshot(2, 1, seg("lmnop", size))
+				lay.layout()
+			}
+		}
+	}
+}
+
+func TestOneEllipsisOnATallBar(t *testing.T) {
+	for _, side := range []int{0, 2} {
+		lay := New(nil, nil, 20, config.BarSettings{
+			Overflow: config.OverflowSettings{Priority: []string{"left", "middle", "right"}, Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}},
+			Layout:   config.LayoutSettings{Rows: 2},
+		}, config.Join{})
+		lay.SetSlotCounts(1, 0, 1)
+		lay.SetSnapshot(side, 0, [][]module.Segment{{module.Txt("abcdefghijklmnopqrstuvwxyz")}})
+		lay.layout()
+		r0, r1 := gridRowString(lay, 0, 20), gridRowString(lay, 1, 20)
+		if strings.Count(r0+r1, "…") != 1 {
+			t.Errorf("side %d: %q, %q", side, r0, r1)
+		}
+	}
+}
+
+func TestTrimCountsTheScaledEllipsis(t *testing.T) {
+	lay := New(nil, nil, 40, config.BarSettings{
+		Overflow: config.OverflowSettings{Ellipsis: config.Toggle[config.Ellipsis]{On: true, Val: config.Ellipsis{Text: "…"}}},
+		Layout:   config.LayoutSettings{Rows: 2},
+	}, config.Join{})
+	cells := lay.textToCells("abcdefgh", vaxis.Style{}, Hit{}, true, false)
+	for i := range cells {
+		cells[i].c.Size = vaxis.Scaled(2, 0)
+	}
+	for w := 1; w < totalWidth(cells); w++ {
+		for name, trim := range map[string]func([]cell, int, bool) []cell{"start": lay.trimStart, "end": lay.trimEnd, "middle": lay.trimMiddle} {
+			if got := totalWidth(trim(cells, w, true)); got > w {
+				t.Errorf("trim %s to %d gave %d columns", name, w, got)
+			}
 		}
 	}
 }

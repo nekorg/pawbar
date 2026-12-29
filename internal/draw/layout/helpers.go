@@ -1503,6 +1503,12 @@ func (lay *Layout) trimStart(cells []cell, w int, ellipsis bool) []cell {
 	for ; end < len(cells) && acc+cellCols(cells[end]) <= w; end++ {
 		acc += cellCols(cells[end])
 	}
+	if ellipsis {
+		for end > 0 && acc+lay.ellipsisCols(cells[end-1]) > w+lay.ellipsisWidth {
+			end--
+			acc -= cellCols(cells[end])
+		}
+	}
 	trim := cells[:end]
 	if ellipsis {
 		trim = lay.withEllipsisAfter(trim)
@@ -1565,6 +1571,12 @@ func (lay *Layout) trimEnd(cells []cell, w int, ellipsis bool) []cell {
 		start--
 		acc += cellCols(cells[start])
 	}
+	if ellipsis {
+		for start < len(cells) && acc+lay.ellipsisCols(cells[start]) > w+lay.ellipsisWidth {
+			acc -= cellCols(cells[start])
+			start++
+		}
+	}
 	trim := cells[start:]
 	if ellipsis {
 		trim = lay.withEllipsisBefore(trim)
@@ -1597,6 +1609,18 @@ func (lay *Layout) trimMiddle(cells []cell, w int, ellipsis bool) []cell {
 	acc, end := 0, 0
 	for ; end < len(cells) && acc+cellCols(cells[end]) <= headW; end++ {
 		acc += cellCols(cells[end])
+	}
+	if ellipsis {
+		w += lay.ellipsisWidth
+		for end > 0 && acc+lay.ellipsisCols(cells[end-1]) > w {
+			end--
+			acc -= cellCols(cells[end])
+		}
+		if end > 0 {
+			w -= lay.ellipsisCols(cells[end-1])
+		} else {
+			w -= lay.ellipsisWidth
+		}
 	}
 	tailW := w - acc
 	acc = 0

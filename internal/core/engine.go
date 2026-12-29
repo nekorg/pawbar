@@ -94,6 +94,8 @@ type Env struct {
 	IconBox func(span, rows int, pads ...module.Box) int
 	// CellSize backs module.CtxCore.CellSize; called from runner goroutines.
 	CellSize func() (w, h float64)
+	// RGB backs module.CtxCore.RGB; called from runner goroutines.
+	RGB func(vaxis.Color) (rgb vaxis.Color, known bool)
 }
 
 // Vars returns the active theme variable map (without leading @).

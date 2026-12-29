@@ -27,7 +27,7 @@ type Param struct {
 	N int `json:"n"`
 	// Default for every component
 	Default float64 `json:"default,omitempty"`
-	// Color default for a float3 or float4: "@name" or "#rrggbb"
+	// Color default for a float3 or float4: "@name", "#rrggbb" or "#rrggbbaa"
 	Color string `json:"color,omitempty"`
 	// Range clamps, when Lo < Hi
 	Lo float64 `json:"lo,omitempty"`
@@ -509,7 +509,7 @@ func parseParam(f reflVar) (Param, error) {
 				return p, errors.New("Color is for float3 and float4")
 			}
 			if len(a.Args) != 1 || json.Unmarshal(a.Args[0], &p.Color) != nil || !colorDefault.MatchString(p.Color) {
-				return p, errors.New(`Color takes "@name" or "#rrggbb"`)
+				return p, errors.New(`Color takes "@name", "#rrggbb" or "#rrggbbaa"`)
 			}
 		case "Max":
 			return p, errors.New("Max is for Bulk")
