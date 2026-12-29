@@ -60,7 +60,9 @@ jobs:
       - name: Build
         env:
           VERSION: ${{ github.ref_name }}
-        run: scripts/release.sh build
+        run: |
+          scripts/release.sh build
+          go version -m pawbar | grep vcs.modified=false || { git status --short; echo "::error::the build is marked dirty"; exit 1; }
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -76,6 +78,7 @@ jobs:
     environment: release
     permissions:
       contents: write
+      actions: write
       id-token: write
       attestations: write
       artifact-metadata: write
@@ -140,6 +143,12 @@ jobs:
         run: |
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
             gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md -R "$GITHUB_REPOSITORY" out/*
+
+      # a release made with the job's token doesn't start it
+      - name: Docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-docs.yml --ref main -R "$GITHUB_REPOSITORY"
 
       - name: AUR
         env:
