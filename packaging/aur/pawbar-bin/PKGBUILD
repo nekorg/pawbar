@@ -1,7 +1,7 @@
 # Maintainer: Harsh Sharma <harsh@codelif.in>
 
 pkgname=pawbar-bin
-pkgver=0.2.1
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='Status bar made of kitty windows (prebuilt)'
 arch=('x86_64' 'aarch64')

@@ -1,7 +1,7 @@
 # release.yml has copr build this. go and cargo download their
 # dependencies, so the project needs network access turned on
 Name:           pawbar
-Version:        0.2.1
+Version:        0.3.0
 Release:        1%{?dist}
 Summary:        Status bar made of kitty windows
 License:        BSD-3-Clause
