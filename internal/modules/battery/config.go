@@ -8,12 +8,39 @@ package battery
 
 import (
 	_ "embed"
+	"fmt"
+	"strings"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 //go:embed battery.yaml
 var defaults []byte
+
+// Backend is where the battery is read from.
+type Backend string
+
+const (
+	BackendAuto   Backend = "auto" // upower, sysfs without it
+	BackendUPower Backend = "upower"
+	BackendSysfs  Backend = "sysfs"
+)
+
+func (b *Backend) UnmarshalYAML(n ast.Node) error {
+	var raw string
+	if err := yamlx.Decode(n, &raw); err != nil {
+		return err
+	}
+	switch v := Backend(strings.ToLower(raw)); v {
+	case BackendAuto, BackendUPower, BackendSysfs:
+		*b = v
+		return nil
+	}
+	return fmt.Errorf("%q is not a valid backend. valid options are [%q, %q, %q]",
+		raw, BackendAuto, BackendUPower, BackendSysfs)
+}
 
 type Options struct {
 	DischargingIcons []string       `yaml:"discharging_icons"`
@@ -21,6 +48,7 @@ type Options struct {
 	ChargedIcon      string         `yaml:"charged_icon"`
 	WarnAt           module.Percent `yaml:"warn_at"`
 	LowAt            module.Percent `yaml:"low_at"`
+	Backend          Backend        `yaml:"backend"`
 }
 
 type data struct {
@@ -40,7 +68,7 @@ var (
 func init() {
 	module.Define(func() *batteryModule { return &batteryModule{} }, module.Def{
 		Name:     "battery",
-		Doc:      "battery level via upower",
+		Doc:      "battery level via upower or sysfs",
 		States:   []module.StateDef{warn, low, charging, charged},
 		Defaults: defaults,
 	})

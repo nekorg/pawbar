@@ -77,7 +77,7 @@ func (l *barLoop) runClicks(fires []clickFire) bool {
 			if g == nil {
 				continue
 			}
-			core.RunGroupActions(g.On[f.key], l.log, func() {
+			core.RunGroupActions(g.On[f.key], l.log, l.notify, func() {
 				if l.lay.SetDrawerOpen(g.ID, !l.lay.DrawerOpen(g.ID)) {
 					moved = true
 				}
@@ -165,7 +165,7 @@ func (l *barLoop) scroll(ev vaxis.Scroll) {
 				continue
 			}
 			for range o.whole {
-				core.RunGroupActions(g.On[o.btn], l.log, func() {
+				core.RunGroupActions(g.On[o.btn], l.log, l.notify, func() {
 					if l.lay.SetDrawerOpen(g.ID, !l.lay.DrawerOpen(g.ID)) {
 						moved = true
 					}

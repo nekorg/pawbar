@@ -14,11 +14,10 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/anatol/uevent.go"
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/internal/module"
-	"golang.org/x/sys/unix"
+	"github.com/nekorg/pawbar/internal/services/uevent"
 )
 
 // The kernel backlight class: internal panels.
@@ -53,7 +52,7 @@ func (b *sysfsBackend) Pct() int {
 
 func (b *sysfsBackend) Start(ctx *module.Ctx[Options]) error {
 	b.read(ctx)
-	module.On(ctx, udevSource(), func(struct{}) { b.read(ctx) })
+	module.On(ctx, uevent.Source("backlight"), func(struct{}) { b.read(ctx) })
 	return nil
 }
 
@@ -149,48 +148,4 @@ func (b *sysfsBackend) setViaBrightnessctl(raw int) error {
 		return fmt.Errorf("%w: %s", err, out)
 	}
 	return nil
-}
-
-// udevSource emits a signal for every backlight uevent.
-func udevSource() module.Source[struct{}] {
-	return module.NewSource(func(emit func(struct{})) (module.Conn, error) {
-		f, err := openUevent()
-		if err != nil {
-			return nil, err
-		}
-		go func() {
-			defer logging.Recover("backlight.uevent")
-			dec := uevent.NewDecoder(f)
-			for {
-				ev, err := dec.Decode()
-				if err != nil {
-					if !errors.Is(err, os.ErrClosed) {
-						logging.Log.Warn().Msgf("backlight: uevent: %v; live brightness updates stopped", err)
-					}
-					return
-				}
-				if ev.Subsystem == "backlight" {
-					emit(struct{}{})
-				}
-			}
-		}()
-		return module.ConnFuncs{StopFn: func() { _ = f.Close() }}, nil
-	})
-}
-
-// openUevent joins the kernel's uevent multicast group. parsing is
-// github.com/anatol/uevent.go's Decoder; its Reader isn't used because it binds
-// pid=getpid (EADDRINUSE on a second socket or after a reload) and blocks in
-// read(2) where Close can't wake it. pid 0 lets the kernel pick a port, and
-// the nonblocking fd puts reads on the netpoller so Close does unblock them.
-func openUevent() (*os.File, error) {
-	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_NONBLOCK|unix.SOCK_CLOEXEC, unix.NETLINK_KOBJECT_UEVENT)
-	if err != nil {
-		return nil, fmt.Errorf("uevent socket: %w", err)
-	}
-	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK, Groups: 1}); err != nil {
-		_ = unix.Close(fd)
-		return nil, fmt.Errorf("uevent bind: %w", err)
-	}
-	return os.NewFile(uintptr(fd), "uevent"), nil
 }

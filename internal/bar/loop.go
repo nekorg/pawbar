@@ -13,6 +13,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -169,8 +170,13 @@ func (e *barEffects) evalStatic(key string, specSet *module.Effects) []effects.I
 // barLoop is one run of a bar: what its loop owns, touched only from the
 // loop's goroutine.
 type barLoop struct {
-	b      *Bar
-	log    zerolog.Logger
+	b   *Bar
+	log zerolog.Logger
+
+	// modules notify from their own goroutines
+	notifyMu sync.Mutex
+	iconSent bool
+
 	cfg    *config.Bar
 	vx     *vaxis.Vaxis
 	win    vaxis.Window
@@ -276,7 +282,7 @@ func (b *Bar) Run() int {
 
 	l.syncIconGeom()
 	l.syncMargin()
-	l.engine = core.New(cfg, log, core.Env{Menus: b.menus.For, MenuUp: b.menus.Up, PointerOn: b.menus.PointerOn, Box: l.slotBox, Monitor: b.mon.Module, IconBox: l.iconBox, CellSize: l.cellSize})
+	l.engine = core.New(cfg, log, core.Env{Menus: b.menus.For, MenuUp: b.menus.Up, PointerOn: b.menus.PointerOn, Box: l.slotBox, Notify: l.notify, Monitor: b.mon.Module, IconBox: l.iconBox, CellSize: l.cellSize})
 	l.engine.SetEffects(set)
 	if err := l.startControl(); err != nil {
 		log.Error().Msgf("preview: %v", err)
@@ -899,7 +905,7 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 				continue
 			}
 			if g := cfg.GroupByID(gid); g != nil && len(g.On["hover"]) > 0 {
-				core.RunGroupActions(g.On["hover"], l.log, toggle(g))
+				core.RunGroupActions(g.On["hover"], l.log, l.notify, toggle(g))
 			}
 		}
 	}
@@ -936,7 +942,7 @@ func (l *barLoop) mouse(ev vaxis.Mouse) {
 		if btn := mouseButtonName(ev); isScrollName(btn) && (!ok || !l.engine.SlotHandlesButton(core.Side(hit.Side), hit.Index, btn)) {
 			for i := len(groups) - 1; i >= 0; i-- {
 				if g := cfg.GroupByID(groups[i]); g != nil && len(g.On[btn]) > 0 {
-					core.RunGroupActions(g.On[btn], l.log, toggle(g))
+					core.RunGroupActions(g.On[btn], l.log, l.notify, toggle(g))
 					break
 				}
 			}

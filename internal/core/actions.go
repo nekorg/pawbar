@@ -15,7 +15,7 @@ import (
 )
 
 // RunGroupActions executes group-level actions (run, notify, toggle-drawer).
-func RunGroupActions(acts []module.Action, log zerolog.Logger, toggleDrawer func()) {
+func RunGroupActions(acts []module.Action, log zerolog.Logger, notify func(string), toggleDrawer func()) {
 	for _, a := range acts {
 		switch {
 		case a.Verb == "toggle-drawer":
@@ -33,15 +33,7 @@ func RunGroupActions(acts []module.Action, log zerolog.Logger, toggleDrawer func
 				_ = cmd.Wait()
 			}()
 		case a.Notify != "":
-			msg := a.Notify
-			go func() {
-				cmd := exec.Command("notify-send", msg)
-				if err := cmd.Start(); err != nil {
-					log.Error().Msgf("group notify: %v", err)
-					return
-				}
-				_ = cmd.Wait()
-			}()
+			notify(a.Notify)
 		}
 	}
 }
@@ -95,15 +87,9 @@ func (e *Engine) runAction(r *runner, a module.Action, at module.VerbArgs) {
 		})
 
 	case a.Notify != "":
-		msg := a.Notify
-		r.ctx.Go(func() {
-			cmd := exec.Command("notify-send", msg)
-			if err := cmd.Start(); err != nil {
-				e.log.Error().Str("module", r.in().Name).Msgf("notify: %v", err)
-				return
-			}
-			_ = cmd.Wait()
-		})
+		if e.env.Notify != nil {
+			e.env.Notify(a.Notify)
+		}
 
 	case a.Set != "":
 		on := !slices.Contains(r.active, a.Set)

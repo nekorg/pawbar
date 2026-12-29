@@ -9,6 +9,7 @@ package power
 
 import (
 	"context"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/logging"
@@ -16,7 +17,7 @@ import (
 
 // When picks what counts as saving. Either one is enough.
 type When struct {
-	Battery bool // running on battery, says upower
+	Battery bool // running on battery, says upower or else the kernel
 	Saver   bool // the power-saver profile, says power-profiles-daemon
 }
 
@@ -39,7 +40,8 @@ const (
 )
 
 // Watch reports whether the machine is saving, now and after each change,
-// until ctx ends. A daemon that is not there is not saving.
+// until ctx ends. Without upower it reads sysfs, a missing
+// power-profiles-daemon is not saving.
 func Watch(ctx context.Context, when When) <-chan bool {
 	out := make(chan bool)
 	go func() {
@@ -47,14 +49,16 @@ func Watch(ctx context.Context, when When) <-chan bool {
 		conn, err := dbus.ConnectSystemBus()
 		if err != nil {
 			logging.Log.Warn().Msgf("power: system bus: %v", err)
-			return
+			conn = nil
+		} else {
+			defer func() { _ = conn.Close() }()
 		}
-		defer func() { _ = conn.Close() }()
 		watch(ctx, conn, when, out)
 	}()
 	return out
 }
 
+// watch takes a nil conn when there is no system bus.
 func watch(ctx context.Context, conn *dbus.Conn, when When, out chan<- bool) {
 	var sources []source
 	if when.Battery {
@@ -64,24 +68,48 @@ func watch(ctx context.Context, conn *dbus.Conn, when When, out chan<- bool) {
 		sources = append(sources, saver)
 	}
 
-	sigs := make(chan *dbus.Signal, 16)
-	conn.Signal(sigs)
-	rules := []string{"type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'"}
-	for _, s := range sources {
-		rules = append(rules,
-			"type='signal',sender='"+s.name+"',path='"+string(s.path)+"',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
-			"type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='"+s.name+"'")
-	}
-	for _, r := range rules {
-		if err := conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, r).Err; err != nil {
-			logging.Log.Warn().Msgf("power: watch: %v", err)
-		}
+	var sigs chan *dbus.Signal
+	if conn != nil {
+		sigs = make(chan *dbus.Signal, 16)
+		conn.Signal(sigs)
+		subscribe(conn, sources)
 	}
 
 	on := make([]bool, len(sources))
+	var k *kernel // set while upower is missing
+	var events <-chan struct{}
+	var ticks <-chan time.Time
+	defer func() {
+		if k != nil {
+			k.stop()
+		}
+	}()
+	// set takes a daemon's answer, ok false when there was none
+	set := func(i int, v, ok bool) {
+		on[i] = v
+		if sources[i] != battery {
+			return
+		}
+		switch {
+		case !ok && k == nil:
+			logging.Log.Debug().Msg("power: no upower, reading sysfs")
+			k = watchKernel()
+			events, ticks = k.events, k.ticker.C
+		case ok && k != nil:
+			k.stop()
+			k, events, ticks = nil, nil, nil
+		}
+		if !ok {
+			on[i] = onBattery()
+		}
+	}
+	read := func(i int) {
+		v, ok := sources[i].read(ctx, conn)
+		set(i, v, ok)
+	}
 	readAll := func() {
-		for i, s := range sources {
-			on[i] = s.read(ctx, conn)
+		for i := range sources {
+			read(i)
 		}
 	}
 	readAll()
@@ -104,16 +132,15 @@ func watch(ctx context.Context, conn *dbus.Conn, when When, out chan<- bool) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-events:
+			set(0, false, false) // battery comes first
+		case <-ticks:
+			set(0, false, false)
 		case sig, ok := <-sigs:
 			if !ok {
-				// nobody will say when to resume, so do it now
-				if last {
-					select {
-					case out <- false:
-					case <-ctx.Done():
-					}
-				}
-				return
+				conn, sigs = nil, nil
+				readAll()
+				continue
 			}
 			switch sig.Name {
 			case sleepChanged:
@@ -124,7 +151,7 @@ func watch(ctx context.Context, conn *dbus.Conn, when When, out chan<- bool) {
 			case propsChanged:
 				for i, s := range sources {
 					if sig.Path == s.path {
-						on[i] = s.read(ctx, conn)
+						read(i)
 					}
 				}
 			case ownerChanged:
@@ -132,9 +159,13 @@ func watch(ctx context.Context, conn *dbus.Conn, when When, out chan<- bool) {
 					continue
 				}
 				for i, s := range sources {
-					if sig.Body[0] == s.name {
+					switch {
+					case sig.Body[0] != s.name:
+					case sig.Body[2] == "":
 						// asking a daemon that left would start it again
-						on[i] = sig.Body[2] != "" && s.read(ctx, conn)
+						set(i, false, false)
+					default:
+						read(i)
 					}
 				}
 			}
@@ -142,12 +173,30 @@ func watch(ctx context.Context, conn *dbus.Conn, when When, out chan<- bool) {
 	}
 }
 
-func (s source) read(ctx context.Context, conn *dbus.Conn) bool {
+func subscribe(conn *dbus.Conn, sources []source) {
+	rules := []string{"type='signal',sender='org.freedesktop.login1',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'"}
+	for _, s := range sources {
+		rules = append(rules,
+			"type='signal',sender='"+s.name+"',path='"+string(s.path)+"',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
+			"type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='"+s.name+"'")
+	}
+	for _, r := range rules {
+		if err := conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, r).Err; err != nil {
+			logging.Log.Warn().Msgf("power: watch: %v", err)
+		}
+	}
+}
+
+// read asks the daemon, ok is false when it did not answer.
+func (s source) read(ctx context.Context, conn *dbus.Conn) (saving, ok bool) {
+	if conn == nil {
+		return false, false
+	}
 	var v dbus.Variant
 	err := conn.Object(s.name, s.path).CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, s.name, s.prop).Store(&v)
 	if err != nil {
 		logging.Log.Debug().Msgf("power: %s: %v", s.prop, err)
-		return false
+		return false, false
 	}
-	return v.Value() == s.want
+	return v.Value() == s.want, true
 }

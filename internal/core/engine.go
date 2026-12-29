@@ -86,6 +86,8 @@ type Env struct {
 	// Box is the pixel box of an item of a slot, or of all of it. Called on
 	// the main goroutine.
 	Box func(side Side, idx int, region string) image.Rectangle
+	// Notify sends a desktop notification; called from runner goroutines.
+	Notify func(text string)
 	// Monitor returns the bar's monitor as it is now.
 	Monitor func() module.Monitor
 	// IconBox backs module.CtxCore.IconBox; called from runner goroutines.

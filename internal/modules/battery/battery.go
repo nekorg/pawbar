@@ -7,8 +7,12 @@
 package battery
 
 import (
+	"fmt"
+	"time"
+
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/services/uevent"
 )
 
 type batteryModule struct {
@@ -20,6 +24,44 @@ type batteryModule struct {
 func (m *batteryModule) Init(ctx *module.Ctx[Options]) error {
 	m.ctx = ctx
 
+	backend := ctx.Options().Backend
+	if backend == BackendSysfs {
+		return m.startSysfs(ctx)
+	}
+	err := m.startUPower(ctx)
+	if err == nil || backend == BackendUPower {
+		return err
+	}
+	if serr := m.startSysfs(ctx); serr != nil {
+		return fmt.Errorf("upower: %w; sysfs: %w", err, serr)
+	}
+	ctx.Log("no battery from upower (%v), reading sysfs", err)
+	return nil
+}
+
+func (m *batteryModule) startSysfs(ctx *module.Ctx[Options]) error {
+	dev, err := readSysfs()
+	if err != nil {
+		return err
+	}
+	m.device = dev
+	m.applyStates(ctx)
+
+	read := func() {
+		dev, err := readSysfs()
+		if err != nil {
+			ctx.Log("%v", err)
+			return
+		}
+		m.device = dev
+		m.applyStates(ctx)
+	}
+	module.On(ctx, uevent.Source("power_supply"), func(struct{}) { read() })
+	module.On(ctx, module.Tick(sysfsTick), func(time.Time) { read() })
+	return nil
+}
+
+func (m *batteryModule) startUPower(ctx *module.Ctx[Options]) error {
 	conn, ch, err := ConnectUPower()
 	if err != nil {
 		return err
