@@ -6,6 +6,7 @@ import (
 
 	"github.com/nekorg/pawbar/internal/config"
 	"github.com/nekorg/pawbar/internal/module"
+	"go.rockorager.dev/vaxis"
 )
 
 func TestSpanAndHoverGlowRespectRegions(t *testing.T) {
@@ -116,5 +117,17 @@ func TestWholeModuleEffectAndGlow(t *testing.T) {
 		if x0, x1, ok := lay.GlowSpanPx(h, 10); !ok || x0 != tc.x0 || x1 != 50 || lay.HoverGlow(h) != tc.glow {
 			t.Errorf("glow %q = [%d,%d), %v, %+v", tc.region, x0, x1, ok, lay.HoverGlow(h))
 		}
+	}
+}
+
+func TestDimInk(t *testing.T) {
+	lay := New(nil, nil, 20, config.BarSettings{}, config.Join{})
+	st := vaxis.Style{Foreground: vaxis.RGBColor(1, 2, 3)}
+	if got := lay.fgOf(st).A; got != 255 {
+		t.Errorf("normal ink has alpha %d", got)
+	}
+	st.Attribute = vaxis.AttrDim
+	if got := lay.iconPalette(st, false).Foreground.A; got != dimAlpha {
+		t.Errorf("dim icon has alpha %d, want %d", got, dimAlpha)
 	}
 }

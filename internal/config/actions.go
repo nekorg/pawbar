@@ -114,6 +114,12 @@ func parseAction(n ast.Node, path string, issues *Issues) (module.Action, bool) 
 				if err := yamlx.Decode(v, &a.Args); err != nil {
 					issues.add(path, v, "bad args: %s", yamlErr(err))
 				}
+				// the decoder reads +5 as 5
+				for i, it := range yamlx.Items(v) {
+					if i < len(a.Args) && yamlx.KindOf(it) == yamlx.Scalar {
+						a.Args[i] = yamlx.Text(it)
+					}
+				}
 			case "run":
 				if yamlx.IsSeq(v) {
 					if err := yamlx.Decode(v, &a.Run); err != nil {
@@ -190,8 +196,20 @@ func validateActions(on map[string][]module.Action, def module.Def,
 			switch {
 			case a.Verb != "":
 				if !contains(verbNames, a.Verb) {
-					issues.addHint(p, entry, didYouMean(a.Verb, verbNames),
+					hint := didYouMean(a.Verb, verbNames)
+					if r, gone := removedVerbs[def.Name][a.Verb]; gone {
+						hint = r
+					}
+					issues.addHint(p, entry, hint,
 						"module %q has no verb %q", def.Name, a.Verb)
+					break
+				}
+				v := def.Verbs[slices.Index(verbNames, a.Verb)]
+				if v.CheckArgs == nil {
+					break
+				}
+				if err := v.CheckArgs(a.Args); err != nil {
+					issues.add(p, entry, "%s: %s", a.Verb, err)
 				}
 			case a.Set != "" && whenStates[a.Set], len(a.Cycle) > 0 && slices.ContainsFunc(a.Cycle, func(s string) bool { return whenStates[s] }):
 				issues.add(p, entry, "a state with a `when:` follows its data, a binding can't set it")

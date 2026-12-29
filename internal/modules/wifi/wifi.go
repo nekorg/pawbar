@@ -7,7 +7,9 @@
 package wifi
 
 import (
+	"errors"
 	"fmt"
+	"path"
 	"time"
 
 	nm "github.com/Wifx/gonetworkmanager/v3"
@@ -18,7 +20,8 @@ import (
 type wifiModule struct {
 	opts *Options
 
-	nmgr       nm.NetworkManager
+	nmgr nm.NetworkManager
+	// devicePath is the adapter shown, "" without one
 	devicePath dbus.ObjectPath
 
 	ssid      string
@@ -32,14 +35,18 @@ type wifiModule struct {
 
 func (m *wifiModule) Init(ctx *module.Ctx[Options]) error {
 	m.opts = ctx.Options()
+	if m.opts.Interface == "" {
+		return errors.New("interface is empty: use auto, a name or a glob")
+	}
+	if _, err := path.Match(m.opts.Interface, ""); err != nil {
+		return fmt.Errorf("interface %q: %w", m.opts.Interface, err)
+	}
 
 	nmgr, err := nm.NewNetworkManager()
 	if err != nil {
 		return err
 	}
 	m.nmgr = nmgr
-	m.devicePath = dbus.ObjectPath(
-		fmt.Sprintf("/org/freedesktop/NetworkManager/Devices/%d", m.opts.DeviceIndex))
 
 	if err := m.refreshConnection(); err != nil {
 		return err
@@ -66,8 +73,15 @@ func (m *wifiModule) Init(ctx *module.Ctx[Options]) error {
 }
 
 func (m *wifiModule) OnState(ctx *module.Ctx[Options]) {
+	prev := m.opts.Interface
 	m.opts = ctx.Options()
 	m.ticker.Set(m.opts.Tick.Go())
+	if m.opts.Interface != prev {
+		if err := m.refreshConnection(); err != nil {
+			ctx.Log("%v", err)
+		}
+		m.refreshStrength(ctx)
+	}
 }
 
 func (m *wifiModule) Stop(ctx *module.Ctx[Options]) {
@@ -76,53 +90,93 @@ func (m *wifiModule) Stop(ctx *module.Ctx[Options]) {
 	}
 }
 
-// handleSignal reacts to ActiveAccessPoint changes on the watched device;
-// returns true when the connection state may have changed.
+// handleSignal reacts to an adapter that connects, disconnects, or comes
+// and goes; returns true when the connection state may have changed.
 func (m *wifiModule) handleSignal(sig *dbus.Signal) bool {
-	if sig.Name != "org.freedesktop.DBus.Properties.PropertiesChanged" || sig.Path != m.devicePath {
+	switch sig.Name {
+	case nm.NetworkManagerInterface + ".DeviceAdded", nm.NetworkManagerInterface + ".DeviceRemoved":
+	case "org.freedesktop.DBus.Properties.PropertiesChanged":
+		if len(sig.Body) < 2 {
+			return false
+		}
+		iface, _ := sig.Body[0].(string)
+		changes, _ := sig.Body[1].(map[string]dbus.Variant)
+		if _, ok := changes["ActiveAccessPoint"]; !ok || iface != nm.DeviceWirelessInterface {
+			return false
+		}
+	default:
 		return false
-	}
-	if len(sig.Body) < 2 {
-		return false
-	}
-	iface, _ := sig.Body[0].(string)
-	changes, _ := sig.Body[1].(map[string]dbus.Variant)
-	if iface != nm.DeviceWirelessInterface || changes == nil {
-		return false
-	}
-	v, ok := changes["ActiveAccessPoint"]
-	if !ok {
-		return false
-	}
-	if newPath, ok := v.Value().(dbus.ObjectPath); ok && newPath == "/" {
-		m.ssid, m.ap = "", nil
-		return true
 	}
 	_ = m.refreshConnection()
 	return true
 }
 
-func (m *wifiModule) refreshConnection() error {
-	wdev, err := nm.NewDeviceWireless(m.devicePath)
-	if err != nil {
-		return err
-	}
-	iface, err := wdev.GetPropertyInterface()
-	if err != nil {
-		return err
-	}
-	ap, err := wdev.GetPropertyActiveAccessPoint()
-	if err != nil {
-		return err
-	}
+type adapter struct {
+	path  dbus.ObjectPath
+	iface string
+	ssid  string
+	ap    nm.AccessPoint
+}
 
-	ssid := ""
-	if ap.GetPath() != "/" {
-		if ssid, err = ap.GetPropertySSID(); err != nil {
-			return err
+// adapters lists the wifi adapters. One that fails to answer is on its way
+// out and left out.
+func (m *wifiModule) adapters() ([]adapter, error) {
+	devs, err := m.nmgr.GetDevices()
+	if err != nil {
+		return nil, err
+	}
+	var out []adapter
+	for _, d := range devs {
+		if t, err := d.GetPropertyDeviceType(); err != nil || t != nm.NmDeviceTypeWifi {
+			continue
+		}
+		a := adapter{path: d.GetPath()}
+		if a.iface, err = d.GetPropertyInterface(); err != nil {
+			continue
+		}
+		if w, err := nm.NewDeviceWireless(a.path); err == nil {
+			if ap, err := w.GetPropertyActiveAccessPoint(); err == nil && ap != nil && ap.GetPath() != "/" {
+				if ssid, err := ap.GetPropertySSID(); err == nil {
+					a.ap, a.ssid = ap, ssid
+				}
+			}
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+// pick chooses the adapter to show: the one shown before while it is
+// connected, else the first connected one, else the first.
+func pick(list []adapter, want string, shown dbus.ObjectPath) adapter {
+	var first, connected adapter
+	for _, a := range list {
+		if ok, _ := path.Match(want, a.iface); !ok && want != "auto" {
+			continue
+		}
+		if a.ssid != "" && a.path == shown {
+			return a
+		}
+		if first.path == "" {
+			first = a
+		}
+		if a.ssid != "" && connected.path == "" {
+			connected = a
 		}
 	}
-	m.ap, m.ssid, m.iface = ap, ssid, iface
+	if connected.path != "" {
+		return connected
+	}
+	return first
+}
+
+func (m *wifiModule) refreshConnection() error {
+	list, err := m.adapters()
+	if err != nil {
+		return err
+	}
+	a := pick(list, m.opts.Interface, m.devicePath)
+	m.devicePath, m.iface, m.ssid, m.ap = a.path, a.iface, a.ssid, a.ap
 	return nil
 }
 
@@ -144,5 +198,5 @@ func (m *wifiModule) Render(w *module.Writer[data]) {
 		idx := max(0, min(m.strength*len(m.opts.Icons)/100, len(m.opts.Icons)-1))
 		icon = m.opts.Icons[idx]
 	}
-	w.Text(data{Icon: icon, SSID: m.ssid, Interface: m.iface, Strength: m.strength})
+	w.Text(data{Icon: icon, SSID: m.ssid, Interface: m.iface, Percent: m.strength})
 }

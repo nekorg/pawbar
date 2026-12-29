@@ -196,7 +196,7 @@ func init() {
 	},
 		module.Verb("goto", "switch to the workspace under the pointer", (*wsModule).gotoWS),
 		module.Verb("goto-here", "bring the workspace under the pointer to this bar's monitor and switch to it", (*wsModule).gotoHere),
-		module.Verb("next", "switch to the next workspace shown; args: [wrap] to go round", (*wsModule).next),
-		module.Verb("prev", "switch to the previous workspace shown; args: [wrap] to go round", (*wsModule).prev),
+		module.Verb("next", "switch to the next workspace shown; args: [wrap] to go round", (*wsModule).next, module.WrapArg),
+		module.Verb("prev", "switch to the previous workspace shown; args: [wrap] to go round", (*wsModule).prev, module.WrapArg),
 	)
 }

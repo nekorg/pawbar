@@ -16,15 +16,14 @@ import (
 var defaults []byte
 
 type Options struct {
-	Icons         []string       `yaml:"icons"`
-	Step          module.Percent `yaml:"step"`
-	AvailableOnly bool           `yaml:"available_only"`
+	Icons         []string `yaml:"icons"`
+	AvailableOnly bool     `yaml:"available_only"`
 }
 
 type data struct {
-	Icon string `ph:"icon" doc:"volume level icon"`
-	Vol  int    `ph:"vol" doc:"volume percentage"`
-	Sink string `ph:"sink" doc:"default sink description"`
+	Icon    string `ph:"icon" doc:"volume level icon"`
+	Percent int    `ph:"percent" doc:"volume percentage"`
+	Sink    string `ph:"sink" doc:"default sink description"`
 }
 
 var (
@@ -41,8 +40,7 @@ func init() {
 		AttachedEffects: []string{"meter"},
 	},
 		module.Verb("toggle-mute", "mute/unmute the default sink", (*volumeModule).toggleMute),
-		module.Verb("volume-up", "raise volume by `step`", (*volumeModule).volumeUp, module.Smooth),
-		module.Verb("volume-down", "lower volume by `step`", (*volumeModule).volumeDown, module.Smooth),
-		module.Verb("sink-menu", "open the output-device picker", (*volumeModule).sinkMenu, module.Menu),
+		module.Verb("change", "change the volume by +5 or -5, or set it to 50", (*volumeModule).change, module.Smooth, module.LevelArg),
+		module.Verb("menu", "open the output-device picker", (*volumeModule).menu, module.Menu),
 	)
 }

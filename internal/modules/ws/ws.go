@@ -152,36 +152,14 @@ func (m *wsModule) prev(a module.VerbArgs) error { return m.step(a, -1) }
 // step moves along the workspaces this bar draws, from the focused one,
 // or the one on screen here when focus is elsewhere
 func (m *wsModule) step(a module.VerbArgs, dir int) error {
-	wrap := false
-	for _, arg := range a.Args {
-		if arg != "wrap" {
-			return fmt.Errorf("unknown argument %q, the only one is wrap", arg)
-		}
-		wrap = true
-	}
 	list := m.view()
-	if len(list) == 0 {
-		return nil
-	}
 	cur := slices.IndexFunc(list, func(w Workspace) bool { return w.Active })
 	if cur < 0 {
 		cur = slices.IndexFunc(list, func(w Workspace) bool { return w.Visible && (m.self == "" || w.Monitor == m.self) })
 	}
-	i := cur + dir
-	if cur < 0 && dir < 0 {
-		i = len(list) - 1
-	}
-	switch {
-	case i >= 0 && i < len(list):
-	case !wrap:
-		return nil
-	case i < 0:
-		i = len(list) - 1
-	default:
-		i = 0
-	}
-	if i == cur {
-		return nil
+	i, err := module.StepIn(a, cur, len(list), dir)
+	if err != nil || i == cur {
+		return err
 	}
 	w := list[i]
 	m.do(func() { m.b.Goto(w) })

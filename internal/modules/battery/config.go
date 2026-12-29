@@ -43,24 +43,22 @@ func (b *Backend) UnmarshalYAML(n ast.Node) error {
 }
 
 type Options struct {
-	DischargingIcons []string       `yaml:"discharging_icons"`
-	ChargingIcons    []string       `yaml:"charging_icons"`
-	ChargedIcon      string         `yaml:"charged_icon"`
-	WarnAt           module.Percent `yaml:"warn_at"`
-	LowAt            module.Percent `yaml:"low_at"`
-	Backend          Backend        `yaml:"backend"`
+	Icons      []string       `yaml:"icons"`
+	WarnAt     module.Percent `yaml:"warn_at"`
+	CriticalAt module.Percent `yaml:"critical_at"`
+	Backend    Backend        `yaml:"backend"`
 }
 
 type data struct {
 	Icon    string `ph:"icon" doc:"battery level icon"`
-	Bat     int    `ph:"bat" doc:"battery percentage"`
+	Percent int    `ph:"percent" doc:"battery percentage"`
 	Hours   int    `ph:"hours" doc:"hours until full/empty"`
 	Minutes int    `ph:"minutes" doc:"minutes until full/empty (0-59)"`
 }
 
 var (
 	warn     = module.State("warn", "battery at or below warn_at")
-	low      = module.State("low", "battery at or below low_at")
+	critical = module.State("critical", "battery at or below critical_at")
 	charging = module.State("charging", "plugged in and charging")
 	charged  = module.State("charged", "fully charged")
 )
@@ -69,7 +67,7 @@ func init() {
 	module.Define(func() *batteryModule { return &batteryModule{} }, module.Def{
 		Name:     "battery",
 		Doc:      "battery level via upower or sysfs",
-		States:   []module.StateDef{warn, low, charging, charged},
+		States:   []module.StateDef{warn, critical, charging, charged},
 		Defaults: defaults,
 	})
 }

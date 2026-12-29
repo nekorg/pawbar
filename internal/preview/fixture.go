@@ -85,15 +85,15 @@ func DefaultFixture() *Fixture {
 			},
 			"volume": {
 				Data: map[string]any{
-					"icon": "󰕾",
-					"vol":  68,
-					"sink": "Built-in Audio",
+					"icon":    "󰕾",
+					"percent": 68,
+					"sink":    "Built-in Audio",
 				},
 			},
 			"backlight": {
 				Data: map[string]any{
 					"icon":    "󰃠",
-					"light":   75,
+					"percent": 75,
 					"now":     750,
 					"max":     1000,
 					"backend": "sysfs",
@@ -102,32 +102,32 @@ func DefaultFixture() *Fixture {
 			"battery": {
 				Data: map[string]any{
 					"icon":    "󰂀",
-					"bat":     82,
+					"percent": 82,
 					"hours":   4,
 					"minutes": 25,
 				},
 			},
 			"cpu": {
-				Data: map[string]any{"cpu": 24},
+				Data: map[string]any{"percent": 24},
 			},
 			"ram": {
 				Data: map[string]any{
-					"used":     8.4,
-					"free":     7.6,
-					"total":    16.0,
-					"used_pct": 52,
-					"free_pct": 48,
-					"unit":     "GiB",
+					"used":         8.4,
+					"free":         7.6,
+					"total":        16.0,
+					"percent":      52,
+					"free_percent": 48,
+					"unit":         "GiB",
 				},
 			},
 			"disk": {
 				Data: map[string]any{
-					"used":     142.5,
-					"free":     357.5,
-					"total":    500.0,
-					"used_pct": 29,
-					"free_pct": 71,
-					"unit":     "GiB",
+					"used":         142.5,
+					"free":         357.5,
+					"total":        500.0,
+					"percent":      29,
+					"free_percent": 71,
+					"unit":         "GiB",
 				},
 			},
 			"wifi": {
@@ -136,7 +136,7 @@ func DefaultFixture() *Fixture {
 					"icon":      "󰤨",
 					"ssid":      "Studio-5G",
 					"interface": "wlan0",
-					"strength":  88,
+					"percent":   88,
 				},
 			},
 			"bluetooth": {

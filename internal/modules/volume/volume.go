@@ -53,15 +53,18 @@ func (m *volumeModule) toggleMute(module.VerbArgs) error {
 	return m.svc.SetMute(!s.Muted)
 }
 
-func (m *volumeModule) volumeUp(a module.VerbArgs) error {
-	return m.svc.AdjustVolume(m.step() * a.StepCount())
+func (m *volumeModule) change(a module.VerbArgs) error {
+	l, err := module.ParseLevel(a.Args)
+	switch {
+	case err != nil:
+		return err
+	case l.Relative:
+		return m.svc.AdjustVolume(l.Value * a.StepCount())
+	}
+	return m.svc.SetVolume(l.Value)
 }
 
-func (m *volumeModule) volumeDown(a module.VerbArgs) error {
-	return m.svc.AdjustVolume(-m.step() * a.StepCount())
-}
-
-func (m *volumeModule) sinkMenu(a module.VerbArgs) error {
+func (m *volumeModule) menu(a module.VerbArgs) error {
 	// options are only readable here, on the module goroutine.
 	only := m.opts.AvailableOnly
 	at := a.Anchor()
@@ -93,8 +96,6 @@ func (m *volumeModule) apply(ctx *module.Ctx[Options], st pulse.State) {
 func (m *volumeModule) OnState(ctx *module.Ctx[Options]) {
 	m.opts = ctx.Options()
 }
-
-func (m *volumeModule) step() float64 { return float64(m.opts.Step.Go()) }
 
 // liveSinkMenu keeps the menu in step with the server for as long as it
 // is open: volumes move, devices come and go, a monitor gets plugged in.
@@ -148,7 +149,7 @@ func itemSig(items []menu.Item) string {
 func (m *volumeModule) Render(w *module.Writer[data]) {
 	s, _ := m.st.DefaultSink()
 	vol := int(math.Round(s.Volume))
-	w.Text(data{Icon: m.icon(vol), Vol: vol, Sink: s.Label}, module.Use(m.meter))
+	w.Text(data{Icon: m.icon(vol), Percent: vol, Sink: s.Label}, module.Use(m.meter))
 }
 
 func (m *volumeModule) icon(vol int) string {

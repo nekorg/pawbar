@@ -75,7 +75,7 @@ func checkKeys(n ast.Node, path string, allowed []string, issues *Issues) {
 	for k := range yamlx.Pairs(n) {
 		if !set[yamlx.Text(k)] {
 			hint := didYouMean(yamlx.Text(k), allowed)
-			if strings.HasSuffix(path, ".tray") || strings.Contains(path, ".tray.states.") {
+			if isEntryOf(path, "tray") {
 				switch yamlx.Text(k) {
 				case "icon_size":
 					hint = "remove icon_size, the theme uses the drawn size. set item.padding to change it"
@@ -83,10 +83,18 @@ func checkKeys(n ast.Node, path string, allowed []string, issues *Issues) {
 					hint = "use fit: drawing for true or fit: canvas for false"
 				}
 			}
+			if yamlx.Text(k) == "step" && (isEntryOf(path, "volume") || isEntryOf(path, "backlight")) {
+				hint = "the bindings take the number now: `scroll-up: change +2` and `scroll-down: change -2` under `on`"
+			}
 			issues.addHint(path, k, hint,
 				"unknown key %q", yamlx.Text(k))
 		}
 	}
+}
+
+// isEntryOf says path is an entry of the module, or a state of one.
+func isEntryOf(path, name string) bool {
+	return strings.HasSuffix(path, "."+name) || strings.Contains(path, "."+name+".states.")
 }
 
 // decodeBlock decodes the Block-tagged keys of a mapping into a Block.

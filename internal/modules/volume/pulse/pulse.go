@@ -83,6 +83,7 @@ type cmdKind int
 
 const (
 	cmdAdjustVolume cmdKind = iota
+	cmdSetVolume
 	cmdSetMute
 	cmdSetDefaultSink
 	cmdRefresh
@@ -479,6 +480,11 @@ func (p *PulseService) AdjustVolume(delta float64) error {
 	return p.send(command{kind: cmdAdjustVolume, value: delta})
 }
 
+// SetVolume sets the default sink's volume to percent.
+func (p *PulseService) SetVolume(percent float64) error {
+	return p.send(command{kind: cmdSetVolume, value: percent})
+}
+
 // SetMute mutes or unmutes the default sink.
 func (p *PulseService) SetMute(mute bool) error {
 	return p.send(command{kind: cmdSetMute, mute: mute})
@@ -507,7 +513,7 @@ func (p *PulseService) exec(c command) bool {
 	case cmdRefresh:
 		return p.refresh()
 
-	case cmdAdjustVolume:
+	case cmdAdjustVolume, cmdSetVolume:
 		sink, ok := st.DefaultSink()
 		if !ok {
 			return true
@@ -515,7 +521,11 @@ func (p *PulseService) exec(c command) bool {
 		// Compute against the cached value and echo it back
 		// immediately: a fast scroll must accumulate, not recompute
 		// every step from the same pre-scroll reading.
-		v := math.Max(0, math.Min(100, sink.Volume+c.value))
+		v := c.value
+		if c.kind == cmdAdjustVolume {
+			v += sink.Volume
+		}
+		v = math.Max(0, math.Min(100, v))
 		p.optimistic(sink.Name, func(s *SinkInfo) { s.Volume = v })
 		if _, err := call(p, func(cl *pulseaudio.Client) (struct{}, error) {
 			return struct{}{}, cl.SetSinkVolumeAll(sink.Name, float32(v/100), sink.Channels)

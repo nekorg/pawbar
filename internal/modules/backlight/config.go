@@ -28,17 +28,15 @@ type Options struct {
 	// pinned to, or a connector name.
 	Monitor string `yaml:"monitor"`
 
-	Step module.Percent `yaml:"step"`
-
-	// Poll is how often a DDC display is re-read. A monitor changed with
+	// Tick is how often a DDC display is re-read. A monitor changed with
 	// its own buttons announces nothing, so noticing means asking; 0
 	// disables it. Unused by the sysfs backend, which gets udev events.
-	Poll module.Duration `yaml:"poll"`
+	Tick module.Duration `yaml:"tick"`
 }
 
 type data struct {
 	Icon    string `ph:"icon" doc:"brightness level icon"`
-	Light   int    `ph:"light" doc:"brightness percentage"`
+	Percent int    `ph:"percent" doc:"brightness percentage"`
 	Now     int    `ph:"now" doc:"raw brightness value"`
 	Max     int    `ph:"max" doc:"raw maximum brightness"`
 	Backend string `ph:"backend" doc:"resolved backend: sysfs or ddc"`
@@ -51,8 +49,6 @@ func init() {
 		Defaults:        defaults,
 		AttachedEffects: []string{"meter"},
 	},
-		module.Verb("brightness-up", "raise brightness by `step`", func(m *backlightModule, a module.VerbArgs) error { return m.step(+a.StepCount()) }, module.Smooth),
-		module.Verb("brightness-down", "lower brightness by `step`", func(m *backlightModule, a module.VerbArgs) error { return m.step(-a.StepCount()) }, module.Smooth),
-		module.Verb("set-brightness", "set brightness to the percentage given as an argument", (*backlightModule).setBrightness),
+		module.Verb("change", "change the brightness by +5 or -5, or set it to 50", (*backlightModule).change, module.Smooth, module.LevelArg),
 	)
 }

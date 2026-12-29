@@ -424,7 +424,7 @@ func (w *worker) flush(t transport) {
 //
 // With polling disabled there is still a slow timer, but only so a display
 // that dropped out can be found again — a healthy one is left alone, which
-// is what `poll: 0` asks for.
+// is what `tick: 0` asks for.
 func (w *worker) tick(t transport) {
 	w.mu.Lock()
 	quiet := w.poll <= 0 && w.ready

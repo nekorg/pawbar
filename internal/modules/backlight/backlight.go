@@ -9,7 +9,6 @@ package backlight
 import (
 	"fmt"
 	"math"
-	"strconv"
 
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/internal/module"
@@ -81,15 +80,16 @@ func (m *backlightModule) Init(ctx *module.Ctx[Options]) error {
 	return nil
 }
 
-func (m *backlightModule) setBrightness(a module.VerbArgs) error {
-	if len(a.Args) == 0 {
-		return fmt.Errorf("set-brightness needs a percentage")
+func (m *backlightModule) change(a module.VerbArgs) error {
+	l, err := module.ParseLevel(a.Args)
+	switch {
+	case err != nil:
+		return err
+	case l.Relative:
+		return m.move(l.Value * a.StepCount())
 	}
-	pct, err := strconv.Atoi(a.Args[0])
-	if err != nil {
-		return fmt.Errorf("set-brightness: %q is not a percentage", a.Args[0])
-	}
-	if err := m.b.Set(max(0, min(pct, 100))); err != nil {
+	m.part = 0
+	if err := m.b.Set(int(math.Round(l.Value))); err != nil {
 		return err
 	}
 	m.syncMeter()
@@ -128,7 +128,7 @@ func (m *backlightModule) pick(ctx *module.Ctx[Options]) (backend, error) {
 	logging.Log.Info().Msgf("backlight: %s", describe(p))
 
 	if p.Mode == ModeDDC {
-		b := newDDCBackend(p.Display, m.opts.Poll.Go())
+		b := newDDCBackend(p.Display, m.opts.Tick.Go())
 		b.onChange = m.syncMeter
 		m.ddc = b
 		// Under `auto` a display that is not answering is not fatal: fall
@@ -202,8 +202,7 @@ func describe(p plan) string {
 	}
 }
 
-func (m *backlightModule) step(steps float64) error {
-	delta := steps * float64(m.opts.Step.Go())
+func (m *backlightModule) move(delta float64) error {
 	if (delta > 0) != (m.part > 0) {
 		m.part = 0
 	}
@@ -238,7 +237,7 @@ func (m *backlightModule) syncMeter() {
 
 // OnState refreshes the cached options: state flips may re-resolve them.
 // Only the presentation options are read live — the backend, its output and
-// its poll interval are settled at Init, because tearing an I2C worker down
+// its tick are settled at Init, because tearing an I2C worker down
 // on a state flip would cost far more than it could ever be worth.
 func (m *backlightModule) OnState(ctx *module.Ctx[Options]) {
 	m.opts = ctx.Options()
@@ -265,5 +264,5 @@ func (m *backlightModule) Render(w *module.Writer[data]) {
 	if len(m.opts.Icons) > 0 {
 		icon = m.opts.Icons[max(0, min(pct*len(m.opts.Icons)/100, len(m.opts.Icons)-1))]
 	}
-	w.Text(data{Icon: icon, Light: pct, Now: now, Max: top, Backend: m.b.Name()}, module.Use(m.meter))
+	w.Text(data{Icon: icon, Percent: pct, Now: now, Max: top, Backend: m.b.Name()}, module.Use(m.meter))
 }

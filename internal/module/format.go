@@ -327,8 +327,8 @@ func MustFormat(s string) *Format {
 
 // UnmarshalYAML accepts a single format, or a list of them widest first:
 //
-//	format: "{icon} {bat}%"
-//	format: ["{icon} {bat}% ({time})", "{icon} {bat}%", "{icon}"]
+//	format: "{icon} {percent}%"
+//	format: ["{icon} {percent}% ({time})", "{icon} {percent}%", "{icon}"]
 func (f *Format) UnmarshalYAML(n ast.Node) error {
 	if yamlx.IsSeq(n) {
 		var ss []string

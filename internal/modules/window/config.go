@@ -8,8 +8,11 @@ package window
 
 import (
 	_ "embed"
+	"fmt"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 //go:embed window.yaml
@@ -17,9 +20,29 @@ var defaults []byte
 
 type Options struct {
 	// Monitor selects which window to follow: "self" (the one this bar's
-	// monitor is showing, focused or not) or "focused" (whichever window
-	// has focus, wherever it is).
-	Monitor string `yaml:"monitor"`
+	// monitor is showing, focused or not), "focused" (whichever window
+	// has focus, wherever it is), or an output name.
+	Monitor Monitor `yaml:"monitor"`
+}
+
+type Monitor string
+
+const (
+	monitorSelf    Monitor = "self"
+	monitorFocused Monitor = "focused"
+)
+
+func (m *Monitor) UnmarshalYAML(n ast.Node) error {
+	var s string
+	if err := yamlx.Decode(n, &s); err != nil {
+		return err
+	}
+	// ws takes all, but there is only one window to show
+	if s == "" || s == "all" {
+		return fmt.Errorf("%q is not a monitor. use %q, %q or a name such as DP-1", s, monitorSelf, monitorFocused)
+	}
+	*m = Monitor(s)
+	return nil
 }
 
 type data struct {

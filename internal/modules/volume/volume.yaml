@@ -1,12 +1,11 @@
-format: "{icon}{vol}%"
+format: "{icon}{percent}%"
 icons: ["󰕿", "󰖀", "󰕾"]
-step: 5
 available_only: true
 states:
-  muted: { fg: darkgray, format: "󰖁MUTED" }
-  disconnected: { fg: darkgray, format: "󰖁" }
+  muted: { dim: true, format: "󰖁MUTED" }
+  disconnected: { dim: true, format: "󰖁" }
 on:
   left: toggle-mute
-  right: sink-menu
-  scroll-up: volume-up
-  scroll-down: volume-down
+  right: menu
+  scroll-up: change +5
+  scroll-down: change -5

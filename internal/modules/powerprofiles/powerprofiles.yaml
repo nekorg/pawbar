@@ -4,5 +4,5 @@ states:
   balanced: { format: "󰾅" }
   power-saver: { format: "󰾆" }
 on:
-  left: toggle
+  left: next wrap
   right: menu

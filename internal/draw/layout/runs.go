@@ -152,6 +152,17 @@ func (lay *Layout) drawTextRun(win vaxis.Window, col, row int, group []cell) {
 // deadlock vaxis, so a miss draws in a placeholder and repaints once the
 // answer is in.
 func (lay *Layout) fgOf(st vaxis.Style) color.NRGBA {
+	ink := lay.inkOf(st)
+	if st.Attribute&vaxis.AttrDim != 0 {
+		ink.A = dimAlpha
+	}
+	return ink
+}
+
+// dimAlpha is kitty's default dim_opacity, 0.4
+const dimAlpha = 102
+
+func (lay *Layout) inkOf(st vaxis.Style) color.NRGBA {
 	c := st.Foreground
 	if st.Attribute&vaxis.AttrReverse != 0 {
 		c = st.Background

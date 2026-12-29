@@ -209,6 +209,15 @@ func TestAdjustVolumeAccumulatesAndClamps(t *testing.T) {
 	}
 }
 
+func TestSetVolume(t *testing.T) {
+	p := &PulseService{}
+	p.state = State{Connected: true, Default: "a", Sinks: []SinkInfo{{Name: "a", Volume: 130, Channels: 2}}}
+	p.exec(command{kind: cmdSetVolume, value: 40})
+	if s, _ := p.State().DefaultSink(); s.Volume != 40 {
+		t.Errorf("volume = %v, want 40", s.Volume)
+	}
+}
+
 func TestExecIgnoredWhileDisconnected(t *testing.T) {
 	p := &PulseService{}
 	p.state = State{Sinks: []SinkInfo{{Name: "a", Volume: 50}}}

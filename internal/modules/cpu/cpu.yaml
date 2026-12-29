@@ -1,6 +1,8 @@
-format: "{cpu}%"
+format: "{percent}%"
 tick: 3s
-high_at: 90
-high_for: 7s
+warn_at: 80
+critical_at: 90
+for: 7s
 states:
-  high: { fg: "@urgent" }
+  warn: { fg: "@warning" }
+  critical: { fg: "@urgent" }

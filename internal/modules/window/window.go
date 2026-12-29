@@ -36,12 +36,6 @@ type backend interface {
 	Close()
 }
 
-// Monitor selection values for the `monitor` option.
-const (
-	monitorSelf    = "self"
-	monitorFocused = "focused"
-)
-
 type windowModule struct {
 	b   backend
 	win Window
@@ -50,11 +44,14 @@ type windowModule struct {
 func (m *windowModule) Init(ctx *module.Ctx[Options]) error {
 	// the backend is wired to one monitor for its lifetime; a bar that
 	// moved to another output is a new bar anyway
-	self := ctx.Monitor().Name
-	if ctx.Options().Monitor == monitorFocused {
-		self = ""
+	name := string(ctx.Options().Monitor)
+	switch ctx.Options().Monitor {
+	case monitorSelf:
+		name = ctx.Monitor().Name
+	case monitorFocused:
+		name = ""
 	}
-	if err := m.selectBackend(ctx, self); err != nil {
+	if err := m.selectBackend(ctx, name); err != nil {
 		return err
 	}
 	m.win = m.b.Window()

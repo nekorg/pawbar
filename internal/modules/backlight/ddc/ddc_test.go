@@ -292,7 +292,7 @@ func TestWorkerRecoversAfterFailure(t *testing.T) {
 	}
 }
 
-// poll: 0 means "do not go near the bus on a timer".
+// tick: 0 means "do not go near the bus on a timer".
 func TestWorkerTickQuietWhenPollDisabled(t *testing.T) {
 	w := newWorker(Display{Connector: "DP-1"}, 0)
 	w.cur, w.max, w.ready = 50, 100, true

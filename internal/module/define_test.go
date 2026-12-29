@@ -80,7 +80,7 @@ func TestDefineFillsMetadata(t *testing.T) {
 	if !reflect.DeepEqual(def.Placeholders, want) {
 		t.Errorf("placeholders = %+v\nwant %+v", def.Placeholders, want)
 	}
-	if len(def.Verbs) != 1 || def.Verbs[0] != (VerbDef{Name: "push", Doc: "push it"}) {
+	if len(def.Verbs) != 1 || !reflect.DeepEqual(def.Verbs[0], VerbDef{Name: "push", Doc: "push it"}) {
 		t.Errorf("verbs = %+v", def.Verbs)
 	}
 }

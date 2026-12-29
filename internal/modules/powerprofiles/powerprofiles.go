@@ -9,6 +9,7 @@ package powerprofiles
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/module"
@@ -24,7 +25,8 @@ func init() {
 		States:   profiles,
 		Defaults: defaults,
 	},
-		module.Verb("toggle", "cycle performance, power-saver, balanced", (*ppModule).toggle),
+		module.Verb("next", "switch to the next profile; args: [wrap] to go round", (*ppModule).next, module.WrapArg),
+		module.Verb("prev", "switch to the previous profile; args: [wrap] to go round", (*ppModule).prev, module.WrapArg),
 		module.Verb("menu", "open the power profile menu at the pointer", (*ppModule).menu, module.Menu),
 	)
 }
@@ -50,6 +52,8 @@ type ppModule struct {
 	conn    *dbus.Conn
 	obj     dbus.BusObject
 	profile string
+	// have is the profiles this machine has, in the order of the menu
+	have []string
 }
 
 func (m *ppModule) Init(ctx *module.Ctx[module.None]) error {
@@ -75,6 +79,7 @@ func (m *ppModule) Init(ctx *module.Ctx[module.None]) error {
 		return err
 	}
 	m.setProfileState(ctx, profile)
+	m.have = m.getProfiles()
 
 	// A suspend can land the machine on a different profile than it left
 	// on, and the PropertiesChanged for it never reached us.
@@ -85,6 +90,7 @@ func (m *ppModule) Init(ctx *module.Ctx[module.None]) error {
 			return
 		}
 		m.setProfileState(ctx, profile)
+		m.have = m.getProfiles()
 	}
 	module.On(ctx, module.ChanWake(ch, wake), func(sig *dbus.Signal) {
 		if len(sig.Body) < 2 {
@@ -95,6 +101,9 @@ func (m *ppModule) Init(ctx *module.Ctx[module.None]) error {
 		if iface != ppIface || !ok {
 			return
 		}
+		if v, ok := changed["Profiles"]; ok {
+			m.have = available(v)
+		}
 		if v, ok := changed["ActiveProfile"]; ok {
 			if s, ok := v.Value().(string); ok {
 				m.setProfileState(ctx, s)
@@ -104,15 +113,16 @@ func (m *ppModule) Init(ctx *module.Ctx[module.None]) error {
 	return nil
 }
 
-func (m *ppModule) toggle(module.VerbArgs) error {
-	switch m.profile {
-	case "performance":
-		return m.setProfile("power-saver")
-	case "power-saver":
-		return m.setProfile("balanced")
-	default:
-		return m.setProfile("performance")
+func (m *ppModule) next(a module.VerbArgs) error { return m.step(a, 1) }
+func (m *ppModule) prev(a module.VerbArgs) error { return m.step(a, -1) }
+
+func (m *ppModule) step(a module.VerbArgs, dir int) error {
+	cur := slices.Index(m.have, m.profile)
+	i, err := module.StepIn(a, cur, len(m.have), dir)
+	if err != nil || i == cur {
+		return err
 	}
+	return m.setProfile(m.have[i])
 }
 
 func (m *ppModule) menu(a module.VerbArgs) error {
@@ -130,6 +140,30 @@ func (m *ppModule) setProfileState(ctx *module.Ctx[module.None], profile string)
 	for _, s := range profiles {
 		s.Set(ctx, s.Name == profile)
 	}
+}
+
+func (m *ppModule) getProfiles() []string {
+	v, err := m.obj.GetProperty(ppIface + ".Profiles")
+	if err != nil {
+		m.ctx.Log("get Profiles: %v", err)
+	}
+	return available(v)
+}
+
+// available reads the Profiles property, all of them when it says nothing.
+func available(v dbus.Variant) []string {
+	list, _ := v.Value().([]map[string]dbus.Variant)
+	var all, have []string
+	for _, p := range profiles {
+		all = append(all, p.Name)
+		if slices.ContainsFunc(list, func(e map[string]dbus.Variant) bool { return e["Profile"].Value() == p.Name }) {
+			have = append(have, p.Name)
+		}
+	}
+	if len(have) == 0 {
+		return all
+	}
+	return have
 }
 
 func (m *ppModule) getProfile() (string, error) {

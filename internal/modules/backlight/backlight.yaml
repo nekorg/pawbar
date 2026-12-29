@@ -1,9 +1,8 @@
-format: "{icon}{light}%"
+format: "{icon}{percent}%"
 icons: ["󰃞", "󰃟", "󰃝", "󰃠"]
 backend: auto
 monitor: self
-step: 5
-poll: 10s
+tick: 10s
 on:
-  scroll-up: brightness-up
-  scroll-down: brightness-down
+  scroll-up: change +5
+  scroll-down: change -5

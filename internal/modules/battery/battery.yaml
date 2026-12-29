@@ -1,11 +1,11 @@
-format: "{icon}{bat}%"
-discharging_icons: ["󰂃", "󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
-charging_icons: ["󰢟", "󰢜", "󰂆", "󰂇", "󰂈", "󰢝", "󰂉", "󰢞", "󰂊", "󰂋", "󰂅"]
-charged_icon: "󱟢"
+format: "{icon}{percent}%"
+icons: ["󰂃", "󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
 warn_at: 30
-low_at: 15
+critical_at: 15
 backend: auto
 states:
   warn: { fg: "@warning" }
-  low: { fg: "@urgent" }
+  critical: { fg: "@urgent" }
+  charging: { icons: ["󰢟", "󰢜", "󰂆", "󰂇", "󰂈", "󰢝", "󰂉", "󰢞", "󰂊", "󰂋", "󰂅"] }
+  charged: { icons: ["󱟢"] }
   hover: { format: "{hours} hrs {minutes} mins" }

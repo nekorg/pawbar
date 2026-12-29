@@ -99,28 +99,22 @@ func (m *batteryModule) applyStates(ctx *module.Ctx[Options]) {
 	opts := ctx.Options()
 	charging.Set(ctx, m.device.State == StateCharging)
 	charged.Set(ctx, m.device.State == StateFullyCharged)
-	low.Set(ctx, pct <= opts.LowAt.Go())
-	warn.Set(ctx, pct <= opts.WarnAt.Go() && pct > opts.LowAt.Go())
+	critical.Set(ctx, pct <= opts.CriticalAt.Go())
+	warn.Set(ctx, pct <= opts.WarnAt.Go() && pct > opts.CriticalAt.Go())
 }
 
 func (m *batteryModule) Render(w *module.Writer[data]) {
 	pct := int(m.device.Percentage)
-	opts := m.ctx.Options()
-
-	var icon string
 	var eta int
 	switch m.device.State {
 	case StateFullyCharged:
-		icon = opts.ChargedIcon
 	case StateCharging:
-		icon = pickIcon(opts.ChargingIcons, pct)
 		eta = int(m.device.TimeToFull)
 	default:
-		icon = pickIcon(opts.DischargingIcons, pct)
 		eta = int(m.device.TimeToEmpty)
 	}
 
-	w.Text(data{Icon: icon, Bat: pct, Hours: eta / 3600, Minutes: (eta / 60) % 60})
+	w.Text(data{Icon: pickIcon(m.ctx.Options().Icons, pct), Percent: pct, Hours: eta / 3600, Minutes: (eta / 60) % 60})
 }
 
 func pickIcon(icons []string, pct int) string {

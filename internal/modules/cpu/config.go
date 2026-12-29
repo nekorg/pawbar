@@ -16,22 +16,26 @@ import (
 var defaults []byte
 
 type Options struct {
-	Tick    module.Duration `yaml:"tick"`
-	HighAt  module.Percent  `yaml:"high_at"`
-	HighFor module.Duration `yaml:"high_for"`
+	Tick       module.Duration `yaml:"tick"`
+	WarnAt     module.Percent  `yaml:"warn_at"`
+	CriticalAt module.Percent  `yaml:"critical_at"`
+	For        module.Duration `yaml:"for"`
 }
 
 type data struct {
-	CPU int `ph:"cpu" doc:"usage percentage"`
+	Percent int `ph:"percent" doc:"usage percentage"`
 }
 
-var high = module.State("high", "usage stayed above high_at for high_for")
+var (
+	warn     = module.State("warn", "usage stayed at or above warn_at for as long as `for`")
+	critical = module.State("critical", "usage stayed at or above critical_at for as long as `for`")
+)
 
 func init() {
 	module.Define(func() *cpuModule { return &cpuModule{} }, module.Def{
 		Name:     "cpu",
 		Doc:      "cpu usage percentage",
-		States:   []module.StateDef{high},
+		States:   []module.StateDef{warn, critical},
 		Defaults: defaults,
 	})
 }

@@ -31,7 +31,7 @@ func TestDefaultFixtureAndOverride(t *testing.T) {
     states: [charging]
     data:
       icon: "󰂄"
-      bat: 99
+      percent: 99
 `
 	if err := os.WriteFile(overPath, []byte(yamlData), 0o644); err != nil {
 		t.Fatal(err)
@@ -44,8 +44,8 @@ func TestDefaultFixtureAndOverride(t *testing.T) {
 	if !ok || tm.Hour() != 9 || tm.Minute() != 5 {
 		t.Fatalf("overridden clock.time = %#v", f2.Modules["clock"].Data["time"])
 	}
-	if f2.Modules["battery"].Data["bat"] != 99 {
-		t.Fatalf("overridden bat = %v", f2.Modules["battery"].Data["bat"])
+	if f2.Modules["battery"].Data["percent"] != 99 {
+		t.Fatalf("overridden percent = %v", f2.Modules["battery"].Data["percent"])
 	}
 	if _, ok := f2.Modules["volume"]; !ok {
 		t.Fatal("default volume fixture was lost on override")

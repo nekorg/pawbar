@@ -16,16 +16,17 @@ import (
 var defaults []byte
 
 type Options struct {
-	Tick        module.Duration `yaml:"tick"`
-	DeviceIndex int             `yaml:"device_index"`
-	Icons       []string        `yaml:"icons"`
+	Tick module.Duration `yaml:"tick"`
+	// Interface is auto, a name or a glob, like the one of net.
+	Interface string   `yaml:"interface"`
+	Icons     []string `yaml:"icons"`
 }
 
 type data struct {
 	Icon      string `ph:"icon" doc:"signal strength icon"`
 	SSID      string `ph:"ssid" doc:"connected network name"`
 	Interface string `ph:"interface" doc:"wireless interface name"`
-	Strength  int    `ph:"strength" doc:"signal strength percentage"`
+	Percent   int    `ph:"percent" doc:"signal strength percentage"`
 }
 
 var disconnected = module.State("disconnected", "no active access point")

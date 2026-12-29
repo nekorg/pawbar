@@ -25,12 +25,12 @@ type Options struct {
 }
 
 type data struct {
-	Used    float64 `ph:"used" doc:"used space in the selected unit"`
-	Free    float64 `ph:"free" doc:"free space in the selected unit"`
-	Total   float64 `ph:"total" doc:"total space in the selected unit"`
-	UsedPct int     `ph:"used_pct" doc:"used percentage"`
-	FreePct int     `ph:"free_pct" doc:"free percentage"`
-	Unit    string  `ph:"unit" doc:"selected unit name"`
+	Used        float64 `ph:"used" doc:"used space in the selected unit"`
+	Free        float64 `ph:"free" doc:"free space in the selected unit"`
+	Total       float64 `ph:"total" doc:"total space in the selected unit"`
+	Percent     int     `ph:"percent" doc:"used percentage"`
+	FreePercent int     `ph:"free_percent" doc:"free percentage"`
+	Unit        string  `ph:"unit" doc:"selected unit name"`
 }
 
 var (

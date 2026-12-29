@@ -1,6 +1,6 @@
 format: "{icon}"
 tick: 5s
-device_index: 2
+interface: auto
 icons: ["󰤯", "󰤟", "󰤢", "󰤥", "󰤨"]
 states:
-  disconnected: { fg: darkgray, format: "󰤭" }
+  disconnected: { dim: true, format: "󰤭" }

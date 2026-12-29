@@ -101,6 +101,19 @@ var removedModules = map[string]string{
 	"gap":   `replaced by join: a number or "6px" is empty room (` + "`- join: 1`" + `), other text a separator (` + "`- join: \"│\"`" + `)`,
 }
 
+// removedVerbs does the same for the verbs of a module.
+var removedVerbs = map[string]map[string]string{
+	"volume": {
+		"volume-up":   "replaced by change: write `change +5`",
+		"volume-down": "replaced by change: write `change -5`",
+	},
+	"backlight": {
+		"brightness-up":   "replaced by change: write `change +5`",
+		"brightness-down": "replaced by change: write `change -5`",
+		"set-brightness":  "replaced by change: write `change 50`",
+	},
+}
+
 // didYouMean returns a hint string when key is within edit distance 2 of a
 // known key, else "".
 func didYouMean(key string, known []string) string {

@@ -114,6 +114,8 @@ type VerbDef struct {
 	Smooth bool
 	// Menu verbs open a menu, see Menu.
 	Menu bool
+	// CheckArgs reports arguments the verb can't take, nil allows any.
+	CheckArgs func(args []string) error
 }
 
 // VerbArgs carries the invocation context of a verb.

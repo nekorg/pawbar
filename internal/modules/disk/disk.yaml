@@ -1,4 +1,4 @@
-format: "{used_pct}%"
+format: "{percent}%"
 tick: 10s
 path: /
 unit: auto

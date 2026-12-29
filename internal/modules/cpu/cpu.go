@@ -17,8 +17,8 @@ type cpuModule struct {
 	opts   *Options
 	ticker *module.Ticker
 
-	usage     int
-	highStart time.Time
+	usage          int
+	warn, critical hold
 }
 
 func (m *cpuModule) Init(ctx *module.Ctx[Options]) error {
@@ -41,18 +41,30 @@ func (m *cpuModule) sample(ctx *module.Ctx[Options]) {
 	}
 	m.usage = int(percent[0])
 
-	// high arms only after usage stays above high_at for high_for.
-	if m.usage > m.opts.HighAt.Go() {
-		if m.highStart.IsZero() {
-			m.highStart = time.Now()
-		}
-		high.Set(ctx, time.Since(m.highStart) >= m.opts.HighFor.Go())
-	} else {
-		m.highStart = time.Time{}
-		high.Set(ctx, false)
+	m.applyStates(ctx, time.Now())
+}
+
+func (m *cpuModule) applyStates(ctx module.Context, now time.Time) {
+	crit := m.critical.set(m.usage >= m.opts.CriticalAt.Go(), now, m.opts.For.Go())
+	warn.Set(ctx, m.warn.set(m.usage >= m.opts.WarnAt.Go(), now, m.opts.For.Go()) && !crit)
+	critical.Set(ctx, crit)
+}
+
+// hold is when something started being true, zero while it isn't.
+type hold time.Time
+
+// set says whether on has been true for at least d.
+func (h *hold) set(on bool, now time.Time, d time.Duration) bool {
+	if !on {
+		*h = hold{}
+		return false
 	}
+	if time.Time(*h).IsZero() {
+		*h = hold(now)
+	}
+	return now.Sub(time.Time(*h)) >= d
 }
 
 func (m *cpuModule) Render(w *module.Writer[data]) {
-	w.Text(data{CPU: m.usage})
+	w.Text(data{Percent: m.usage})
 }
