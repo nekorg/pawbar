@@ -24,10 +24,11 @@ var staticBuiltins = map[string]staticBuiltin{
 		},
 	},
 	"glow": {
-		sha256: "94b5d35520332ac77c3931de397e2b8d17d23cc462c3efccddc2515180975c03",
+		sha256: "236078b2313cd1b062eff996025b977ddb3e00c1c8f37cd3186a0f766abb3b40",
 		decl: Decl{
 			Params: []Param{
 				{Name: "amount", Kind: Float, N: 1, Default: 1, Lo: 0, Hi: 1, Offset: 0},
+				{Name: "tint", Kind: Float, N: 4, Offset: 4},
 			},
 		},
 	},

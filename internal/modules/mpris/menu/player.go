@@ -189,7 +189,7 @@ func app(s *menus.Session, webCovers bool) int {
 			switch ev := ev.(type) {
 			case vaxis.Key:
 				if ev.EventType == vaxis.EventPress || ev.EventType == vaxis.EventRepeat {
-					u.key(ev.Keycode)
+					u.key(ev.Keycode, ev.Modifiers&vaxis.ModShift != 0)
 				}
 			case vaxis.Mouse:
 				u.mouse(ev)
@@ -217,9 +217,12 @@ func (u *ui) point(id string) {
 	}
 }
 
-func (u *ui) key(k rune) {
+func (u *ui) key(k rune, shift bool) {
 	if u.bar.drag != nil {
 		return
+	}
+	if k == vaxis.KeyTab && shift {
+		k = vaxis.KeyLeft
 	}
 	switch k {
 	case vaxis.KeyEnter, vaxis.KeySpace:
@@ -343,8 +346,8 @@ func newStyles(t wire.MenuTheme) styles {
 	st.dim = st.base
 	st.dim.Attribute |= vaxis.AttrDim
 	st.on = st.base
-	if t.Hover.HasFg {
-		st.on.Foreground = vaxis.HexColor(t.Hover.Fg)
+	if c, ok := accent(t); ok {
+		st.on.Foreground = vaxis.HexColor(c)
 	}
 	st.sep = st.dim
 	if t.HasSep {
@@ -352,6 +355,20 @@ func newStyles(t wire.MenuTheme) styles {
 		st.sep.Foreground = vaxis.HexColor(t.SeparatorFg)
 	}
 	return st
+}
+
+// accent is @accent, else whichever hover color shows up better on the panel.
+func accent(t wire.MenuTheme) (uint32, bool) {
+	if c, ok := t.Colors["accent"]; ok {
+		return c, true
+	}
+	if t.HasBg && t.Hover.HasBg && t.Hover.HasFg {
+		bg := luma(rgba(t.Bg))
+		if math.Abs(luma(rgba(t.Hover.Bg))-bg) > math.Abs(luma(rgba(t.Hover.Fg))-bg) {
+			return t.Hover.Bg, true
+		}
+	}
+	return t.Hover.Fg, t.Hover.HasFg
 }
 
 // draw reports whether it wants another frame soon.

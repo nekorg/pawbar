@@ -40,7 +40,7 @@ func (m *Menus) openList(o owner, at menu.Anchor, l *menu.List) (*listHandle, er
 	c := newListCtrl(m)
 	wi := c.wireLevel(rootLevel, l.Items)
 	t := m.currentTheme()
-	w, h := listDimsPadded(wi, t.Pad, listMost(m.screenGeo(), t))
+	w, h := listDimsPadded(wi, t.Pad, listMost(m.screenGeo(false, m.currentTheme().Pad), t))
 	root, err := m.openRoot(o, "pawmenu", at, w, h, true)
 	if err != nil || root == nil {
 		return nil, err
@@ -390,7 +390,7 @@ func (c *listCtrl) run(h *Handle, lvl int32) {
 			child := c.newLevel()
 			wi := c.wireLevel(child, sub)
 			t := c.m.currentTheme()
-			w, ht := listDimsPadded(wi, t.Pad, listMost(c.m.screenGeo(), t))
+			w, ht := listDimsPadded(wi, t.Pad, listMost(c.m.screenGeo(false, c.m.currentTheme().Pad), t))
 			sh, err := h.OpenSub("pawmenu", m.Row, w, ht)
 			if err != nil {
 				logging.Log.Warn().Msgf("menus: opening submenu: %v", err)

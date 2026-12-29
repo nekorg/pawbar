@@ -8,6 +8,7 @@ package menus
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,6 +110,7 @@ func (m *tooltipMgr) loop() {
 					m.mu.Unlock()
 				}
 			} else {
+				data.MaxWidth = wire.MaxWidth{Cells: tooltipMost(m.m.screenGeo(true, data.Pad), data.MaxWidth, data.Pad)}
 				w, h := tooltipDims(data)
 				_, _, geo := m.m.clampTooltip(at, w, h, data.Pad)
 				if cur != nil && !cur.isClosed() {
@@ -263,7 +265,8 @@ func (tp *tooltipPanel) read() {
 	}
 }
 
-// wrapTooltipLines wraps styled tooltip lines to maxW display columns.
+// wrapTooltipLines wraps styled tooltip lines to maxW display columns, at
+// spaces where there are any.
 func wrapTooltipLines(lines [][]wire.TooltipSpan, maxW int) [][]wire.TooltipSpan {
 	if len(lines) == 0 {
 		return nil
@@ -271,45 +274,57 @@ func wrapTooltipLines(lines [][]wire.TooltipSpan, maxW int) [][]wire.TooltipSpan
 	if maxW <= 0 {
 		return lines
 	}
+	type char struct {
+		text string
+		w    int
+		span int
+	}
 	var out [][]wire.TooltipSpan
 	for _, line := range lines {
-		if len(line) == 0 {
-			out = append(out, nil)
-			continue
+		var chars []char
+		for i, sp := range line {
+			for _, ch := range vaxis.Characters(sp.Text) {
+				chars = append(chars, char{ch.Grapheme, max(ch.Width, 1), i})
+			}
 		}
-		var cur []wire.TooltipSpan
-		col := 0
-		flushLine := func() {
+		emit := func(cs []char) {
+			var cur []wire.TooltipSpan
+			for i, c := range cs {
+				if i == 0 || c.span != cs[i-1].span {
+					sp := line[c.span]
+					sp.Text = ""
+					cur = append(cur, sp)
+				}
+				cur[len(cur)-1].Text += c.text
+			}
 			out = append(out, cur)
-			cur = nil
-			col = 0
 		}
-		for _, sp := range line {
-			chars := vaxis.Characters(sp.Text)
-			var buf string
-			flushSpan := func() {
-				if buf != "" {
-					cp := sp
-					cp.Text = buf
-					cur = append(cur, cp)
-					buf = ""
+		for {
+			end, w := 0, 0
+			for end < len(chars) && (end == 0 || w+chars[end].w <= maxW) {
+				w += chars[end].w
+				end++
+			}
+			if end == len(chars) {
+				emit(chars)
+				break
+			}
+			next := end
+			// the space at the break is dropped, indentation is not a break
+			for i := end; i > 0; i-- {
+				if chars[i].text == " " && strings.TrimSpace(chars[i-1].text) != "" {
+					end, next = i, i
+					for next < len(chars) && chars[next].text == " " {
+						next++
+					}
+					break
 				}
 			}
-			for _, ch := range chars {
-				w := ch.Width
-				if w <= 0 {
-					w = 1
-				}
-				if col > 0 && col+w > maxW {
-					flushSpan()
-					flushLine()
-				}
-				buf += ch.Grapheme
-				col += w
+			emit(chars[:end])
+			if chars = chars[next:]; len(chars) == 0 {
+				break
 			}
-			flushSpan()
 		}
-		out = append(out, cur)
 	}
 	return out
 }
@@ -325,7 +340,7 @@ func tooltipLineWidth(line []wire.TooltipSpan) int {
 }
 
 func tooltipDims(data wire.TooltipData) (int, int) {
-	wrapped := wrapTooltipLines(data.Lines, data.MaxWidth)
+	wrapped := wrapTooltipLines(data.Lines, data.MaxWidth.Cells)
 	w := 1
 	for _, line := range wrapped {
 		w = max(w, tooltipLineWidth(line))
@@ -434,7 +449,7 @@ func tooltipApp(s *Session) int {
 				continue
 			}
 			data = *m.Tooltip
-			wrapped = wrapTooltipLines(data.Lines, data.MaxWidth)
+			wrapped = wrapTooltipLines(data.Lines, data.MaxWidth.Cells)
 			hasData = true
 			w, h := tooltipDims(data)
 			cols, rows := s.Window().Size()

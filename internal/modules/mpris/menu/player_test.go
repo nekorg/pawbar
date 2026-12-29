@@ -23,7 +23,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nekorg/pawbar/internal/menus/wire"
 	"github.com/nekorg/pawbar/internal/modules/mpris/player"
+	"go.rockorager.dev/vaxis"
 )
 
 func TestLoadArt(t *testing.T) {
@@ -185,5 +187,41 @@ func TestInlineArt(t *testing.T) {
 		if _, err := loadArt(t.Context(), bad, 40); err == nil {
 			t.Errorf("%q loaded", bad)
 		}
+	}
+}
+
+func TestAccent(t *testing.T) {
+	theme := func(bg, hoverBg, hoverFg uint32) wire.MenuTheme {
+		var t wire.MenuTheme
+		t.Bg, t.HasBg = bg, true
+		t.Hover = wire.MenuStyle{Bg: hoverBg, HasBg: true, Fg: hoverFg, HasFg: true}
+		return t
+	}
+	filled := theme(0x24283b, 0x7aa2f7, 0x1a1b26)
+	if c, ok := accent(filled); !ok || c != 0x7aa2f7 {
+		t.Errorf("dark text on a filled hover: got %06x %v", c, ok)
+	}
+	if c, ok := accent(theme(0x0f0f10, 0x1a1a1c, 0xc8f542)); !ok || c != 0xc8f542 {
+		t.Errorf("colored text on a subtle hover: got %06x %v", c, ok)
+	}
+	filled.Colors = map[string]uint32{"accent": 0xff0000}
+	if c, ok := accent(filled); !ok || c != 0xff0000 {
+		t.Errorf("@accent: got %06x %v", c, ok)
+	}
+	if _, ok := accent(wire.MenuTheme{}); ok {
+		t.Error("an accent out of an empty theme")
+	}
+}
+
+func TestTab(t *testing.T) {
+	u := &ui{bar: newSeekBar(), cur: "b", targets: []target{{id: "a"}, {id: "b"}, {id: "c"}}}
+	u.key(vaxis.KeyTab, false)
+	if u.cur != "c" {
+		t.Errorf("tab went to %q", u.cur)
+	}
+	u.key(vaxis.KeyTab, true)
+	u.key(vaxis.KeyTab, true)
+	if u.cur != "a" {
+		t.Errorf("shift+tab twice went to %q", u.cur)
 	}
 }

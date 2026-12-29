@@ -225,6 +225,7 @@ type segOpts struct {
 	fit     image.Rectangle
 	box     int
 	icon    *Image
+	tip     P
 }
 
 // SegOpt adjusts one emitted segment.
@@ -258,6 +259,11 @@ func WithIcon(img image.Image, key string, cells int) SegOpt {
 	}
 }
 
+// TooltipData renders the tooltip with d instead of the text's placeholders.
+func TooltipData(d any) SegOpt {
+	return func(o *segOpts) { o.tip = placeholders(d) }
+}
+
 // WithCursor overrides the pointer shape over this segment.
 func WithCursor(c Cursor) SegOpt {
 	return func(o *segOpts) { o.cursor = &c }
@@ -272,13 +278,12 @@ func (w *WriterCore) Text(data P, opts ...SegOpt) {
 		w.fail(fmt.Errorf("no format configured"), o, r)
 		return
 	}
-	if r.Maps != nil {
-		withMaps := make(P, len(data)+1)
-		maps.Copy(withMaps, data)
-		withMaps["maps"] = r.Maps
-		data = withMaps
+	tipData := data
+	if o.tip != nil {
+		tipData = o.tip
 	}
-	tip := w.renderTooltip(r, data)
+	data, tipData = withMaps(data, r.Maps), withMaps(tipData, r.Maps)
+	tip := w.renderTooltip(r, tipData)
 	levels := make([][]Segment, 0, r.Formatter.Levels())
 	for l := range r.Formatter.Levels() {
 		parts, err := r.Formatter.RenderParts(l, data)
@@ -381,6 +386,16 @@ func ChipSegment(name string) Segment {
 		Shape:   vaxis.MouseShapeHelp,
 		Content: Text{S: "⚠" + name},
 	}
+}
+
+func withMaps(data P, m map[string]map[string]any) P {
+	if m == nil {
+		return data
+	}
+	out := make(P, len(data)+1)
+	maps.Copy(out, data)
+	out["maps"] = m
+	return out
 }
 
 func (w *WriterCore) renderTooltip(r Resolved, data P) *TooltipContent {

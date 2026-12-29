@@ -66,6 +66,35 @@ func (l *Length) UnmarshalYAML(n ast.Node) error {
 	return nil
 }
 
+// Width is a length or a share of the monitor. Zero is unset.
+type Width struct {
+	Length
+	Percent int
+}
+
+func (w *Width) UnmarshalYAML(n ast.Node) error {
+	*w = Width{}
+	bad := errors.New("want cells (48), pixels (\"600px\") or a share of the monitor (\"50%\"), more than 0")
+	if !yamlx.IsScalar(n) {
+		return bad
+	}
+	if yamlx.IsNull(n) {
+		return nil
+	}
+	if s, ok := strings.CutSuffix(strings.TrimSpace(yamlx.Text(n)), "%"); ok {
+		v, err := strconv.Atoi(strings.TrimSpace(s))
+		if err != nil || v < 1 || v > 100 {
+			return errors.New("a share of the monitor goes from \"1%\" to \"100%\"")
+		}
+		w.Percent = v
+		return nil
+	}
+	if err := w.Length.UnmarshalYAML(n); err != nil || w.Value < 1 {
+		return bad
+	}
+	return nil
+}
+
 // Box is a length per side, for padding and margin.
 // yaml follows css: one value for every side, [vertical, horizontal],
 // [top, horizontal, bottom], [top, right, bottom, left], or a mapping of

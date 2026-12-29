@@ -48,6 +48,9 @@ func (e *GlowEffect) Trigger() { e.fx.Trigger() }
 // SetAmount sets amount, 0 to 1, default 1.
 func (e *GlowEffect) SetAmount(v float64) { e.fx.Set("amount", v) }
 
+// SetTint sets the tint colour.
+func (e *GlowEffect) SetTint(c module.Color) { e.fx.SetColor("tint", c) }
+
 // IndicatorEffect is a handle on the built-in indicator effect.
 type IndicatorEffect struct{ fx *module.Effect }
 

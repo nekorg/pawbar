@@ -144,8 +144,8 @@ type MenuTheme struct {
 	Colors map[string]uint32
 }
 
-// MaxWidth is how wide a list may get, in whichever one of these is set.
-// None of them means half the monitor.
+// MaxWidth is how wide a list or a tooltip may get, in whichever one of
+// these is set. None of them means half the monitor for a list.
 type MaxWidth struct {
 	Cells, Px, Percent int
 }
@@ -185,7 +185,7 @@ type TooltipSpan struct {
 // TooltipData carries styled tooltip lines and layout parameters over the wire.
 type TooltipData struct {
 	Lines    [][]TooltipSpan
-	MaxWidth int
+	MaxWidth MaxWidth // always in cells by the time the panel gets it
 	Pad      Pad
 }
 

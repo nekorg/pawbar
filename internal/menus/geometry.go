@@ -210,19 +210,39 @@ func fitCells(geo wire.Geometry) int {
 
 // screenCells is fitCells for this bar's monitor.
 func (m *Menus) screenCells() int {
-	return fitCells(m.screenGeo())
+	return fitCells(m.screenGeo(false, m.currentTheme().Pad))
 }
 
-func (m *Menus) screenGeo() wire.Geometry {
+func (m *Menus) screenGeo(tooltip bool, inset wire.Pad) wire.Geometry {
 	mon, ok := m.mon.Info()
 	if !ok {
 		return wire.Geometry{}
 	}
 	ppcX, ppcY := m.cellMetrics()
-	geo := wire.Geometry{MonW: mon.ScaledWidth, PPCX: ppcX, Scale: m.mon.Scale(), Inset: m.currentTheme().Pad}
+	geo := wire.Geometry{MonW: mon.ScaledWidth, PPCX: ppcX, Scale: m.mon.Scale(), Inset: inset}
 	edge, _, _, _, _, _, _, _ := m.barGeom()
-	geo.MarginX, geo.MarginY = m.marginPx(false, edge, ppcX, ppcY, geo.Scale)
+	geo.MarginX, geo.MarginY = m.marginPx(tooltip, edge, ppcX, ppcY, geo.Scale)
 	return geo
+}
+
+func widthCells(geo wire.Geometry, w wire.MaxWidth, fit int) int {
+	switch {
+	case w.Px > 0:
+		return max(int(float64(w.Px)*geo.Scale/geo.PPCX), 1)
+	case w.Percent > 0:
+		return max(fit*w.Percent/100, 1)
+	}
+	return w.Cells
+}
+
+// tooltipMost is the most cells of text a line of a tooltip gets on geo's
+// monitor.
+func tooltipMost(geo wire.Geometry, w wire.MaxWidth, pad wire.Pad) int {
+	fit := fitCells(geo)
+	if fit == 0 {
+		return w.Cells
+	}
+	return max(min(widthCells(geo, w, fit), fit-pad.X()), 1)
 }
 
 // listMost is the most cells a list gets on geo's monitor, 0 for no limit.
@@ -231,14 +251,9 @@ func listMost(geo wire.Geometry, t wire.MenuTheme) int {
 	if fit == 0 {
 		return t.MaxWidth.Cells
 	}
-	most := fit / 2
-	switch w := t.MaxWidth; {
-	case w.Cells > 0:
-		most = w.Cells
-	case w.Px > 0:
-		most = int(float64(w.Px) * geo.Scale / geo.PPCX)
-	case w.Percent > 0:
-		most = fit * w.Percent / 100
+	most := widthCells(geo, t.MaxWidth, fit)
+	if most == 0 {
+		most = fit / 2
 	}
 	// room for a letter and the ellipsis, whatever was asked for
 	return min(max(most, gutterCells+rightPadCells+t.Pad.X()+2), fit)

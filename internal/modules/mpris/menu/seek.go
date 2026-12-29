@@ -298,8 +298,8 @@ func (u *ui) drawBar(bar vaxis.Window, look styles, done float64, cw, ch int, no
 		fg = rgba(t.Fg)
 	}
 	on := fg
-	if t.Hover.HasFg {
-		on = rgba(t.Hover.Fg)
+	if c, ok := accent(t); ok {
+		on = rgba(c)
 	}
 	bg := color.RGBA{A: 255}
 	if t.HasBg {

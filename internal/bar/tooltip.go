@@ -185,7 +185,7 @@ func toWireTooltip(tip *module.TooltipContent) wire.TooltipData {
 	}
 	return wire.TooltipData{
 		Lines:    lines,
-		MaxWidth: tip.MaxWidth,
+		MaxWidth: wireWidth(tip.MaxWidth),
 		Pad:      wirePad(tip.Padding),
 	}
 }
@@ -237,6 +237,13 @@ func compileTooltipTheme(base config.MenuTheme, tip *module.TooltipContent) wire
 
 // wirePad splits a padding box into the cell sides the panel draws and the
 // px sides kitty pads.
+func wireWidth(w module.Width) wire.MaxWidth {
+	if w.Px {
+		return wire.MaxWidth{Px: w.Value}
+	}
+	return wire.MaxWidth{Cells: w.Value, Percent: w.Percent}
+}
+
 func wirePad(b module.Box) wire.Pad {
 	var p wire.Pad
 	side := func(l module.Length, cells, px *int) {

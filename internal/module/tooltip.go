@@ -17,19 +17,19 @@ import (
 	"go.rockorager.dev/vaxis"
 )
 
-const (
-	DefaultTooltipDelay    = 250 * time.Millisecond
-	DefaultTooltipMaxWidth = 48
-)
+const DefaultTooltipDelay = 250 * time.Millisecond
 
-// DefaultTooltipPadding is a cell either side of the text.
-var DefaultTooltipPadding = Box{Left: Length{Value: 1}, Right: Length{Value: 1}}
+var (
+	DefaultTooltipMaxWidth = Width{Length: Length{Value: 48}}
+	// DefaultTooltipPadding is a cell either side of the text.
+	DefaultTooltipPadding = Box{Left: Length{Value: 1}, Right: Length{Value: 1}}
+)
 
 // TooltipSpec configures a floating hover tooltip on a module block or group.
 type TooltipSpec struct {
 	Format   *Format   `yaml:"format"`
 	Delay    *Duration `yaml:"delay"`
-	MaxWidth *int      `yaml:"max_width"`
+	MaxWidth *Width    `yaml:"max_width"`
 	Padding  *Box      `yaml:"padding"`
 	Fg       *Color    `yaml:"fg"`
 	Bg       *Color    `yaml:"bg"`
@@ -76,7 +76,7 @@ func (t *TooltipSpec) UnmarshalYAML(n ast.Node) error {
 	type rawTooltip struct {
 		Format   *Format   `yaml:"format"`
 		Delay    *Duration `yaml:"delay"`
-		MaxWidth *int      `yaml:"max_width"`
+		MaxWidth *Width    `yaml:"max_width"`
 		Padding  *Box      `yaml:"padding"`
 		Fg       *Color    `yaml:"fg"`
 		Bg       *Color    `yaml:"bg"`
@@ -99,9 +99,6 @@ func (t *TooltipSpec) UnmarshalYAML(n ast.Node) error {
 	}
 	if raw.Delay != nil && raw.Delay.Go() < 0 {
 		return fmt.Errorf("tooltip.delay cannot be negative")
-	}
-	if raw.MaxWidth != nil && *raw.MaxWidth < 1 {
-		return fmt.Errorf("tooltip.max_width must be at least 1, got %d", *raw.MaxWidth)
 	}
 	if raw.Padding != nil && raw.Padding.Negative() {
 		return fmt.Errorf("tooltip.padding cannot be negative")
@@ -135,7 +132,7 @@ type TooltipSpan struct {
 type TooltipContent struct {
 	Lines      [][]TooltipSpan
 	Delay      time.Duration
-	MaxWidth   int
+	MaxWidth   Width
 	Padding    Box
 	HasFg      bool
 	Fg         uint32
@@ -252,7 +249,7 @@ func RenderTooltip(spec *TooltipSpec, data P, vars map[string]string) (*TooltipC
 	if spec.Delay != nil {
 		out.Delay = spec.Delay.Go()
 	}
-	if spec.MaxWidth != nil {
+	if spec.MaxWidth != nil && *spec.MaxWidth != (Width{}) {
 		out.MaxWidth = *spec.MaxWidth
 	}
 	if spec.Padding != nil {

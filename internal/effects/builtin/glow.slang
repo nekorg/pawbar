@@ -1,9 +1,10 @@
 #language slang 2026
 import pawbar_v1;
 
-// soft underline along the bottom of the module, in the foreground colour
+// soft underline along the bottom of the module
 struct Params {
     [Default(1)] [Range(0, 1)] float amount;
+    float4 tint;
 };
 
 float4
@@ -19,7 +20,8 @@ draw(float4 color, Ctx c, Params p) {
     float line_k = lerp(0.55, 0.85, pr);
     float halo_k = lerp(0.14, 0.24, pr);
     float v = y < line ? line_k : halo_k * exp(-(y - line) / (c.size.y * 0.12));
+    float3 rgb = p.tint.a > 0.0 ? p.tint.rgb : c.fg.rgb;
     float k = p.amount * h * v * c.clip;
     // keep the backbuffer's alpha, it is premultiplied
-    return float4(lerp(color.rgb, c.fg.rgb * color.a, k), color.a);
+    return float4(lerp(color.rgb, rgb * color.a, k), color.a);
 }
