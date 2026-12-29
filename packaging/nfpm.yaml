@@ -17,6 +17,8 @@ contents:
     dst: /usr/bin/pawbar
     file_info:
       mode: 0755
+  - src: ./packaging/pawbar.1
+    dst: /usr/share/man/man1/pawbar.1
   - src: ./LICENSE
     dst: /usr/share/doc/pawbar/copyright
     packager: deb

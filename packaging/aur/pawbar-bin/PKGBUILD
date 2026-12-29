@@ -29,6 +29,7 @@ validpgpkeys=('E67627614BDDA9C01076F211F558B2A2512E1295')
 package() {
   cd "pawbar-v$pkgver-linux-$CARCH"
   install -Dm755 pawbar -t "$pkgdir/usr/bin/"
+  install -Dm644 pawbar.1 -t "$pkgdir/usr/share/man/man1/"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
   install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
   install -Dm644 pawbar.yaml -t "$pkgdir/usr/share/doc/$pkgname/examples/"

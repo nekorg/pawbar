@@ -78,7 +78,7 @@ sudo make install
 | Command | |
 |---|---|
 | `make PREFIX=~/.local install` | installs to `~/.local/bin` instead of `/usr/local/bin` |
-| `sudo make uninstall` | removes the binary, keeps `~/.config/pawbar` |
+| `sudo make uninstall` | removes the binary and the man page, keeps `~/.config/pawbar` |
 
 ## Nix
 

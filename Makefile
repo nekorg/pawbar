@@ -1,5 +1,6 @@
 PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
+MANDIR ?= $(PREFIX)/share/man
 TAGS ?= kittyonly,netgo
 VERSION ?= $(if $(wildcard .git),$(shell git describe --tags --match 'v*' --always 2>/dev/null),$(shell cat VERSION))
 GOLDFLAGS ?=
@@ -25,9 +26,10 @@ test: native
 install:
 	@[ -f pawbar ] || { echo "no pawbar binary, run make first" >&2; exit 1; }
 	install -Dm755 pawbar "$(DESTDIR)$(BINDIR)/pawbar"
+	install -Dm644 packaging/pawbar.1 "$(DESTDIR)$(MANDIR)/man1/pawbar.1"
 
 uninstall:
-	rm -f "$(DESTDIR)$(BINDIR)/pawbar"
+	rm -f "$(DESTDIR)$(BINDIR)/pawbar" "$(DESTDIR)$(MANDIR)/man1/pawbar.1"
 
 clean:
 	rm -rf pawbar dist

@@ -1,0 +1,209 @@
+.TH PAWBAR 1 "" pawbar "User Commands"
+.SH NAME
+pawbar \- status bar made of kitty windows
+.SH SYNOPSIS
+.B pawbar
+.RI [ command ]
+.RI [ flags ]
+.SH DESCRIPTION
+pawbar is a status bar for Wayland and X11. The bar, its menus and its tooltips are
+kitty windows, so
+.BR kitty (1)
+0.42.2 or newer has to be installed.
+.PP
+Without a command, pawbar starts the bar.
+.PP
+The config is described at
+.UR https://pawbar.codelif.in/docs/configuration
+.UE .
+.SH GLOBAL FLAGS
+These flags work with every command. The variable is used when the flag isn't given.
+.TP
+.BI \-\-config= PATH\fR,\ \fBPAWBAR_CONFIG
+The config file to use, see
+.BR FILES .
+.TP
+.BI \-\-log\-level= LEVEL\fR,\ \fBPAWBAR_LOG_LEVEL
+How much is logged:
+.BR trace ,
+.BR debug ,
+.B info
+(default),
+.B warn
+or
+.BR error .
+.TP
+.BI \-\-kitty\-cmd= PATH\fR,\ \fBPAWBAR_KITTY_CMD
+The kitty binary to use, instead of
+.B bar.kitty.command
+in the config.
+.TP
+.BI \-\-kitty\-persist= MODE\fR,\ \fBPAWBAR_KITTY_PERSIST
+Turns persist support, which stateful effects need,
+.B on
+or
+.BR off .
+The default,
+.BR auto ,
+depends on the version of kitty.
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.BR \-h ,\  \-\-help
+Print the help of pawbar or of the command, and exit.
+.SH COMMANDS
+.SS run
+Start a bar on every monitor selected by
+.B bar.outputs
+in the config. The flags also work without the command. Only one pawbar can run in a
+desktop session.
+.TP
+.BR \-\-strict ,\  PAWBAR_STRICT=true
+Don't start if the config has errors.
+.TP
+.BI \-\-output= NAME\fR,\ \fBPAWBAR_OUTPUT
+Show the bar on this monitor and ignore
+.BR bar.outputs .
+Several monitors are separated by commas, or the flag is repeated.
+.B all
+selects every monitor,
+.B none
+exits right away.
+.TP
+.BR \-\-exit\-without\-monitors ,\  PAWBAR_EXIT_WITHOUT_MONITORS=true
+Exit when no monitor is left, instead of waiting for one.
+.SS config check
+Print every error in the config with its line and column, and exit with 1 if there are any.
+Problems with plugins, slangc or the version of kitty are printed too, but don't change the
+exit status.
+.SS config resolved
+Print the options, style, priority and mouse bindings of every module, after the defaults,
+the theme and the entry in the config are merged.
+.TP
+.BI \-\-output= NAME
+Print the bar of this monitor, with its
+.B outputs
+section applied.
+.SS config defaults \fR[\fIMODULE\fR ...]
+List every module, or print the defaults of the named ones as YAML.
+.SS plugin add \fISOURCE
+Install a plugin, without running anything from it. This needs
+.BR git (1).
+.I SOURCE
+is
+.I author/project
+on GitHub, or any URL that git can clone. With
+.BI @ VERSION
+at the end, a tag or a full commit hash, the plugin stays on that version.
+.SS plugin list
+List every plugin with its version and where it came from, and the plugins that can't run.
+.SS plugin update \fR[\fINAME\fR ...]
+Update the named plugins to their newest version, or all of them. Plugins with edited files
+and plugins installed with
+.BI @ VERSION
+are left alone.
+.SS plugin remove \fINAME
+Delete a plugin that was installed with
+.BR "plugin add" .
+If its files were changed, it asks first.
+.SS plugin run \fIDIR
+Run the plugin in a folder in the terminal, without a bar, and print every message between
+pawbar and the plugin.
+.TP
+.BI \-o\  NAME=VALUE\fR,\ \fB\-\-option= NAME=VALUE
+Set an option of the plugin, as in the config. Can be repeated.
+.SS shaders warmup
+Compile the effects used in the config and fill kitty's shader cache, so the next start of the
+bar is faster.
+.TP
+.B \-\-all
+Also compile the effects that aren't used in the config.
+.TP
+.B \-\-no\-kitty
+Don't fill kitty's shader cache.
+.SS version
+Print the version of pawbar and of the kitty it uses, and which features work with this kitty.
+.SH ENVIRONMENT
+The variables of the flags are listed with the flags.
+.TP
+.B SLANGC
+The slangc command used to compile effects, can include arguments.
+.TP
+.B KITTY_CONFIG_DIRECTORY
+The folder with
+.IR kitty.conf ,
+same as for kitty itself.
+.TP
+.BR XDG_CONFIG_HOME ,\  XDG_CACHE_HOME ,\  XDG_STATE_HOME ,\  XDG_DATA_HOME
+Used instead of
+.IR \(ti/.config ,
+.IR \(ti/.cache ,
+.I \(ti/.local/state
+and
+.I \(ti/.local/share
+for the paths in
+.BR FILES .
+.TP
+.B XDG_DATA_DIRS
+More folders with plugins, usually from packages.
+.SH FILES
+.TP
+.I \(ti/.config/pawbar/pawbar.yaml
+The config. If
+.B XDG_CONFIG_HOME
+is set, that folder is searched first. If there is no config in either, the first start writes an
+example there.
+.B \-\-config
+never creates a file.
+.TP
+.I \(ti/.config/pawbar/effects/
+Your own effects.
+.TP
+.I \(ti/.config/pawbar/plugins/
+Your own plugins.
+.TP
+.I \(ti/.local/share/pawbar/plugins/
+Plugins installed with
+.BR "plugin add" .
+.TP
+.I \(ti/.cache/pawbar/
+Compiled effects and the font index.
+.TP
+.I \(ti/.local/state/pawbar/pawbar.log
+The log. When it's larger than 1 MiB at startup, it's renamed to
+.IR pawbar.log.old .
+.SH EXIT STATUS
+.TP
+.B 0
+The command succeeded.
+.TP
+.B 1
+The command failed,
+.B config check
+found errors, or
+.B plugin run
+found an error in the plugin.
+.TP
+.B 2
+The command line is wrong, for example an unknown flag.
+.SH EXAMPLES
+.TP
+.B pawbar \-\-output=DP\-1,HDMI\-A\-1
+Start the bar on two monitors.
+.TP
+.B pawbar config defaults ws clock
+Print the defaults of two modules, which can be copied into the config.
+.TP
+.B pawbar plugin run ./pomodoro \-o work=10s
+Test a plugin with an option set.
+.SH BUGS
+Report bugs at
+.UR https://github.com/nekorg/pawbar/issues
+.UE .
+.SH SEE ALSO
+.BR kitty (1)
+.PP
+The full documentation is at
+.UR https://pawbar.codelif.in/docs/
+.UE .
