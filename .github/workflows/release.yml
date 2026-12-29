@@ -55,6 +55,8 @@ jobs:
             x86_64) a=x86_64 sum=494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15 ;;
             aarch64) a=arm64 sum=c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde ;;
           esac
+          # in the checkout it marks the build as dirty
+          cd "$RUNNER_TEMP"
           f=nfpm_${NFPM}_Linux_$a.tar.gz
           curl -fsSLO "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/$f"
           echo "$sum  $f" | sha256sum -c
