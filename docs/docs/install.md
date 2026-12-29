@@ -62,7 +62,7 @@ tar xf pawbar-$V-linux-$A.tar.gz
 sudo install pawbar-$V-linux-$A/pawbar /usr/local/bin/
 ```
 
-The tarball also has an example `pawbar.yaml`.
+The tarball also has the man page and the [example configs](/docs/examples).
 
 ## From source
 

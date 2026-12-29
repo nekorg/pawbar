@@ -81,7 +81,7 @@ build() {
 	# go.mod alone, a local go.work is ignored
 	GOWORK=off make pawbar VERSION="$version" GOLDFLAGS="-s -w"
 	rm -rf dist && mkdir -p "dist/$name"
-	cp pawbar LICENSE README.md docs/examples/pawbar.yaml packaging/pawbar.1 packaging/THIRD-PARTY-LICENSES "dist/$name/"
+	cp -r pawbar LICENSE README.md docs/examples packaging/pawbar.1 packaging/THIRD-PARTY-LICENSES "dist/$name/"
 	tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$name"
 	rm -r "dist/$name"
 	for f in deb rpm; do

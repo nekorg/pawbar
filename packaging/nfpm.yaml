@@ -33,8 +33,9 @@ contents:
     dst: /usr/share/licenses/pawbar/THIRD-PARTY-LICENSES
     type: license
     packager: rpm
-  - src: ./docs/examples/pawbar.yaml
-    dst: /usr/share/doc/pawbar/examples/pawbar.yaml
+  - src: ./docs/examples
+    dst: /usr/share/doc/pawbar/examples
+    type: tree
 
 # freetype, fontconfig and harfbuzz are dlopened, nothing would find them on its own
 overrides:

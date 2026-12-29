@@ -48,5 +48,5 @@ package() {
   make DESTDIR="$pkgdir" PREFIX=/usr install
   install -Dm644 LICENSE packaging/THIRD-PARTY-LICENSES -t "$pkgdir/usr/share/licenses/$pkgname/"
   install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
-  install -Dm644 docs/examples/pawbar.yaml -t "$pkgdir/usr/share/doc/$pkgname/examples/"
+  cp -r --no-preserve=ownership docs/examples "$pkgdir/usr/share/doc/$pkgname/"
 }

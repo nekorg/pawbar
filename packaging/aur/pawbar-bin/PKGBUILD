@@ -32,5 +32,5 @@ package() {
   install -Dm644 pawbar.1 -t "$pkgdir/usr/share/man/man1/"
   install -Dm644 LICENSE THIRD-PARTY-LICENSES -t "$pkgdir/usr/share/licenses/$pkgname/"
   install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
-  install -Dm644 pawbar.yaml -t "$pkgdir/usr/share/doc/$pkgname/examples/"
+  cp -r --no-preserve=ownership examples "$pkgdir/usr/share/doc/$pkgname/"
 }

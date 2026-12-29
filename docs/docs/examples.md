@@ -1,7 +1,8 @@
 # Examples
 
-Here are some example configs. To try one, download its folder and run
-`pawbar --config=FOLDER/pawbar.yaml`.
+Here are some example configs. Packages install them to `/usr/share/doc/pawbar/examples`, or
+to `/usr/share/doc/pawbar-bin/examples` for the `pawbar-bin` package. To try one, run
+`pawbar --config=FOLDER/pawbar.yaml` with its folder.
 
 All except Kovid need [effects](/docs/effects#enabling). Phosphor and Tidepool also need
 [persist support](/docs/effects#persist-support), and their constant animation
