@@ -38,6 +38,7 @@ type runCmd struct {
 func (c *runCmd) Run() error {
 	return exit(app.Run(app.Options{
 		ConfigPath:          configPath(),
+		Example:             exampleConfig(),
 		LogLevel:            logLevel,
 		Outputs:             outputList(c.Output).sel(),
 		ExitWithoutMonitors: c.ExitWithoutMonitors,
@@ -91,14 +92,17 @@ func exit(code int) error {
 // state the commands read once the command line is parsed
 var (
 	cfgFlag  string
+	example  []byte
 	logLevel = zerolog.InfoLevel
 )
 
 // kongExit unwinds out of kong when it wants to exit (after --help).
 type kongExit int
 
-// Pawbar parses the command line and runs the chosen command.
-func Pawbar() {
+// Pawbar parses the command line and runs the chosen command. exampleYAML is
+// the config a first start writes.
+func Pawbar(exampleYAML []byte) {
+	example = exampleYAML
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 

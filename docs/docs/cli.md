@@ -202,7 +202,7 @@ The variables of the flags are listed with the flags above. pawbar also reads th
 |---|---|
 | `SLANGC` | the `slangc` command used to compile effects, can include arguments |
 | `KITTY_CONFIG_DIRECTORY` | the folder with `kitty.conf`, same as for kitty itself |
-| `XDG_CONFIG_HOME` | used instead of `~/.config`, for `pawbar/pawbar.yaml` and `kitty/kitty.conf` |
+| `XDG_CONFIG_HOME` | used instead of `~/.config`, for `pawbar/pawbar.yaml` and `kitty/kitty.conf`. If it has no `pawbar.yaml`, the one in `~/.config` is used |
 | `XDG_CACHE_HOME` | used instead of `~/.cache`, for compiled effects |
 | `XDG_STATE_HOME` | used instead of `~/.local/state`, for the log |
 | `XDG_DATA_HOME` | used instead of `~/.local/share`, for installed plugins |

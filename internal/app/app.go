@@ -23,7 +23,9 @@ import (
 // Options is what the command line decides about a run.
 type Options struct {
 	ConfigPath string
-	LogLevel   zerolog.Level
+	// Example is written to ConfigPath when nothing is there, nil for never.
+	Example  []byte
+	LogLevel zerolog.Level
 	// Outputs overrides bar.outputs, nil when the config decides.
 	Outputs             *config.OutputSel
 	ExitWithoutMonitors bool
@@ -44,6 +46,12 @@ func Run(o Options) int {
 	defer func() { _ = lock.Close() }()
 
 	log := logging.Setup(os.Stderr, o.LogLevel)
+
+	if wrote, err := writeExample(o.ConfigPath, o.Example); err != nil {
+		log.Warn().Msgf("config: can't write the example: %v", err)
+	} else if wrote {
+		log.Info().Msgf("config: none found, wrote the example to %s", o.ConfigPath)
+	}
 
 	// The supervisor needs the bar-global settings even when --output
 	// pins the selection: how many kitty processes to run is in there too.

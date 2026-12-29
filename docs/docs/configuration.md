@@ -1,9 +1,13 @@
 # Configuration
 
 pawbar is configured with a YAML file at `~/.config/pawbar/pawbar.yaml`. If
-`XDG_CONFIG_HOME` is set, it's looked up there instead of in `~/.config`. The
-`--config` flag and the `PAWBAR_CONFIG` environment variable both take a path to
-a different file.
+`XDG_CONFIG_HOME` is set, it's looked up there first, then in `~/.config`. If
+neither has one, pawbar writes the
+[example config](https://github.com/nekorg/pawbar/blob/main/docs/examples/pawbar.yaml)
+there when the bar starts, to `XDG_CONFIG_HOME` if that is set.
+
+The `--config` flag and the `PAWBAR_CONFIG` environment variable both take a path to
+a different file. That file is never created.
 
 ## Sections
 
@@ -222,8 +226,8 @@ right:
       id: keep
 ```
 
-Hot reload needs the config's directory to exist when pawbar starts. If it's
-created later, pawbar has to be restarted once.
+With `--config`, hot reload needs the config's directory to exist when pawbar starts.
+If it's created later, pawbar has to be restarted once.
 
 ## Reusing parts
 

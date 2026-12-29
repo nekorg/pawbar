@@ -154,8 +154,9 @@ Options under `programs.pawbar`:
 | `systemd.enable` | `false` | user service that starts pawbar with the session |
 | `systemd.target` | `"graphical-session.target"` | target that starts and stops the service |
 
-- With `settings` empty, no file is written, and a hand-written `pawbar.yaml`
-  stays in place.
+- With `settings` empty, home-manager writes no file, and a hand-written `pawbar.yaml`
+  stays in place. pawbar writes the example config if there is none, so delete that file
+  before you fill in `settings`.
 - `home-manager switch` hot reloads the bar.
 - [Effects](/docs/effects) need `pkgs.shader-slang` in `home.packages`.
 - The service looks for kitty on the systemd user manager's `PATH`. Outside

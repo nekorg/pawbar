@@ -43,15 +43,35 @@ func (o outputList) sel() *config.OutputSel {
 	return s
 }
 
+// configPath is the config in use, or where a first start puts one.
 func configPath() string {
 	if cfgFlag != "" {
 		return cfgFlag
 	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir = filepath.Join(os.Getenv("HOME"), ".config")
+	home := filepath.Join(os.Getenv("HOME"), ".config", "pawbar", "pawbar.yaml")
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if !filepath.IsAbs(dir) {
+		return home
 	}
-	return filepath.Join(dir, "pawbar", "pawbar.yaml")
+	xdg := filepath.Join(dir, "pawbar", "pawbar.yaml")
+	if !exists(xdg) && exists(home) {
+		return home
+	}
+	return xdg
+}
+
+// a dangling symlink counts, someone put it there.
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+// exampleConfig is nil with --config, a typo in it must not create files.
+func exampleConfig() []byte {
+	if cfgFlag != "" {
+		return nil
+	}
+	return example
 }
 
 // checkConfig validates the config and reports every issue; exit status 1

@@ -69,7 +69,7 @@ tarballs.
 x86_64 and aarch64 binaries for glibc 2.35+ live on the
 [releases page](https://github.com/nekorg/pawbar/releases/latest), next to
 checksums, a signature and build attestations. grab the tarball for your
-arch, put `pawbar` on your PATH and copy `pawbar.yaml` to `~/.config/pawbar/`.
+arch and put `pawbar` on your PATH.
 
 ### build
 
@@ -80,9 +80,9 @@ won't apologize.
 git clone https://github.com/nekorg/pawbar.git
 cd pawbar
 make && sudo make install
-mkdir -p ~/.config/pawbar && cp -n docs/examples/pawbar.yaml ~/.config/pawbar/
 ```
 
-then put `pawbar` in your autostart.
+then put `pawbar` in your autostart. the first start writes an example config to
+`~/.config/pawbar/pawbar.yaml` if you don't have one.
 
 PRs and issues welcome.

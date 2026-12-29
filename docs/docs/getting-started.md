@@ -32,7 +32,8 @@ optional dependencies and signatures.
 
 ## A minimal config
 
-`~/.config/pawbar/pawbar.yaml`:
+The first start writes an example config to `~/.config/pawbar/pawbar.yaml` if there is
+none. This one is shorter:
 
 ```yaml
 left:
@@ -56,10 +57,6 @@ right:
 | | click | mute |
 | | right click | output menu |
 | `clock` | right click | calendar |
-
-::: warning
-Hot reload needs `~/.config/pawbar/` to exist when pawbar starts.
-:::
 
 ## Overriding defaults
 
