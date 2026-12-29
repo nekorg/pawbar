@@ -15,11 +15,6 @@ jobs:
         # kitty's own binaries build on 22.04, so its glibc 2.35 is the floor
         os: [ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,13 +62,6 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: scripts/release.sh build
 
-      - name: Attest
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: |
-            dist/pawbar-*
-            dist/pawbar_*
-
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -84,8 +72,13 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-24.04
+    # holds the two keys
+    environment: release
     permissions:
       contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,27 +99,56 @@ jobs:
           mv dist/*/pawbar-* dist/*/pawbar_* out/
           cd out && sha256sum -c SHA256SUMS
 
-      - name: Previous tag
-        id: prev
+      - name: Sign
+        env:
+          GPG_KEY: ${{ secrets.GPG_KEY }}
+        run: |
+          gpg --batch --import <<< "$GPG_KEY"
+          key=$(gpg -K --with-colons | awk -F: '$1 == "ssb" && $15 == "+" { print $5 "!"; exit }')
+          [ -n "$key" ] || { echo "::error::GPG_KEY has no signing subkey"; exit 1; }
+          echo "SIGNKEY=$key" >> "$GITHUB_ENV"
+          command -v rpmsign || { sudo apt-get update && sudo apt-get install -y rpm; }
+          SIGNKEY=$key scripts/release.sh sign out
+
+      - name: Attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            out/*.tar.gz
+            out/*.deb
+            out/*.rpm
+
+      - name: Check for notes
+        id: notes
         env:
           TAG: ${{ github.ref_name }}
-        run: echo "tag=$(git describe --tags --match 'v*' --abbrev=0 "$TAG^" 2>/dev/null)" >> "$GITHUB_OUTPUT"
+        run: if [ -f "packaging/notes/$TAG.md" ]; then cp "packaging/notes/$TAG.md" notes.md; else echo "generate=1" >> "$GITHUB_OUTPUT"; fi
 
-      # the first release has no range to log, its notes are written by hand
-      - name: Placeholder notes
-        if: steps.prev.outputs.tag == ''
-        run: echo "write me" > notes.md
-
-      - name: Notes
-        if: steps.prev.outputs.tag != ''
+      - name: Generate notes
+        if: steps.notes.outputs.generate
         uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
         with:
           args: --latest --strip header
         env:
           OUTPUT: notes.md
 
-      - name: Draft release
+      # a second run after a failed aur push finds the release in place
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file notes.md -R "$GITHUB_REPOSITORY" out/*
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md -R "$GITHUB_REPOSITORY" out/*
+
+      - name: AUR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+          GIT_SSH_COMMAND: ssh -i ~/.ssh/aur -o IdentitiesOnly=yes
+        run: |
+          mkdir -p -m 700 ~/.ssh
+          (umask 077 && echo "$AUR_SSH_KEY" > ~/.ssh/aur)
+          echo "aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN" >> ~/.ssh/known_hosts
+          scripts/release.sh aur "$TAG"

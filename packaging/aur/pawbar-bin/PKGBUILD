@@ -22,8 +22,9 @@ conflicts=('pawbar')
 options=('!strip' '!debug')
 source_x86_64=("$url/releases/download/v$pkgver/pawbar-v$pkgver-linux-x86_64.tar.gz"{,.asc})
 source_aarch64=("$url/releases/download/v$pkgver/pawbar-v$pkgver-linux-aarch64.tar.gz"{,.asc})
-sha256sums_x86_64=('ec2826a3dedbdd58892ee916ed76e7ccf1f335ea794c30e44522ef6da2a5e228' 'SKIP')
-sha256sums_aarch64=('764fe77462c01610335c072f79b6b857617149c9a3ec8061bffa727f6a550e5d' 'SKIP')
+# scripts/release.sh fills these in on the aur
+sha256sums_x86_64=('SKIP' 'SKIP')
+sha256sums_aarch64=('SKIP' 'SKIP')
 validpgpkeys=('E67627614BDDA9C01076F211F558B2A2512E1295')
 
 package() {

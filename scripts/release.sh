@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # the release steps, in order:
-#   bump vX.Y.Z    write VERSION, the spec's version and the licenses, then commit, tag and push by hand
-#   build          tarball, deb and rpm in dist/, ci runs this on the tag
-#   sign vX.Y.Z    check and sign the draft release ci made
-#   aur vX.Y.Z     stage the aur commits in dist/aur, pushing is up to you
+#   bump vX.Y.Z    write the version everywhere and the licenses, then commit, tag and push by hand
+# ci runs the rest on the tag:
+#   build          tarball, deb and rpm in dist/
+#   sign DIR       sign the files in DIR and write SHA256SUMS
+#   aur vX.Y.Z     push both packages to the aur, the release has to be public
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 key=${SIGNKEY:-808E666A17023046!}
 cmd=${1:-} tag=${2:-}
 case $cmd in
-bump | sign | aur) [[ $tag == v[0-9]* ]] || { echo "usage: $0 $cmd vX.Y.Z" >&2; exit 1; } ;;
+bump | aur) [[ $tag == v[0-9]* ]] || { echo "usage: $0 $cmd vX.Y.Z" >&2; exit 1; } ;;
 esac
 
 # the license texts of everything linked into the binary, same texts once
@@ -90,41 +91,53 @@ build() {
 	(cd dist && sha256sum pawbar* >SHA256SUMS)
 }
 
-# the signed rpms no longer match their attestations, those cover what ci built
 sign() {
-	local repo f
-	rm -rf dist/sign && mkdir -p dist/sign
-	gh release download "$tag" -D dist/sign
-	repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
-	cd dist/sign
-	sha256sum -c SHA256SUMS
-	for f in pawbar*.tar.gz pawbar*.deb pawbar*.rpm; do gh attestation verify "$f" --repo "$repo" >/dev/null; done
-	# newer rpms refuse unsigned packages
-	rpmsign --addsign --define "_openpgp_sign_id $key" pawbar-*.rpm >/dev/null
+	local f
+	cd "$tag"
+	# newer rpms refuse unsigned packages, ubuntu's rpmsign needs the last two defines
+	rpmsign --addsign --define "_openpgp_sign_id $key" --define "_gpg_name $key" \
+		--define "__gpg $(command -v gpg)" pawbar-*.rpm >/dev/null
 	sha256sum pawbar*.tar.gz pawbar*.deb pawbar*.rpm >SHA256SUMS
 	for f in SHA256SUMS pawbar-*.tar.gz; do gpg -u "$key" --yes --armor --detach-sign -o "$f.asc" "$f"; done
-	gh release upload "$tag" SHA256SUMS ./*.asc pawbar-*.rpm --clobber
+}
+
+srcinfo() {
+	if command -v makepkg >/dev/null; then
+		(cd "$1" && makepkg --printsrcinfo)
+	else
+		# makepkg wants a writable folder and no root
+		docker run --rm -v "$PWD/$1:/p:ro" -w /tmp archlinux:base-devel \
+			sh -c 'cp /p/PKGBUILD . && runuser -u nobody -- makepkg --printsrcinfo'
+	fi
 }
 
 aur() {
 	local ver=${tag#v} sums a h p d
 	sums=$(gh release download "$tag" -p SHA256SUMS -O -)
-	for a in x86_64 aarch64; do
-		h=$(awk -v f="pawbar-$tag-linux-$a.tar.gz" '$2 == f { print $1 }' <<<"$sums")
-		[[ $h ]] || { echo "no $a tarball in SHA256SUMS" >&2; exit 1; }
-		sed -i "s/^sha256sums_$a=.*/sha256sums_$a=('$h' 'SKIP')/" packaging/aur/pawbar-bin/PKGBUILD
-	done
 	for p in pawbar pawbar-bin; do
-		sed -i "s/^pkgver=.*/pkgver=$ver/; s/^pkgrel=.*/pkgrel=1/" packaging/aur/$p/PKGBUILD
-		(cd packaging/aur/$p && makepkg --printsrcinfo >.SRCINFO)
 		d=dist/aur/$p
 		rm -rf $d
 		git clone -q "ssh://aur@aur.archlinux.org/$p.git" $d
 		git -C $d checkout -q -B master
-		cp packaging/aur/$p/{PKGBUILD,.SRCINFO} $d/
+		cp packaging/aur/$p/PKGBUILD $d/
+		grep -qx "pkgver=$ver" $d/PKGBUILD || { echo "$p is not at $ver, run bump" >&2; exit 1; }
+		if [[ $p == pawbar-bin ]]; then
+			for a in x86_64 aarch64; do
+				h=$(awk -v f="pawbar-$tag-linux-$a.tar.gz" '$2 == f { print $1 }' <<<"$sums")
+				[[ $h ]] || { echo "no $a tarball in SHA256SUMS" >&2; exit 1; }
+				sed -i "s/^sha256sums_$a=.*/sha256sums_$a=('$h' 'SKIP')/" $d/PKGBUILD
+			done
+		fi
+		srcinfo $d >dist/aur/$p.SRCINFO
+		mv dist/aur/$p.SRCINFO $d/.SRCINFO
 		git -C $d add PKGBUILD .SRCINFO
+		git -C $d diff --cached --quiet && { echo "$p is already at $ver"; continue; }
+		# ci has no git identity, keep the one from the last commit
+		git -C $d config user.name >/dev/null || git -C $d config user.name "$(git -C $d log -1 --format=%an)"
+		git -C $d config user.email >/dev/null || git -C $d config user.email "$(git -C $d log -1 --format=%ae)"
 		git -C $d commit -q -S"$key" -m "chore: update to $ver"
-		echo "staged $d, push with: git -C $d push origin master"
+		git -C $d push -q origin master
+		echo "pushed $p $ver"
 	done
 }
 
@@ -132,8 +145,10 @@ case $cmd in
 bump)
 	echo "$tag" >VERSION
 	sed -i "s/^\(Version: *\).*/\1${tag#v}/" packaging/rpm/pawbar.spec
+	sed -i "s/^pkgver=.*/pkgver=${tag#v}/; s/^pkgrel=.*/pkgrel=1/" packaging/aur/*/PKGBUILD
 	licenses
+	[[ -f packaging/notes/$tag.md ]] || echo "no packaging/notes/$tag.md, the notes will be made from the commits"
 	;;
 build | sign | aur) $cmd ;;
-*) sed -n '2,6s/^# //p' "$0" >&2; exit 1 ;;
+*) sed -n '2,7s/^# //p' "$0" >&2; exit 1 ;;
 esac
