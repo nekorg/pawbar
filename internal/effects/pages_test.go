@@ -3,6 +3,7 @@ package effects
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -152,6 +153,7 @@ func TestEncodeSpillsBulkToStore(t *testing.T) {
 	n := encodeWith(enc, []Entry{{X0: 0, X1: 50, Params: big}, {X0: 50, X1: 100, Params: tiny}}, dataOff,
 		func(o *owner, off int, data []byte) (int, bool) { return bp.put(st, o, off, data) },
 		bp.drop,
+		func(Params, int) { t.Error("spilled data counted as lost") },
 	)
 	if n != 2 {
 		t.Fatalf("encoded %d, want 2", n)
@@ -178,5 +180,90 @@ func TestEncodeSpillsBulkToStore(t *testing.T) {
 	b1Len := int(binary.BigEndian.Uint16(raw[p1+2:]))
 	if b1Len != len(tinyData) || !bytes.Equal(raw[b1Off:b1Off+b1Len], tinyData) {
 		t.Fatalf("tiny bulk inline: off=%d len=%d bytes=%x", b1Off, b1Len, raw[b1Off:b1Off+b1Len])
+	}
+}
+
+// a kitty that draws nothing for a while still ends up with every page
+func TestResendReachesEveryPage(t *testing.T) {
+	st, err := shader.NewStore(shader.StoreLayout{Width: 400, Height: 24, PageTexels: 32, FieldBase: fieldBytes, MaxPages: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, data := make([]byte, st.FieldBytes()), make([]byte, st.PageBytes())
+	var r resend
+	now := time.Unix(100, 0)
+	step := func(shown, changed bool) (page int, more bool) {
+		r.before(st, now, shown, changed)
+		if err := st.Encode(now, fields, data); err != nil {
+			t.Fatal(err)
+		}
+		more = r.after(st, now)
+		now = now.Add(16 * time.Millisecond)
+		return int(fields[8]), more
+	}
+	// the first send, all of it missed
+	step(true, true)
+	for _, ok := st.Next(now); ok; _, ok = st.Next(now) {
+		step(true, false)
+	}
+	for _, gap := range []time.Duration{resendFirst, 2 * resendFirst, 4 * resendFirst, 8 * resendFirst, resendMax, resendMax} {
+		if d := r.at.Sub(now); d <= 0 || d > gap {
+			t.Fatalf("next round in %v, want up to %v", d, gap)
+		}
+		now = r.at
+		seen := map[int]bool{}
+		more := true
+		for n := 0; more; n++ {
+			if n > 200 {
+				t.Fatal("the round does not end")
+			}
+			var p int
+			p, more = step(true, false)
+			seen[p] = true
+		}
+		if len(seen) != st.Pages() {
+			t.Errorf("round showed %d of %d pages", len(seen), st.Pages())
+		}
+		if _, ok := st.Next(now); ok {
+			t.Error("the store wants frames between rounds")
+		}
+	}
+
+	// new data does not wait for a round
+	now = r.at
+	step(true, false)
+	if err := st.Write(5*st.PageBytes(), []byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	for n := 0; ; n++ {
+		if p, _ := step(true, n == 0); p == 5 {
+			break
+		}
+		if n > 3 {
+			t.Fatal("new data waited behind the repeats")
+		}
+	}
+	if step(false, false); !r.at.IsZero() {
+		t.Error("still due with nothing on screen")
+	}
+}
+
+func TestEncodeReportsLostBulk(t *testing.T) {
+	d := Decl{Params: []Param{{Name: "b", Kind: Bulk, N: 1, Max: 4096}}}
+	s := newSet([]loaded{{Effect{Name: "small"}, d}, {Effect{Name: "big"}, d}}, nil)
+	enc, err := shader.NewEncoder(make([]byte, 120*3), fieldBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	small, _ := s.New("small")
+	_ = small.SetBulk("b", make([]byte, 40))
+	big, _ := s.New("big")
+	_ = big.SetBulk("b", make([]byte, 500))
+	var got []string
+	encodeWith(enc, []Entry{{X1: 50, Params: small}, {X0: 50, X1: 100, Params: big}}, 0, nil, nil, func(p Params, n int) {
+		got = append(got, fmt.Sprintf("%s %d", p.Name(), n))
+	})
+	if len(got) != 1 || got[0] != "big 500" {
+		t.Errorf("lost %q, want only the big one", got)
 	}
 }

@@ -3,6 +3,7 @@
 package effects
 
 import (
+	"bytes"
 	"image"
 	"image/png"
 	"io"
@@ -221,7 +222,7 @@ func child(dir string) error {
 		big[6200] = 255
 		_ = bigbulk.SetBulk("data", big)
 	}
-	last := ""
+	last, again := "", false
 	for {
 		b, _ := os.ReadFile(filepath.Join(dir, "cmd"))
 		cmd := strings.TrimSpace(string(b))
@@ -231,6 +232,11 @@ func child(dir string) error {
 		// a command's set happens once, when it shows up
 		fresh := cmd != last
 		last = cmd
+		// draws like the bar does, only when there is a reason to
+		if due := painter.Due(); strings.HasPrefix(cmd, "pages:") && !fresh && !again && (due.IsZero() || time.Now().Before(due)) {
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
 		win := vx.Window()
 		win.Clear()
 		win.Print(vaxis.Segment{Text: strings.Repeat("pawbar effects ", 20)})
@@ -254,6 +260,14 @@ func child(dir string) error {
 			fx = append(fx, Entry{X0: 0, X1: 800, Params: counter.Snapshot()})
 		case "trail":
 			fx = append(fx, Entry{X0: 800, X1: 1600, Params: trail})
+		case "pages":
+			if fresh {
+				// every page changes, kitty still draws the first and the last one
+				big := bytes.Repeat([]byte{arg[0]}, 7000)
+				big[6000+100*int(arg[0]-'0')] = 255
+				_ = bigbulk.SetBulk("data", big)
+			}
+			fx = append(fx, Entry{X0: 0, X1: 400, Params: bigbulk})
 		case "bigbulk":
 			fx = append(fx, Entry{X0: 0, X1: 400, Params: bigbulk})
 		case "bg":
@@ -282,7 +296,7 @@ func child(dir string) error {
 			fx = append(fx, Entry{X0: 0, X1: 600, State: st, Params: pxtest})
 			fx = append(fx, Entry{X0: 1000, X1: 1600, Params: trail})
 		}
-		painter.Draw(fx)
+		again = painter.Draw(fx)
 		vx.Render()
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -688,5 +702,52 @@ func TestPagesAndPixelsInKitty(t *testing.T) {
 	if s := sum(released); s == 0 {
 		t.Errorf("history outside [Pixels] rect was blank")
 	}
+	h.send("quit")
+}
+
+// pages kitty never drew get there anyway, at a slow start and after the
+// screen was off
+func TestPagesAreSentAgainInKitty(t *testing.T) {
+	h := startPanel(t, []Effect{{Name: "bigbulk", File: "bigbulk.slang", Source: []byte(pagedBulkSrc)}}, true)
+	wait := func(what string, column int, limit time.Duration) {
+		t.Helper()
+		start := time.Now()
+		for {
+			r, g, b := pixel(h.shot("pages"), column*100+50, 20)
+			if b > 200 && r < 40 && g < 40 {
+				t.Logf("%s: %.1fs", what, time.Since(start).Seconds())
+				return
+			}
+			if time.Since(start) > limit {
+				t.Fatalf("%s: the data never arrived", what)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	power := func(state string) {
+		t.Helper()
+		var rt string
+		for _, e := range h.env {
+			if v, ok := strings.CutPrefix(e, "XDG_RUNTIME_DIR="); ok {
+				rt = v
+			}
+		}
+		socks, _ := filepath.Glob(filepath.Join(rt, "sway-ipc.*"))
+		if len(socks) == 0 {
+			t.Fatal("no sway socket")
+		}
+		if out, err := exec.Command("swaymsg", "-s", socks[0], "output HEADLESS-1 power "+state).CombinedOutput(); err != nil {
+			t.Fatalf("swaymsg: %v: %s", err, out)
+		}
+	}
+	h.send("pages:0")
+	wait("start", 0, 6*time.Second)
+	power("off")
+	time.Sleep(500 * time.Millisecond)
+	h.send("pages:2")
+	time.Sleep(4 * time.Second)
+	power("on")
+	time.Sleep(300 * time.Millisecond)
+	wait("screen on", 2, 15*time.Second)
 	h.send("quit")
 }

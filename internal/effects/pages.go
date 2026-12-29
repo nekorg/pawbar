@@ -1,6 +1,7 @@
 package effects
 
 import (
+	"bytes"
 	"weak"
 
 	"github.com/nekorg/katnip/shader"
@@ -14,6 +15,7 @@ type bulkKey struct {
 type bulkAlloc struct {
 	start int
 	pages int
+	fresh bool
 }
 
 // bulkPages hands out contiguous store pages for Bulk parameters that do not
@@ -22,6 +24,8 @@ type bulkPages struct {
 	allocs    map[bulkKey]*bulkAlloc
 	used      []bool
 	pageBytes int
+	// what put saw since the last frame, for resend
+	shown, changed bool
 }
 
 func (p *bulkPages) reset(pages, pageBytes int) {
@@ -88,7 +92,7 @@ func (p *bulkPages) put(st *shader.Store, o *owner, paramOff int, data []byte) (
 		if start < 0 {
 			return 0, false
 		}
-		a = &bulkAlloc{start: start, pages: need}
+		a = &bulkAlloc{start: start, pages: need, fresh: true}
 		p.allocs[k] = a
 	case a.pages < need:
 		p.release(a)
@@ -97,7 +101,7 @@ func (p *bulkPages) put(st *shader.Store, o *owner, paramOff int, data []byte) (
 			delete(p.allocs, k)
 			return 0, false
 		}
-		a.start, a.pages = start, need
+		a.start, a.pages, a.fresh = start, need, true
 	case a.pages > need:
 		for i := need; i < a.pages; i++ {
 			p.used[a.start+i] = false
@@ -108,8 +112,11 @@ func (p *bulkPages) put(st *shader.Store, o *owner, paramOff int, data []byte) (
 	if off > 0xffff {
 		return 0, false
 	}
+	fresh := a.fresh || off+len(data) > st.BulkBytes() || !bytes.Equal(st.Bytes()[off:off+len(data)], data)
 	if err := st.Write(off, data); err != nil {
 		return 0, false
 	}
+	a.fresh = false
+	p.shown, p.changed = true, p.changed || fresh
 	return off, true
 }

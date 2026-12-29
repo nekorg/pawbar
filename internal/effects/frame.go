@@ -11,9 +11,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/nekorg/katnip/shader"
+	"github.com/nekorg/pawbar/internal/logging"
 	"go.rockorager.dev/vaxis"
 )
 
@@ -518,7 +520,7 @@ type bulkLoc struct {
 // Entries without an effect are skipped. When everything does not fit, bulk
 // data goes first, then entries from the end, pointer entries last.
 func encode(enc *shader.Encoder, entries []Entry) int {
-	n := encodeWith(enc, entries, 0, nil, nil)
+	n := encodeWith(enc, entries, 0, nil, nil, nil)
 	enc.Seal()
 	return n
 }
@@ -529,6 +531,7 @@ func encodeWith(
 	dataOff int,
 	spill func(*owner, int, []byte) (int, bool),
 	unspill func(*owner, int),
+	lost func(p Params, n int),
 ) int {
 	data := enc.Data()
 	f := enc.Fields()
@@ -600,6 +603,9 @@ func encodeWith(
 				}
 			}
 			placed[pb.ref] = bulkLoc{n: 0}
+			if lost != nil {
+				lost(use[pb.ref.entry].Params, len(pb.data))
+			}
 		}
 	}
 	// keep StageFg entries after StageFx so the single dispatcher loop runs fg last
@@ -801,6 +807,7 @@ type Painter struct {
 	h           int
 	slots       slots
 	pages       bulkPages
+	resend      resend
 	// frames are needed until then
 	until time.Time
 	// what history and Pixels+Settle effects covered last frame
@@ -893,6 +900,23 @@ func (p *Painter) layout(w, h int) bool {
 	return true
 }
 
+// lostData has the effects already warned about
+var lostData sync.Map
+
+func (p *Painter) lost(v Params, n int) {
+	if _, told := lostData.LoadOrStore(v.Name(), true); told {
+		return
+	}
+	without := ""
+	if !p.set.persist {
+		without = " without persist support"
+	}
+	logging.Log.Warn().Msgf("effects: %s gets no data, its %d bytes do not fit on a panel %d px wide%s", v.Name(), n, len(p.strip.Pixels())/3, without)
+}
+
+// Due is when to call Draw again even though nothing changed, zero for never.
+func (p *Painter) Due() time.Time { return p.resend.at }
+
 // Draw places this frame's strip. Call it every frame before Render, with
 // no entries too: like any vaxis graphic, a frame without it deletes it.
 // It reports whether state or history still moves and wants another frame.
@@ -961,7 +985,8 @@ func (p *Painter) Draw(entries []Entry) bool {
 			return p.pages.put(p.store, o, paramOff, data)
 		}
 	}
-	encodeWith(p.enc, entries, dataOff, spill, p.pages.drop)
+	p.pages.shown, p.pages.changed = false, false
+	encodeWith(p.enc, entries, dataOff, spill, p.pages.drop, p.lost)
 	if p.bgActive {
 		f := p.enc.Fields()
 		f[2] |= flagBgActive
@@ -969,6 +994,7 @@ func (p *Painter) Draw(entries []Entry) bool {
 	}
 	p.pages.sweep()
 	if p.store != nil {
+		p.resend.before(p.store, now, p.pages.shown, p.pages.changed)
 		_, active := p.store.Next(now)
 		_ = p.store.Encode(now, p.enc.Fields()[fieldBytes:], p.enc.Data())
 		if active {
@@ -976,7 +1002,11 @@ func (p *Painter) Draw(entries []Entry) bool {
 				p.until = t
 			}
 		}
-		if next, ok := p.store.Next(now); ok {
+		if p.resend.after(p.store, now) {
+			if t := now.Add(2 * frame); t.After(p.until) {
+				p.until = t
+			}
+		} else if next, ok := p.store.Next(now); ok {
 			if t := next.Add(2 * frame); t.After(p.until) {
 				p.until = t
 			}

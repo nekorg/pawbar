@@ -211,6 +211,7 @@ type barLoop struct {
 	lastUpdate time.Time
 	updateAt   deadline
 	drawerAt   deadline
+	fxAt       deadline
 	tipAt      deadline
 	hoverAt    deadline
 	frames     frameClock
@@ -744,6 +745,10 @@ func (l *barLoop) placeEffects() bool {
 		// one transparent frame behind fullscreen; do not tick while occluded
 		moving = false
 		anim = false
+		l.fxAt.stop()
+	} else {
+		due := fx.painter.Due()
+		l.fxAt.arm(due, !due.IsZero())
 	}
 	l.frames.moving = moving
 	l.frames.startIfMoving()
@@ -1215,6 +1220,12 @@ func (l *barLoop) loop(userSignals <-chan os.Signal, resumeCh <-chan ResumeEvent
 				l.render()
 			}
 			l.drawerAt.arm(l.drawers.nextDeadline())
+
+		case <-l.fxAt.c:
+			l.fxAt.stop()
+			if !l.revAnim.SuppressRender() {
+				l.render()
+			}
 
 		case <-l.clickAt.c:
 			l.clickAt.t, l.clickAt.c = nil, nil
