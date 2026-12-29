@@ -1,4 +1,4 @@
-# copr builds this from the release tag. go and cargo download their
+# release.yml has copr build this. go and cargo download their
 # dependencies, so the project needs network access turned on
 Name:           pawbar
 Version:        0.2.1

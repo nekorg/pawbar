@@ -152,3 +152,9 @@ jobs:
           (umask 077 && echo "$AUR_SSH_KEY" > ~/.ssh/aur)
           echo "aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN" >> ~/.ssh/known_hosts
           scripts/release.sh aur "$TAG"
+
+      # copr takes the spec from main
+      - name: COPR
+        env:
+          COPR_WEBHOOK: ${{ secrets.COPR_WEBHOOK }}
+        run: curl -fsS -X POST "$COPR_WEBHOOK"
