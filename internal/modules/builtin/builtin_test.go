@@ -9,6 +9,7 @@ package builtin
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -56,45 +57,38 @@ func TestShippedDefaultsCompile(t *testing.T) {
 	}
 }
 
-// TestDocsCoverModules keeps docs/docs/modules.md from drifting behind the
-// code: every registered module needs its own section, and that section
-// must show its shipped defaults yaml verbatim and mention every option,
-// placeholder, state and verb the module declares. Prose (descriptions,
-// notes) is still hand-written; this only enforces that nothing derivable
-// from the registry is silently missing.
+// TestDocsCoverModules wants a page in docs/docs/modules for every module,
+// with its defaults verbatim and every option, placeholder, state and verb,
+// and a link to it from the overview, the option list and the sidebar.
 func TestDocsCoverModules(t *testing.T) {
-	docBytes, err := os.ReadFile("../../../docs/docs/modules.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc := string(docBytes)
-
-	for _, name := range module.Names() {
-		def, _ := module.Lookup(name)
-		sec, ok := docSection(doc, name)
-		if !ok {
-			t.Errorf("%s: no section in docs/docs/modules.md (add a heading mentioning `%s`)", name, name)
-			continue
+	const docs = "../../../docs/"
+	read := func(path string) string {
+		b, err := os.ReadFile(docs + path)
+		if err != nil {
+			t.Error(err)
 		}
+		return string(b)
+	}
+	lists := map[string]string{}
+	for _, p := range []string{"docs/modules.md", "docs/options.md", "vitepress.config.mts"} {
+		lists[p] = read(p)
+	}
+	want := map[string]bool{}
+	for _, name := range module.Names() {
+		want[name+".md"] = true
+		def, _ := module.Lookup(name)
+		page := read("docs/modules/" + name + ".md")
 		miss := func(kind, text string) {
-			if !strings.Contains(sec, text) {
-				t.Errorf("%s: %s %q not documented in its section", name, kind, text)
+			if !strings.Contains(page, text) {
+				t.Errorf("%s: %s %q is not on its page", name, kind, text)
 			}
 		}
-		if len(def.Defaults) > 0 {
-			miss("shipped defaults yaml", strings.TrimSpace(string(def.Defaults)))
-		}
-		// A section may delegate its option/placeholder/state/verb tables
-		// to another module ("identical to [`disk`]"); a link to another
-		// section (`](#`) opts out of the per-item checks.
-		if strings.Contains(sec, "](#") {
-			continue
-		}
+		miss("defaults", strings.TrimSpace(string(def.Defaults)))
 		for _, key := range optionKeys(def) {
 			miss("option", "`"+key+"`")
 		}
 		for _, ph := range def.Placeholders {
-			miss("placeholder", "{"+ph.Name+"}")
+			miss("placeholder", "`{"+ph.Name+"}`")
 		}
 		for _, st := range def.States {
 			miss("state", "`"+st.Name+"`")
@@ -102,31 +96,21 @@ func TestDocsCoverModules(t *testing.T) {
 		for _, vb := range def.Verbs {
 			miss("verb", "`"+vb.Name+"`")
 		}
-	}
-}
-
-// docSection returns the body under the module heading that mentions
-// `name`, up to the next "## " heading. Headings may cover more than one
-// module (e.g. "## `cpu`, `ram`"), so it matches on the backticked name
-// rather than the whole heading.
-func docSection(doc, name string) (string, bool) {
-	token := "`" + name + "`"
-	lines := strings.Split(doc, "\n")
-	for i, ln := range lines {
-		if !strings.HasPrefix(ln, "## ") || !strings.Contains(ln, token) {
-			continue
-		}
-		var b strings.Builder
-		for _, l := range lines[i+1:] {
-			if strings.HasPrefix(l, "## ") {
-				break
+		for p, text := range lists {
+			if !strings.Contains(text, "/docs/modules/"+name+"'") && !strings.Contains(text, "/docs/modules/"+name+")") {
+				t.Errorf("%s: no link to its page in docs/%s", name, p)
 			}
-			b.WriteString(l)
-			b.WriteByte('\n')
 		}
-		return b.String(), true
 	}
-	return "", false
+	pages, err := os.ReadDir(docs + "docs/modules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range pages {
+		if !want[e.Name()] {
+			t.Errorf("docs/docs/modules/%s is about no module", e.Name())
+		}
+	}
 }
 
 // optionKeys reflects a module's option struct for its yaml keys.
@@ -153,22 +137,28 @@ func optionKeys(def module.Def) []string {
 	return keys
 }
 
-// The shipped example config must compile without a single issue against
-// the real module definitions.
-func TestExampleConfigCompiles(t *testing.T) {
-	src, err := os.ReadFile("../../../docs/examples/pawbar.yaml")
-	if err != nil {
-		t.Fatal(err)
+// every config in docs/examples must compile without an issue
+func TestExampleConfigsCompile(t *testing.T) {
+	files, _ := filepath.Glob("../../../docs/examples/*/pawbar.yaml")
+	if len(files) == 0 {
+		t.Fatal("no configs in docs/examples")
 	}
-	f, issues := config.Load(src, "pawbar.yaml")
-	bar, ci := config.Compile(f)
-	issues = append(issues, ci...)
-	if len(issues) > 0 {
-		t.Fatalf("example config has issues: %v", issues.Err())
-	}
-	for _, inst := range bar.Instances() {
-		if inst.Err != nil {
-			t.Errorf("instance %s: %v", inst.Name, inst.Err)
+	for _, file := range append(files, "../../../docs/examples/pawbar.yaml") {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, issues := config.Load(src, file)
+		bar, ci := config.Compile(f)
+		issues = append(issues, ci...)
+		if len(issues) > 0 {
+			t.Errorf("%s: %v", file, issues.Err())
+			continue
+		}
+		for _, inst := range bar.Instances() {
+			if inst.Err != nil {
+				t.Errorf("%s: instance %s: %v", file, inst.Name, inst.Err)
+			}
 		}
 	}
 }

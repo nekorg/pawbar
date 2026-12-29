@@ -54,12 +54,20 @@ export default defineConfig({
 
     sidebar: [
       {
-        text: 'Getting Started',
+        text: 'Getting started',
         link: '/docs/getting-started',
       },
       {
-        text: 'Nix',
-        link: '/docs/nix',
+        text: 'Features',
+        link: '/docs/features',
+      },
+      {
+        text: 'Examples',
+        link: '/docs/examples',
+      },
+      {
+        text: 'Install',
+        link: '/docs/install',
       },
       {
         text: 'Compatibility',
@@ -67,57 +75,86 @@ export default defineConfig({
       },
       {
         text: 'Configuration',
+        collapsed: false,
         link: '/docs/configuration',
+        items: [
+          { text: 'Bar and monitors', link: '/docs/bar' },
+          { text: 'Arranging modules', link: '/docs/arranging' },
+          { text: 'Styling', link: '/docs/styling' },
+          { text: 'Format strings', link: '/docs/format-strings' },
+          { text: 'Mouse, menus and tooltips', link: '/docs/mouse' },
+          { text: 'All options', link: '/docs/options' },
+        ]
       },
       {
         text: 'Modules',
-        collapsed: false,
-        base: '/docs/modules',
-        link: '/',
+        collapsed: true,
+        link: '/docs/modules',
         items: [
-          { text: 'Backlight', link: '#backlight' },
-          { text: 'Battery', link: '#battery' },
-          { text: 'Bluetooth', link: '#bluetooth' },
-          { text: 'Clock', link: '#clock' },
-          { text: 'CPU', link: '#cpu' },
-          { text: 'Disk', link: '#disk' },
-          { text: 'Gap', link: '#gap' },
-          { text: 'Idle Inhibitor', link: '#idleinhibitor' },
-          { text: 'Locale', link: '#locale' },
-          { text: 'Mpris', link: '#mpris' },
-          { text: 'Power Profiles', link: '#powerprofiles' },
-          { text: 'RAM', link: '#ram' },
-          { text: 'Session Controls', link: '#sessioncontrols' },
-          { text: 'Tray', link: '#tray' },
-          { text: 'Volume', link: '#volume' },
-          { text: 'Wi-Fi', link: '#wifi' },
-          { text: 'Window', link: '#window' },
-          { text: 'Workspace', link: '#ws' },
+          { text: 'Backlight', link: '/docs/modules/backlight' },
+          { text: 'Battery', link: '/docs/modules/battery' },
+          { text: 'Bluetooth', link: '/docs/modules/bluetooth' },
+          { text: 'Clock', link: '/docs/modules/clock' },
+          { text: 'CPU', link: '/docs/modules/cpu' },
+          { text: 'Disk', link: '/docs/modules/disk' },
+          { text: 'Exec', link: '/docs/modules/exec' },
+          { text: 'Idle inhibitor', link: '/docs/modules/idleinhibitor' },
+          { text: 'Locale', link: '/docs/modules/locale' },
+          { text: 'Media player', link: '/docs/modules/mpris' },
+          { text: 'Memory', link: '/docs/modules/ram' },
+          { text: 'Network speed', link: '/docs/modules/net' },
+          { text: 'Power profiles', link: '/docs/modules/powerprofiles' },
+          { text: 'Session menu', link: '/docs/modules/sessioncontrols' },
+          { text: 'Tray', link: '/docs/modules/tray' },
+          { text: 'Volume', link: '/docs/modules/volume' },
+          { text: 'Wi-Fi', link: '/docs/modules/wifi' },
+          { text: 'Window title', link: '/docs/modules/window' },
+          { text: 'Workspaces', link: '/docs/modules/ws' },
         ]
       },
       {
         text: 'Effects',
+        collapsed: false,
         link: '/docs/effects',
+        items: [
+          { text: 'Writing an effect', link: '/docs/writing-an-effect' },
+        ]
       },
       {
         text: 'Plugins',
+        collapsed: false,
         link: '/docs/plugins',
+        items: [
+          {
+            text: 'Writing a plugin',
+            link: '/docs/writing-a-plugin',
+            items: [
+              { text: 'Menus', link: '/docs/plugin-menus' },
+              { text: 'Testing and publishing', link: '/docs/plugin-testing' },
+            ]
+          },
+          {
+            text: 'Reference',
+            items: [
+              { text: 'plugin.yaml', link: '/docs/plugin-yaml' },
+              { text: 'Python SDK', link: '/docs/sdk-python' },
+              { text: 'Go SDK', link: '/docs/sdk-go' },
+              { text: 'Protocol', link: '/docs/plugin-protocol' },
+            ]
+          },
+        ]
       },
       {
-        text: 'CLI',
+        text: 'Command line',
         link: '/docs/cli',
       },
       {
-        text: 'FAQ',
-        link: '/docs/faq',
+        text: 'How it works',
+        link: '/docs/how-it-works',
       },
       {
-        text: 'Developing',
-        items: [
-          { text: 'Writing a module', link: '/docs/writing-a-module' },
-          { text: 'Writing a plugin', link: '/docs/writing-a-plugin' },
-          { text: 'Plugin protocol', link: '/docs/plugin-protocol' },
-        ]
+        text: 'Troubleshooting',
+        link: '/docs/faq',
       },
     ],
 

@@ -1,115 +1,142 @@
----
-prev:
-  text: 'Effects'
-  link: '/docs/effects'
-next:
-  text: 'CLI'
-  link: '/docs/cli'
----
 # Plugins
 
-A plugin is a module somebody else wrote, in whatever language they felt
-like. It is a folder with a `plugin.yaml` and a program. pawbar starts the
-program, the program says what there is to show, and pawbar does the
-formatting, colors, states, bindings and menus as it does for its own.
+A plugin adds a module to pawbar. It's a folder with a program, in any programming language, and the
+file `plugin.yaml`, which describes the module. The program sends the values to display, and pawbar
+draws them. The format, colors, states, mouse bindings and menus of a plugin are configured the same
+way as for a [built-in module](/docs/modules).
 
-**What it is:** one module per plugin, configured, restyled and typo-checked
-exactly like a built-in one. **What it is not:** a sandbox. A plugin runs as
-you, with your files, your network and your `~/.ssh`. pawbar guards against
-bad code, not bad people. Read what you install.
+This recording shows the plugin `pomodoro`, a timer. A left click starts it, and a right click opens
+its menu:
 
-To write one, see [Writing a plugin](/docs/writing-a-plugin).
+![A click starts a 50 minute timer, which turns red and counts down. A menu below it switches to 25 minutes](/shots/plugin-pomodoro.webp)
+
+[Writing a plugin](/docs/writing-a-plugin) explains how to make one, with the code of this timer.
+
+::: warning
+Plugins don't run in a sandbox. A plugin has the same permissions as any other program you start, so
+it can read your files, including `~/.ssh`, and use the network. A plugin that crashes doesn't affect
+the bar, but there is no protection against a malicious one. Read the code before you install it.
+:::
 
 ## Installing
 
+`plugin add` downloads a plugin with `git`:
+
 ```sh
-pawbar plugin add author/project        # GitHub
-pawbar plugin add author/project@v1.2   # that version, and it stays there
-pawbar plugin add https://host/x.git    # anything git can clone
+pawbar plugin add author/project
+pawbar plugin add author/project@v1.2
+pawbar plugin add https://example.com/project.git
 ```
 
-Then name it in the config like any other module, and save:
+`author/project` is a repository on GitHub. Any other source has to be a URL that git can clone. The
+version depends on what comes after the source:
+
+| Source | Installed version |
+|---|---|
+| nothing after it, on GitHub | the latest release. Without a release, the default branch |
+| nothing after it, on other hosts | the highest version tag. Without a tag, the default branch |
+| `@` and a tag, such as `@v1.2` | this version. `plugin update` doesn't change it |
+| `@` and a full commit hash | this commit. `plugin update` doesn't change it |
+
+If the program has to be compiled and isn't in the repository, `plugin add` downloads the binary for
+your architecture from the release on GitHub, and prints that it did. There is no central list of
+plugins, and nobody reviews them. It's a stranger's git repository.
+
+Nothing from the plugin is run during the installation. It starts when the config has an entry with its
+name:
 
 ```yaml
 right:
   - pomodoro:
       work: 50m
       states:
-        running: { fg: "@urgent" }
-  - battery
+        running: {fg: "@urgent"}
+  - clock
 ```
 
-`plugin add` needs `git`. It takes the newest release, or the default branch
-of a repo that never had one, and tells you what it put where. A plugin that
-has to be compiled comes as a prebuilt binary from the project's GitHub
-release, and pawbar says so when it downloads one. There is no registry, no
-review and no star rating. There is a stranger's git repo.
+## Updating and removing
 
-Installing runs nothing. Nothing starts until your config names it, and
-nothing updates until you say so.
-
-| command | does |
+| Command | What it does |
 |---|---|
-| `pawbar plugin list` | what is installed, at which version, from where, and what is wrong with it |
-| `pawbar plugin update [name...]` | move to the newest version; no name means all of them |
-| `pawbar plugin remove name` | delete it |
+| [`pawbar plugin list`](/docs/cli#plugin-list) | lists the plugins with their version and source, and the reason if one can't run |
+| [`pawbar plugin update`](/docs/cli#plugin-update) | installs the newest version of all plugins, or only of the ones named after it |
+| [`pawbar plugin remove NAME`](/docs/cli#plugin-remove) | deletes a plugin |
 
-A version pinned with `@` stays put through `update`. To move it, `add` it
-again with another version, or with none to follow the newest. If you edited
-a plugin's files, `update` refuses rather than eat your changes, and `remove`
-asks first.
+Plugins are never updated automaticaly. A running bar uses the new version the next time the config is
+saved.
 
-A running bar picks up a change the next time the config is saved.
+To change a plugin that was installed with `@`, run `plugin add` again with a different version. Without
+a version, it installs the newest one, and later updates include the plugin again.
 
-## Its options
+If you edited files of a plugin, `update` prints an error and leaves the plugin as it is. `remove` lists
+the edited files and asks before it deletes them. To edit a plugin permanently, put a copy of it into
+your [own folder](#where-they-live).
 
-`pawbar config defaults pomodoro` prints the defaults a plugin ships, as it
-does for a built-in module. The plugin's `plugin.yaml` lists the rest:
-options, placeholders, states and verbs, each with a line on what it does.
-The [block keys](/docs/configuration#blocks), `states:` and `on:` work as
-they do everywhere else.
+## Options
 
-`pawbar config check` checks the entry against all that, and says when a
-program the plugin needs is missing.
+`pawbar config defaults` prints the defaults of a plugin, the same as for a built-in module:
 
-Most options restart the plugin when you change them. One that its
-`plugin.yaml` marks `live: true` changes while it runs, and can go under
-`states:` too:
+```sh
+pawbar config defaults pomodoro
+```
 
 ```yaml
-- traffic:
-    tick: 10s
-    states:
-      hover: { tick: 1s }
+format: "󰔟 {left}"
+work: 25m
+states: { running: { fg: "@active" } }
+on: { left: toggle, right: menu }
 ```
 
-Setting any other plugin option under `states:` is a config error.
+All options, placeholders, states and actions of a plugin are listed in its `plugin.yaml`, with a
+description. The actions are called `verbs` there. [Style keys](/docs/styling#style-keys),
+[`states`](/docs/styling#states) and [`on`](/docs/mouse#on-bindings) work with every plugin.
 
-## Where they live
+`pawbar config check` also checks the entries of plugins. It reports misspelled options and
+placeholders, and programs that a plugin requires but that aren't installed:
 
-The first match wins:
+```
+pawbar.yaml:2:16: right[0].pomodoro: unknown key "wrok" (did you mean "work"?)
+```
 
-| folder | for |
+When an option is changed in the config, the program of the plugin is restarted. Options with
+`live: true` in `plugin.yaml` are applied without a restart. Only these options can also be set in a
+state. In this example, the plugin `traffic` has a live option `tick`, which is shorter while the
+pointer is over the module:
+
+```yaml
+right:
+  - traffic:
+      tick: 10s
+      states:
+        hover: {tick: 1s}
+```
+
+## Plugin folders {#where-they-live}
+
+A plugin can also be installed by copying its folder. These locations are searched, and if two plugins
+have the same name, the first one is used:
+
+| Folder | Content |
 |---|---|
-| `plugins/` next to `pawbar.yaml` | your own, and ones you cloned by hand |
-| `$XDG_DATA_HOME/pawbar/plugins/`, usually `~/.local/share/pawbar/plugins/` | what `plugin add` installs |
-| `pawbar/plugins/` in each of `$XDG_DATA_DIRS`, like `/usr/share/pawbar/plugins/` | distro packages |
+| `plugins/` next to `pawbar.yaml` | your own plugins, and ones you copied there |
+| `~/.local/share/pawbar/plugins/`, or `$XDG_DATA_HOME/pawbar/plugins/` | plugins installed with `plugin add` |
+| `pawbar/plugins/` in each folder of `$XDG_DATA_DIRS`, for example `/usr/share/pawbar/plugins/` | plugins from packages of the distribution |
 
-`list` shows the ones you put there by hand. `update` and `remove` leave them
-alone; you made that bed. A plugin cannot take the name of a built-in module.
+`plugin list` shows the plugins of all folders. `update` and `remove` only work with the ones that were
+installed with `plugin add`. A plugin can't have the name of a built-in module.
 
-## Running
+## Processes {#running}
 
-One entry in the config is one process, shared by every monitor. Two entries
-of the same plugin are two processes. An [`outputs:`
-section](/docs/configuration#per-output-overrides) that changes the entry
-gets that monitor a process of its own.
+Each entry in the config is a separate process, which is shared by the bars of all monitors. Two entries
+with the same plugin are two processes. If a section under [`outputs`](/docs/bar#per-output-overrides)
+changes the entry for a monitor, that monitor has its own process.
 
-A plugin that exits draws as an error chip (`⚠name`) and is started again
-after a second, then two, then four, up to 30. The rest of the bar does not
-care. What it prints goes to
-[the log](/docs/faq), and why it died is usually the last thing it printed.
+If the program exits, the bar shows [`⚠` and the name](/docs/faq#error-chip) of the plugin, and the
+program is started again after 1 second. The delay doubles each time, up to 30 seconds, and is back at
+1 second once the program has run for 30 seconds. The error output of the program is in the
+[log](/docs/faq#log), and its last lines usually contain the reason.
 
-A few plugins draw their own menus, in a terminal pawbar lends them. While
-one is open pawbar checks on it every second, and kills a plugin that hangs or
-chokes the terminal. That costs you the menu, not the bar.
+Some plugins draw their own menus in a kitty panel. While such a menu is open, pawbar sends the plugin a
+message every second. If there is no answer for 3 seconds, or the kitty panel of the menu no longer
+responds, the program is stopped. This closes the menu, and the program is started again. The bar isn't
+affected.

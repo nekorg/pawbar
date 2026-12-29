@@ -8,4 +8,4 @@
 // and the SDKs stick to it.
 package sdk
 
-//go:generate go test -run TestGenerated -update
+//go:generate go test -run "TestGenerated|TestReference" -update

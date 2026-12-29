@@ -1,0 +1,67 @@
+bar:
+  layout:
+    rows: 2
+    margin: {top: 6px, left: 10px, right: 10px}
+    gap: 3
+  bg: transparent
+  shaders: true
+  effects: water
+  overflow:
+    priority: [middle, left, right]
+  scroll:
+    momentum: true
+theme:
+  vars:
+    foam: "#e8fbff"
+    sea: "#7fe7ff"
+    reef: "#ff9e7a"
+    kelp: "#7ef0b0"
+    deep: "#05202a"
+  defaults:
+    fg: "@sea"
+  menus:
+    bg: "#05202a"
+    fg: "#bfefff"
+    padding: [1, 2]
+    effects: {water: {radius: 12, refraction: 12, rain: 0.35, splash: 0}}
+    states:
+      hover: {bg: "@sea", fg: "@deep"}
+left:
+  - join: 2
+  - sessioncontrols: {format: "󰈺", fg: "@reef", on: {left: menu}}
+  - ws:
+      gap: 0
+      item:
+        states:
+          active: {fg: "@deep", bg: "@sea", bold: true}
+          visible: {fg: "@foam"}
+  - window:
+      format: "{shrink(title)}"
+      fg: "@foam"
+middle:
+  - mpris:
+      fg: "@kelp"
+      states:
+        playing: {format: "󰝚 {shrink(sub(title, `^(.{29}).{2,}$`, '$1…'))} · {shrink(sub(artists, `^(.{29}).{2,}$`, '$1…'))}"}
+        paused: {format: "󰏤 {shrink(sub(title, `^(.{29}).{2,}$`, '$1…'))} · {shrink(sub(artists, `^(.{29}).{2,}$`, '$1…'))}"}
+right:
+  - cpu:
+      tick: 2s
+      format: "󰻠 {percent}%"
+      effects: {boil: {heat: 0}}
+      states:
+        warm: {when: "percent > 20", effects: {boil: {heat: 0.35}}}
+        hot: {when: "percent > 55", effects: {boil: {heat: 0.75}}}
+        scald: {when: "percent > 85", fg: "@reef", effects: {boil: {heat: 1}}}
+  - volume:
+      format: "{icon} {percent}%"
+      padding: [0, 1]
+      effects: {meter: {strength: 0.6, tint: "@sea"}}
+  - battery:
+      format: "{icon} {percent}%"
+  - clock:
+      format: "{time:%H:%M}"
+      fg: "@foam"
+      bold: true
+      tooltip: "{time:%A %d %B}"
+  - join: 2

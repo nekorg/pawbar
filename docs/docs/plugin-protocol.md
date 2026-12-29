@@ -1,37 +1,38 @@
----
-prev:
-  text: 'Writing a plugin'
-  link: '/docs/writing-a-plugin'
-next: false
----
 # Plugin protocol
 
-What pawbar and a [plugin](/docs/writing-a-plugin) say to each other, for
-people writing their own bindings or none at all. The Python and Go SDKs speak
-this for you.
+This page describes the messages between pawbar and a [plugin](/docs/writing-a-plugin). The SDKs for
+[Python](/docs/sdk-python) and [Go](/docs/sdk-go) handle them, so the protocol is only necessary for plugins
+without an SDK, or for an SDK in another language.
 
-pawbar starts `command` in the plugin's folder, writes to its stdin and reads
-its stdout. Five rules:
+## Basics
 
-1. **One JSON object per line**, each with a `type`. Flush after every line.
-   A language that buffers stdout into a pipe will otherwise sit on your
-   renders until hell freezes over.
-2. **A render says everything.** It replaces the one before. There are no
-   partial updates.
-3. **Ignore what you don't know.** New fields and messages are not a new
-   protocol.
-4. A line that is not JSON is logged and skipped. stderr goes to the log. A
-   line over 1 MiB ends the plugin.
-5. **When stdin closes, exit.** SIGTERM comes along with it, SIGKILL two
-   seconds later.
+The `command` from [`plugin.yaml`](/docs/plugin-yaml) is started in the folder of the plugin. pawbar writes
+messages to its stdin, and reads messages from its stdout.
 
-The same thing as a JSON Schema is in
-[`sdk/protocol.schema.json`](https://github.com/nekorg/pawbar/blob/main/sdk/protocol.schema.json).
-pawbar's tests hold it to that file.
+- Each message is a JSON object on one line, with the type of the message in `type`. A plugin that sends a
+  line over 1 MiB is stopped and started again.
+- stdout has to be flushed after every message. Most languages buffer the output to a pipe, so without a
+  flush, the messages arrive late or not at all.
+- stdout can only be used for messages. Any other line is skipped and written to the [log](/docs/faq#log),
+  and so is everything on stderr.
+- Unknown messages and fields have to be ignored, because new ones can be added without a new version of the
+  protocol.
+- Optional fields without a value are left out. For example, `item` is only sent for modules with items.
+- The plugin has to exit when its stdin is closed. It also receives `SIGTERM` at the same time, and `SIGKILL`
+  after 2 seconds.
+- A plugin that exits earlier is [started again](/docs/plugins#running), even if the exit status is 0.
+- Messages to a plugin that doesn't read its stdin are dropped when the pipe is full and 256 more are
+  waiting.
 
-## A plugin without an SDK
+Long examples on this page are split into several lines.
 
-The [pomodoro](/docs/writing-a-plugin#with-an-sdk) again, in plain Python:
+All messages are also described in a JSON Schema,
+[`sdk/protocol.schema.json`](https://github.com/nekorg/pawbar/blob/main/sdk/protocol.schema.json). The types
+of both SDKs are generated from this file.
+
+## Example
+
+This is the [pomodoro timer](/docs/writing-a-plugin#with-an-sdk) without an SDK, for the same `plugin.yaml`:
 
 ```python
 #!/usr/bin/env python3
@@ -40,7 +41,8 @@ import json, select
 def send(**msg):
     print(json.dumps(msg), flush=True)
 
-pawbar = open(0, "rb", buffering=0)    # unbuffered, or select misses lines
+# without a buffer, because select ignores buffered lines
+pawbar = open(0, "rb", buffering=0)
 work = left = 0
 running = False
 
@@ -48,21 +50,18 @@ while True:
     if select.select([pawbar], [], [], 1)[0]:
         line = pawbar.readline()
         if not line:
-            break                      # pawbar closed the pipe: we're done
+            break    # stdin was closed
         msg = json.loads(line)
         if msg["type"] == "init":
             work = left = int(msg["options"]["work"])
-        elif msg["type"] == "verb" and msg["name"] == "toggle":
+        elif msg.get("name") == "toggle":
             running = not running
-        elif msg["type"] == "verb" and msg["name"] == "menu":
+        elif msg.get("name") == "menu":
             send(type="menu", open=msg["open"], items=[
-                {"id": "reset", "label": "Start over"},
-                {"id": "25", "label": "25 minutes", "toggle": "radio", "checked": work == 1500},
-                {"id": "50", "label": "50 minutes", "toggle": "radio", "checked": work == 3000}])
+                {"id": "25", "label": "25 minutes"},
+                {"id": "50", "label": "50 minutes"}])
         elif msg["type"] == "menu_click":
-            if msg["id"] != "reset":
-                work = int(msg["id"]) * 60
-            left = work
+            work = left = int(msg["id"]) * 60
     elif running and left:
         left -= 1
     send(type="render",
@@ -70,169 +69,287 @@ while True:
          states=["running"] if running else [])
 ```
 
-## What pawbar sends
+[`plugin run`](/docs/plugin-testing) prints all messages in both directions, and reports mistakes in the
+messages of the plugin.
 
-| type | when | fields |
-|---|---|---|
-| `init` | once, first | `protocol`, `options`, `monitors` |
-| `verb` | a binding ran | `name`, `args`, `button`, `monitor`, `item`, `hover`, `steps`, `open` |
-| `options` | a `live` option changed | `options`, all of them |
-| `hover` | the pointer came or went | `monitor`, `item`, `in` |
-| `mouse` | any mouse event | `monitor`, `item`, `kind`, `button`, `x`, `y` |
-| `monitors` | one came, went or changed | `monitors` |
-| `wake` | the machine resumed from suspend | |
-| `menu_click` | a row was chosen | `open`, `id` |
-| `menu_load` | a submenu opened that has no rows yet | `open`, `id` |
-| `menu_closed` | the menu is gone, whatever the reason | `open` |
-| `menu_tty` | your drawn menu has a terminal | [see below](#menus-you-draw-yourself) |
-| `ping` | every second while your drawn menu is open | |
+## Messages from pawbar
 
-Fields with nothing to say are left out.
+### `init`
+
+The first message, which is sent once:
 
 ```json
-{"type":"init","protocol":1,"options":{"work":1500},"monitors":[{"name":"eDP-1","width":1440,"height":900,"scale":2,"cell_width":9.5,"cell_height":19}]}
-{"type":"verb","name":"toggle","args":[],"button":"left","monitor":"eDP-1"}
+{"type":"init","protocol":1,"options":{"work":1500},
+ "monitors":[{"name":"eDP-1","width":1440,"height":900,"scale":2,
+              "cell_width":9.5,"cell_height":19}]}
 ```
 
-- **Options** arrive with the defaults filled in. A duration is seconds, a
-  color `#rrggbb` with names from the theme looked up.
-- **Monitors** are the ones showing this plugin. `cell_width` and
-  `cell_height` are one text cell in pixels.
-- **`hover` and `mouse`** only come if `events:` in `plugin.yaml` lists them.
-  Hover styling and bindings work without.
-- **`mouse`** has a `kind` of `press`, `release`, `move` or `wheel`, and `x`
-  and `y` in pixels from the item's top left. It comes on top of the bindings,
-  not instead of them. A click runs its binding on release, so `press` and
-  `release` both arrive before the `verb`.
-- **`verb`** has `hover: true` when the resting pointer ran it, `steps` for a
-  `smooth` one, and `open` for one with `menu: true`.
+- `protocol` is the version of the protocol, currently always `1`.
+- `options` contains all options, including the ones with a default value. The table under
+  [Options](/docs/plugin-yaml#options) shows how each type is sent.
+- `monitors` is the list of [monitors](/docs/sdk-python#monitor) that display the plugin. All sizes are in
+  logical pixels, and `cell_width` and `cell_height` are the size of one text cell of the bar.
 
-## What a plugin sends
+### `options`
 
-| type | does | fields |
-|---|---|---|
-| `render` | replaces what is shown | `data`, `states`, `items`, `icon`, `effects`, `monitor` |
-| `trigger` | fires an effect once | `effect`, `item`, `set` |
-| `menu` | opens a list menu, or updates the open one | `open`, `items` |
-| `submenu` | answers `menu_load` | `open`, `id`, `items` |
-| `menu_draw` | asks for a menu you draw yourself, or resizes it | `open`, `width`, `height` |
-| `menu_ready` | the first frame is drawn | `open` |
-| `menu_focus`, `menu_pointer` | the keyboard or the pointer came or went | `open`, `in` |
-| `menu_close` | closes it | `open` |
-| `error` | shows the error chip until the next render | `text` |
-| `pong` | answers `ping` | |
-
-## `render`
+Sent when an option with `live: true` has changed. `options` contains all options, as in `init`:
 
 ```json
-{"type":"render","data":{"left":"24:59","round":2},"states":["running"]}
+{"type":"options","options":{"work":3000}}
 ```
 
-- `data` fills the placeholders with text, numbers and booleans. A placeholder
-  of type `time` is unix seconds.
-- `states` lists the ones that are on.
-- `monitor` limits it to one monitor. Without it they all get it.
-- `{"type":"render"}`, with nothing in it, hides the module.
+### `monitors`
 
-A placeholder, state or effect that `plugin.yaml` does not list gets a warning
-in the log. Renders that come faster than the bar draws are dropped, except
-for the newest.
+Sent when a monitor is added, removed or changed. `monitors` is the complete list, as in `init`.
 
-With `items: true` in `plugin.yaml` it is a list instead, and each one has an
-`id`, which comes back as `item` with whatever happens to it:
+### `verb`
+
+Sent when a mouse binding runs a verb of the plugin:
 
 ```json
-{"type":"render","items":[{"id":"web","data":{"name":"web"},"states":["active"]},{"id":"db","data":{"name":"db"},"icon":{"name":"postgresql","cells":2}}]}
+{"type":"verb","name":"toggle","args":[],"button":"left",
+ "monitor":"eDP-1"}
 ```
 
-`icon` has a `name` from the icon theme, a `path` in the plugin's folder, or a
-`png` in base64, and is `cells` wide, 2 if left out. It goes before the text.
-An item with an `icon` and no `data` is only the icon.
+| Field | Content |
+|---|---|
+| `name` | name of the verb |
+| `args` | list with the arguments in the binding |
+| `button` | button of the binding, such as `left` or `scroll-up` |
+| `monitor` | name of the monitor |
+| `item` | `id` of the item under the pointer |
+| `hover` | `true` if a [hover binding](/docs/mouse#menus-on-hover) ran the verb |
+| `steps` | scrolled distance with fractions, for a verb with `smooth: true` |
+| `open` | number of the menu, for a verb with `menu: true`. See [List menus](#list-menus) |
 
-`effects` has the values of each effect by its name, next to `data`:
+### `hover` and `mouse`
+
+These are only sent if they are listed under `events` in `plugin.yaml`. Bindings and the `hover` state work
+without them.
 
 ```json
-{"type":"render","data":{"level":40},"effects":{"meter":{"level":0.4}}}
+{"type":"hover","monitor":"eDP-1","in":true}
+{"type":"mouse","monitor":"eDP-1","kind":"press","button":"left",
+ "x":12,"y":9}
 ```
 
-A value is a number, a list of numbers, a color, or base64 for a `Bulk` one.
-The effect's own [state fields](/docs/effects) go in the same place. One that
-starts again on every write does so when its value changes; to restart it with
-the same value, use `trigger`:
+| Field | Content |
+|---|---|
+| `monitor` | name of the monitor |
+| `item` | `id` of the item under the pointer |
+| `in` | only in `hover`. `true` when the pointer enters, `false` when it leaves |
+| `kind` | only in `mouse`. `press`, `release`, `move` or `wheel` |
+| `button` | only in `mouse`. The mouse button, such as `left` or `scroll-up` |
+| `x`, `y` | only in `mouse`. Position in pixels from the top left of the module or item |
+
+`mouse` is sent in addition to the bindings. A click runs its binding when the button is released, so `press`
+and `release` are both sent before the `verb`.
+
+### `wake`
+
+Sent when the system resumes from suspend. It has no other fields.
+
+The messages about menus are described under [List menus](#list-menus) and [Custom menus](#custom-menus).
+
+## Messages from the plugin
+
+### `render`
+
+Sets what the module displays:
 
 ```json
-{"type":"trigger","effect":"meter","set":{"peak":0.8}}
+{"type":"render","data":{"left":"24:59"},"states":["running"]}
 ```
 
-With items, `effects` goes in each item and `trigger` names the `item`.
+| Field | Content |
+|---|---|
+| `data` | values of the placeholders, as text, numbers or booleans. A placeholder of the type `time` is the Unix time in seconds |
+| `states` | list of the states that are on |
+| `icon` | an [icon](#icons) before the text |
+| `effects` | parameters of [effects](#effects) |
+| `items` | list of [items](#items), in place of the fields above |
+| `monitor` | name of a monitor, if only this one displays it |
+
+- A `render` always describes the whole module, so nothing is kept from the previous one. A placeholder that
+  is missing is empty and reported in the log. With the value `null`, it's empty without a report.
+- `{"type":"render"}` without any other fields hides the module.
+- A `render` without `monitor` applies to all monitors, and also replaces the earlier ones for a single
+  monitor.
+- Placeholders, states and effects that aren't declared in `plugin.yaml` are reported in the log and ignored.
+- When messages arrive faster than the bar is drawn, only the newest one is displayed.
+
+### Items
+
+With `items: true` in `plugin.yaml`, `render` contains a list of items. Each one has its own `data`,
+`states`, `icon` and `effects`:
+
+```json
+{"type":"render","items":[
+  {"id":"web","data":{"name":"web"},"states":["active"]},
+  {"id":"db","data":{"name":"db"},"icon":{"name":"postgresql"}}]}
+```
+
+The `id` has to be unique. It's sent back as `item` in `verb`, `hover` and `mouse`.
+
+### Icons
+
+`icon` is an object with a `name` from the icon theme, the `path` of a file, or the content of a PNG file in
+`png`, encoded in base64:
+
+```json
+{"type":"render","data":{"left":"24:59"},
+ "icon":{"path":"icons/tomato.svg","cells":2}}
+```
+
+The fields are listed under [`Icon`](/docs/sdk-python#icon). An icon without `data` is displayed without any text.
+
+### Effects
+
+`effects` contains the parameters of each effect by its name:
+
+```json
+{"type":"render","data":{"level":40},
+ "effects":{"meter":{"level":0.4}}}
+```
+
+The value depends on the type of the [parameter](/docs/writing-an-effect#params-types-and-attributes):
+
+| Parameter | Value |
+|---|---|
+| one number, such as `float` | a number |
+| vector, such as `float2` | a list of numbers |
+| color | `#rrggbb`, `#rrggbbaa`, or a [theme color](/docs/styling#colors) such as `@accent` |
+| `Bulk` | text in base64 |
+
+The `[Set]` and `[Target]` fields of the effect's
+[`State`](/docs/writing-an-effect#persistent-state-and-update) are set in the same way. A `[Set]` field is
+only applied when its value changes. A `[Target]` field that is missing returns to its default.
+
+### `trigger`
+
+Starts an effect that runs once, such as [`ripple`](/docs/effects#ripple):
+
+```json
+{"type":"trigger","effect":"ripple"}
+```
+
+`set` contains parameters for this run. It also applies a `[Set]` field again if the value is the same as
+before. In a module with items, `item` is required and contains the `id` of the item. An effect that doesn't
+end by itself also has to be in the last `render`.
+
+### `error`
+
+Shows the [error chip](/docs/faq#error-chip) with the text in `text`, until the next `render`:
+
+```json
+{"type":"error","text":"server not reachable"}
+```
 
 ## List menus
 
-A verb with `menu: true` arrives with an `open` number. Use it in every
-message about that menu. `>` is pawbar, `<` the plugin:
+The `verb` for a menu contains a number in `open`, which has to be sent back in every message about this menu.
+In this example, `>` is a message from pawbar, and `<` is a message from the plugin:
 
 ```
-> {"type":"verb","name":"menu","args":[],"button":"left","open":7,"monitor":"eDP-1"}
-< {"type":"menu","open":7,"items":[{"id":"home","label":"Home VPN","toggle":"radio","checked":true},{"separator":true},{"id":"more","label":"More","submenu":true}]}
+> {"type":"verb","name":"menu","args":[],"button":"left","open":7}
+< {"type":"menu","open":7,"items":[
+    {"id":"home","label":"Home"},
+    {"id":"more","label":"More","submenu":true}]}
 > {"type":"menu_load","open":7,"id":"more"}
-< {"type":"submenu","open":7,"id":"more","items":[{"id":"work","label":"Work VPN"}]}
+< {"type":"submenu","open":7,"id":"more","items":[
+    {"id":"work","label":"Work"}]}
 > {"type":"menu_click","open":7,"id":"work"}
 > {"type":"menu_closed","open":7}
 ```
 
-What a row can have is [listed here](/docs/writing-a-plugin#menus).
+| Message | From | Content |
+|---|---|---|
+| `menu` | plugin | opens the menu with the rows in `items`. When the menu is open, it replaces the rows |
+| `menu_load` | pawbar | a submenu with `submenu: true` was opened, and `id` is the `id` of its row |
+| `submenu` | plugin | rows of the submenu in `items`. It can also be sent later, to replace the rows |
+| `menu_click` | pawbar | the row with this `id` was chosen |
+| `menu_close` | plugin | closes the menu |
+| `menu_closed` | pawbar | the menu was closed |
 
-- A menu only opens in answer to a verb, within 5 seconds.
-- `menu` with the same `open` replaces the rows. `submenu` does it for a
-  submenu, any time.
-- A submenu waits 2 seconds for its rows. A row that opens one needs an `id`
-  only when it loads them.
-- `menu_closed` also comes for a menu that never made it to the screen: the
-  click closed the one that was open, or you were too late.
+The fields of a row are listed under [`Row`](/docs/sdk-python#row), and have the same names in JSON. Every row
+that can be chosen or loads its submenu requires an `id`.
 
-## Menus you draw yourself
+- A menu can only be opened as the answer to a `verb`, within 5 seconds. If another menu verb was run on the
+  same bar in the meantime, the menu isn't opened.
+- `submenu` has to be sent within 2 seconds of `menu_load`. Until then, the menu doesn't react.
+- `menu_closed` is also sent for a menu that was never displayed, because it was too late or because the click
+  closed the menu that was already open.
+- Submenus can be nested up to 8 levels deep.
+
+## Custom menus
+
+For a [custom menu](/docs/plugin-menus#custom-menus), the plugin sends `menu_draw` in place of `menu`, with the
+size in cells from 1 to 1000. pawbar opens a kitty panel and sends the path of its terminal in `menu_tty`:
 
 ```
-> {"type":"verb","name":"player","args":[],"button":"left","open":8,"monitor":"eDP-1"}
+> {"type":"verb","name":"menu","args":[],"button":"left","open":8}
 < {"type":"menu_draw","open":8,"width":40,"height":12}
-> {"type":"menu_tty","open":8,"path":"/dev/pts/9","width":44,"height":14,"px_width":792,"px_height":532,"keyboard":true,"theme":{...}}
+> {"type":"menu_tty","open":8,"path":"/dev/pts/9",
+    "width":44,"height":14,"px_width":792,"px_height":532,
+    "keyboard":true,"theme":{...}}
 < {"type":"menu_ready","open":8}
 ```
 
-Between the last two, the plugin opens `/dev/pts/9`, puts it in raw mode and
-draws. `menu_draw` asks for the size of your content. `width` and `height` in
-`menu_tty` are the whole terminal, with the theme's padding around it.
+The plugin then opens this path, switches the terminal to raw mode and draws the first frame. The menu is
+hidden until the plugin sends `menu_ready`.
 
-`theme` is the user's [`theme.menus`](/docs/configuration#theme-menus):
+| Message | From | Content |
+|---|---|---|
+| `menu_draw` | plugin | opens the menu with `width` and `height`. When the menu is open, it changes the size |
+| `menu_tty` | pawbar | the terminal, with the fields below |
+| `menu_ready` | plugin | the first frame is drawn |
+| `ping` | pawbar | sent every second while the menu is open |
+| `pong` | plugin | answer to `ping` |
+| `menu_pointer` | plugin | the pointer has entered (`"in":true`) or left (`"in":false`) the menu |
+| `menu_focus` | plugin | the terminal has received or lost the keyboard focus, also with `in` |
+| `menu_close` | plugin | closes the menu |
+| `menu_closed` | pawbar | the menu was closed |
+
+`ping` and `pong` don't contain `open`.
+
+### `menu_tty`
+
+| Field | Content |
+|---|---|
+| `path` | path of the terminal |
+| `width`, `height` | size in cells, including the padding from the menu theme |
+| `px_width`, `px_height` | size in pixels |
+| `keyboard` | whether the menu has the keyboard. A menu that was opened by hovering only has it after a click |
+| `theme` | [menu theme](/docs/mouse#menu-theme) of the config, with the fields of [`Theme`](/docs/sdk-python#theme) |
+
+This is an example for `theme`. `padding` is in cells, in the order top, right, bottom, left:
 
 ```json
-{"fg":"#d8dee9","bg":"#1c1f26","hover":{"bg":"#2b303b"},"pressed":{},"disabled":{},"padding":[1,2,1,2],"colors":{"accent":"#88c0d0"}}
+{"fg":"#d8dee9","bg":"#1c1f26","hover":{"bg":"#2b303b"},
+ "pressed":{},"disabled":{},"padding":[1,2,1,2],
+ "colors":{"accent":"#88c0d0"}}
 ```
 
-`hover`, `pressed` and `disabled` are how rows look, `padding` is the cells to
-leave free (top, right, bottom, left), and `colors` has the named ones.
+`menu_tty` is sent again with the same `path` when the size, the theme or `keyboard` has changed. The plugin
+doesn't receive `SIGWINCH` for a new size, because the terminal isn't its controlling terminal. The SDKs send
+this signal to their own process for TUI libraries.
 
-The terminal is a real kitty and `TERM` says so. What pawbar cannot do from
-outside is your job:
+### Requirements
 
-1. Send `menu_close` on Esc.
-2. Answer `ping` with `pong`.
-3. On `menu_closed`, close the terminal and leave it alone.
-4. Turn on focus reporting (mode `1004`) and the pointer (`1003` and `1016`),
-   and pass changes on as `menu_focus` and `menu_pointer`. The pointer has left
-   when the button code has 256 in it. A menu opened by hovering depends
-   on this to close.
+The input in the terminal is only sent to the plugin, so the plugin has to handle these things:
 
-`menu_tty` comes again, with the same path, when the size or the theme changed
-or a click gave a hovered menu the keyboard. **There is no SIGWINCH.** A library
-that waits for one needs you to raise it yourself.
+- <kbd>Esc</kbd> is sent to the terminal like any other key. The plugin should then send `menu_close`.
+- After `menu_closed`, the plugin has to close the terminal and stop drawing. A click on the module while the
+  menu is open runs the verb again with a new `open`, and this number has its own `menu_closed`. The plugin
+  therefore has to compare the number before it closes the terminal.
+- A menu that was opened by hovering is closed when the pointer leaves it. This requires `menu_pointer` and
+  `menu_focus`. The terminal reports the focus in mode `1004`, and the pointer in the modes `1003` and `1016`.
+  When the pointer leaves the menu, kitty sends a mouse event with bit 256 set in the button.
 
-A click that closes your menu, or keeps a hovered one, still sends a `verb`
-with a new `open`, and that number gets its own `menu_closed`. Check the number
-before letting go of the terminal.
+The plugin has to answer within these limits:
 
-| too slow | what happens |
+| Missing answer | Result |
 |---|---|
-| no `menu_ready` for 2 seconds | the menu closes, with a line in the log |
-| no `pong` for 3 seconds | the plugin is killed |
-| the terminal itself is stuck for a second, say under a flood of images | the plugin is killed |
+| no `menu_ready` within 2 seconds of `menu_tty` | the menu is closed |
+| no `pong` for 3 seconds | the plugin is killed and started again |
+| the terminal doesn't react for 1 second, for example because of too many images | the plugin is killed and started again |

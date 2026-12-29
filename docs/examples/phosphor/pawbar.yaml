@@ -1,0 +1,70 @@
+bar:
+  layout:
+    height: "36px"
+    margin: {top: 6px, left: 10px, right: 10px}
+    gap: 3
+  bg: transparent
+  shaders: true
+  kitty:
+    overrides: [cursor_stop_blinking_after=0, "cursor_blink_interval=0.6 ease-in-out"]
+  effects: crt
+theme:
+  vars:
+    hi: "#ffffff"
+    mid: "#a8a8a8"
+    lo: "#555555"
+  defaults:
+    fg: "@mid"
+    effects: none
+  menus:
+    bg: "#000000"
+    fg: "#b0b0b0"
+    padding: [1, 2]
+    effects: {crt: {bezel: 4, radius: 10, curve: 0.04}}
+    states:
+      hover: {bg: "#ffffff", fg: "#000000"}
+left:
+  - join: 2
+  - sessioncontrols: {format: "]]", fg: "@hi", bold: true, on: {left: menu}}
+  - ws:
+      gap: 0
+      item:
+        states:
+          active: {fg: "#000000", bg: "@hi", bold: true}
+          visible: {fg: "@hi"}
+          urgent: {fg: "@hi", blink: true}
+  - window:
+      format: "{shrink(upper(title))}[blink @hi]█[/]"
+      fg: "@mid"
+      tooltip: "{class} / pid {pid}"
+middle:
+  - mpris:
+      format: "NO CARRIER"
+      fg: "@lo"
+      states:
+        playing: {format: "> {shrink(upper(title))}", fg: "@mid"}
+        paused: {format: "|| {shrink(upper(title))}", fg: "@lo"}
+right:
+  - cpu:
+      tick: 1s
+      format: "CPU [[{repeat('|', clamp(int(percent / 10), 0, 10))}[@lo]{repeat('.', 10 - clamp(int(percent / 10), 0, 10))}[/]]]"
+      states:
+        busy: {when: "percent > 70", fg: "@hi"}
+  - ram:
+      tick: 2s
+      format: "MEM {percent}%"
+  - volume:
+      format: "VOL {percent}%"
+      states:
+        muted: {format: "VOL ---", fg: "@lo"}
+  - battery:
+      format: "BAT {percent}%"
+      states:
+        hover: {format: "BAT {hours}H{minutes}M"}
+  - clock:
+      tick: 1s
+      format: "{time:%H:%M:%S}"
+      fg: "@hi"
+      bold: true
+      tooltip: "{time:%A %d %B %Y}\n> HOLD ANY BUTTON TO DEGAUSS"
+  - join: 2

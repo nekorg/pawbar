@@ -1,0 +1,62 @@
+bar:
+  layout:
+    height: 40px
+    gap: 0
+    margin: [8px, 12px, 0]
+  bg: transparent
+  shaders: true
+theme:
+  vars:
+    accent: "#7aa2f7"
+    segment: "#1a1b26"
+  defaults:
+    fg: "#c0caf5"
+  menus:
+    bg: "#1f2335"
+    fg: "#c0caf5"
+    padding: [6px, 10px]
+    states:
+      hover: {bg: "@accent", fg: "@segment"}
+left:
+  - group:
+      effects: {pill: {fill: "@segment", radius: 12}}
+      modules:
+        - sessioncontrols:
+            format: "󰣇"
+            fg: "@accent"
+            padding: [0, 1, 0, 2]
+            on:
+              right: {verb: menu, align: module start}
+        - ws:
+            persistent: [1, 2, 3, 4, 5]
+            padding: [0, 1]
+            effects: {indicator: {fill: "@accent", inset_y: 9}}
+            item:
+              padding: [0, 1]
+              states:
+                active: {fg: "@segment", bg: ~}
+middle:
+  - group:
+      effects: {pill: {fill: "@segment", radius: 12}}
+      modules:
+        - mpris:
+            padding: [0, 2]
+            on:
+              right: {verb: menu, align: module center}
+right:
+  - group:
+      effects: {pill: {fill: "@segment", radius: 12}}
+      modules:
+        - tray:
+            padding: [0, 1]
+        - volume:
+            format: "{icon} {percent}%"
+            padding: [0, 1]
+        - battery:
+            format: "{icon} {percent}%"
+            padding: [0, 1]
+        - clock:
+            format: "{time:%H:%M}"
+            padding: [0, 2, 0, 1]
+            on:
+              right: {verb: calendar, align: bar end}

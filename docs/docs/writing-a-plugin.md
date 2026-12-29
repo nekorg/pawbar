@@ -1,28 +1,18 @@
----
-prev:
-  text: 'Writing a module'
-  link: '/docs/writing-a-module'
-next:
-  text: 'Plugin protocol'
-  link: '/docs/plugin-protocol'
----
 # Writing a plugin
 
-A plugin is a folder with a program and a `plugin.yaml` that describes it.
-The program writes JSON lines to stdout to say what there is to show, and
-reads JSON lines from stdin to hear what the user did. Any language that can
-print can do this. Yes, that one too.
+A plugin is a folder with a program and the file `plugin.yaml`. The program is started by pawbar and exchanges
+messages with it over stdin and stdout, one JSON object per line. It can be written in any programming
+language. There are SDKs for Python and Go.
 
-You supply the values. pawbar does the styling, layout, states, bindings,
-menus, hot reload and error reporting, on every monitor.
+The program only sends values. Formats, colors, states, mouse bindings and the error chip work like in a
+[built-in module](/docs/modules), without any code in the plugin.
 
-**Plugin or [module](/docs/writing-a-module)?** A module is Go, compiled into
-pawbar, and gets there by a pull request. A plugin is yours: your repo, your
-language, your release schedule, your problem.
+For a script that only prints text, the [`exec`](/docs/modules/exec) module is enough. [Plugins](/docs/plugins)
+explains how plugins are installed and configured.
 
-## The smallest one
+## A minimal plugin
 
-Put this in `~/.config/pawbar/plugins/load/`:
+This plugin displays the load average. It's a folder with two files in `~/.config/pawbar/plugins/`:
 
 ```
 load/
@@ -30,7 +20,7 @@ load/
 └── load.sh
 ```
 
-`plugin.yaml`:
+[`plugin.yaml`](/docs/plugin-yaml) declares the placeholder `load` and contains the default format:
 
 ```yaml
 name: load
@@ -43,7 +33,7 @@ defaults:
   format: "󰓅 {load}"
 ```
 
-`load.sh`, which has to be executable:
+`load.sh` sends the value every 5 seconds. The file has to be executable:
 
 ```sh
 #!/bin/sh
@@ -54,29 +44,26 @@ while :; do
 done
 ```
 
-Add `- load` to your config. That is a complete plugin. It never reads a
-word pawbar says to it, which is allowed, if a little rude. A user can
-restyle it, bind buttons on it and put `{load}` in an expression, and gets a
-config error with a line number for `{laod}`.
+`- load` in the config adds the module to the bar.
+
+This script never reads its stdin. That's allowed, albeit a little rude.
 
 ## With an SDK
 
-Anything with clicks, options or menus has to listen as well. There are SDKs
-for Python and Go that do the talking. You hand them functions, and they call
-them one at a time and render after each, so your variables need no locks.
-
-| | get it | needs |
+| SDK | Installation | Requires |
 |---|---|---|
-| Python | copy [`pawbar.py`](https://github.com/nekorg/pawbar/blob/main/sdk/python/pawbar.py) next to your program | Python 3.9, nothing from pip |
-| Go | `go get github.com/nekorg/pawbar/sdk/go` | Go 1.25, nothing but the standard library |
+| Python | copy [`pawbar.py`](https://github.com/nekorg/pawbar/blob/main/sdk/python/pawbar.py) into the folder of the plugin | Python 3.9 |
+| Go | `go get github.com/nekorg/pawbar/sdk/go` | Go 1.25 |
 
-Any other language can speak [the protocol](/docs/plugin-protocol) directly.
-It is small, and was made to be typed by hand.
+Both only use the standard library of their language. For other languages, the
+messages are documented in [Plugin protocol](/docs/plugin-protocol).
 
-Here is a pomodoro timer. A click starts and pauses it, a right click opens a
-menu to pick a length.
+This example is a pomodoro timer. A left click starts and pauses it, and a right click opens a menu with
+two lengths:
 
-`plugin.yaml`:
+![A click starts a 50 minute timer, which turns red and counts down. A menu below it switches to 25 minutes](/shots/plugin-pomodoro.webp)
+
+Its `plugin.yaml`:
 
 <<< @/../sdk/python/examples/pomodoro/plugin.yaml
 
@@ -90,52 +77,104 @@ The program:
 
 :::
 
-`toggle` and `menu` are verbs. `plugin.yaml` declares them, `on:` binds them
-to buttons, and the user can bind them to other ones. `running` is a state,
-and what it looks like is the user's business, starting from your `defaults`.
+`toggle` and `menu` are verbs, which is the name for [actions](/docs/mouse#actions) in `plugin.yaml` and in the
+messages. The program only sends whether the state `running` is on. Its style comes from `defaults` and the
+config.
 
-## What you can hand over
+## Functions
 
-| Python | Go | runs |
-|---|---|---|
-| `@bar.init` | `bar.Init(fn)` | first, once the options are known |
-| `@bar.every(1)` | `bar.Every(d, fn)` | every so often |
-| `@bar.every("tick")` | `bar.EveryOption("tick", fn)` | as often as that duration option says, following it when it is live |
-| `@bar.verb` | `bar.Verb("name", fn)` | when a binding asks for the verb |
-| `@bar.render` | `bar.Render(fn)` | after each of the others, to say what the module shows |
-| `@bar.render_each` | `bar.RenderEach(fn)` | the same, once per monitor |
-| `@bar.picked` | `bar.Picked(fn)` | when a row of a list menu is chosen |
-| `@bar.load` | `bar.Load(fn)` | when a submenu opens that has no rows yet |
-| `@bar.hover`, `@bar.mouse` | `bar.Hover(fn)`, `bar.Mouse(fn)` | on the pointer; ask for it under `events:` |
-| `@bar.options_changed` | `bar.OptionsChanged(fn)` | when a live option changed |
-| `@bar.monitors_changed` | `bar.MonitorsChanged(fn)` | when a monitor came, went or changed |
-| `@bar.wake` | `bar.Wake(fn)` | after resume from suspend |
-| `@bar.stop` | `bar.Stop(fn)` | before the plugin exits; it has two seconds |
+The functions of a plugin are registered with a decorator in Python, and with a method in Go. All of them are
+optional. The pages [Python SDK](/docs/sdk-python) and [Go SDK](/docs/sdk-go) list all functions and types.
+The links below lead to the Python page, and the Go page has the same sections.
 
-A Python verb is named after its function, with `_` standing in for `-`.
-`@bar.verb("print")` names it something else.
+The functions are called one after another, never at the same time, so they can use the same variables without
+locks. `render` is called after each of them.
 
-In Python, `render` can return a plain dict when there are only placeholders
-to fill. An empty `Render` hides the module.
+### Verbs
 
-The current options are in `bar.options` (Go: `bar.Options()`) and the
-monitors in `bar.monitors` (`bar.Monitors()`). Options arrive ready to use:
-defaults filled in, durations as seconds, colors as `#rrggbb` with the theme's
-names looked up.
+The function of a verb is called with a [`Verb`](/docs/sdk-python#verb), which contains the arguments of the
+binding, the button, the monitor and the [item](#items). With this verb, the binding `left: add` adds 1 to a
+counter, and `right: add 5` adds 5:
 
-## Slow work
+::: code-group
 
-While one of your functions runs, the others wait, and so does the user who
-just clicked. Anything that touches a network belongs in the background:
+```python [Python]
+@bar.verb
+def add(v):
+    global count
+    count += int(v.args[0]) if v.args else 1
+```
+
+```go [Go]
+bar.Verb("add", func(v pawbar.Verb) {
+	n := 1
+	if len(v.Args) > 0 {
+		n, _ = strconv.Atoi(v.Args[0])
+	}
+	count += n
+})
+```
+
+:::
+
+Mouse bindings and the `hover` state don't require any code. Other pointer events are sent to the functions
+[`hover`](/docs/sdk-python#bar-hover) and [`mouse`](/docs/sdk-python#bar-mouse), if they are listed under
+`events` in `plugin.yaml`.
+
+### Rendering
+
+`render` returns a [`Render`](/docs/sdk-python#render) with the placeholders, the states that are on, an
+[icon](#icons), parameters of [effects](#effects), or a list of [items](#items). In Python, a dict with only
+the placeholders is enough:
+
+```python
+@bar.render
+def render():
+    return {"count": count}
+```
+
+A `Render` always describes the whole module, so a state that is missing is turned off. A `Render` without
+any fields hides the module.
+
+[`render_each`](/docs/sdk-python#bar-render-each) is called once for each monitor, for modules with different
+values on each monitor.
+
+### Options and monitors
+
+The [options](/docs/plugin-yaml#options) are read from `bar.options`, and in Go with a
+[method for their type](/docs/sdk-go#reading-options):
+
+::: code-group
+
+```python [Python]
+work = bar.options["work"]    # in seconds
+```
+
+```go [Go]
+work := bar.Options().Duration("work")
+```
+
+:::
+
+`bar.monitors` is the list of [monitors](/docs/sdk-python#monitor) with this plugin.
+
+## Background work
+
+While one function runs, all others wait, including the ones for clicks. Slow work, such as a network
+request, should run in a thread or goroutine:
 
 ::: code-group
 
 ```python [Python]
 @bar.every(600)
 def refresh():
-    bar.background(fetch, show)   # fetch() in a thread, then show(result) in turn
+    bar.background(fetch, show)
 
-def show(result):
+def fetch():          # runs in a thread
+    with urllib.request.urlopen("https://example.com/now") as r:
+        return r.read().decode().strip()
+
+def show(result):     # called like the other functions
     global weather
     weather = result
 ```
@@ -144,7 +183,7 @@ def show(result):
 bar.Every(10*time.Minute, func() {
 	go func() {
 		w, err := fetch()
-		bar.Do(func() { // in turn, like everything else
+		bar.Do(func() { // called like the other functions
 			if err != nil {
 				bar.Error(err.Error())
 				return
@@ -157,202 +196,128 @@ bar.Every(10*time.Minute, func() {
 
 :::
 
-## When it goes wrong
+[`bar.do`](/docs/sdk-python#bar-do) runs a function in turn with the others and renders the module again. A
+thread or goroutine has to use it to read or change the variables of the other functions.
 
-`bar.error("no network")` (Go: `bar.Error`) puts the error chip in place of
-the module, until another of your functions has run without calling it.
+[`bar.background`](/docs/sdk-python#bar-background) exists only in Python. It runs `fetch` in a new thread,
+and then `show` with the result through `bar.do`. Your own threads work as well, with two differences:
 
-An exception nobody catches, or a panic, ends the plugin. pawbar puts up the
-chip, logs the traceback and starts it again after a second, doubling up to 30.
-For a bug that is the right thing to happen. For a server that is down, call
-`error`.
+- An exception in `background` ends the plugin, so the error chip is shown and the plugin is started again.
+  An exception in your own thread only ends that thread, so the module continues to show the old value.
+- Your own threads should be started with `daemon=True`. Otherwise they prevent the process from exiting,
+  until it's killed after 2 seconds.
 
-`print` is safe with either SDK, and goes to pawbar's log.
+### Event sources
 
-## Menus
+A thread or goroutine can also wait for events, for example on a socket or on the output of another program,
+and call `do` for each one. In this example, `playerctl` prints a line whenever the song changes:
 
-Mark the verb `menu: true` in `plugin.yaml` and give it rows, as the pomodoro
-does. pawbar draws them, handles the keyboard, and puts the menu where the
-user's [`align`](/docs/configuration#where-menus-open) wants it.
+::: code-group
 
-| row | |
-|---|---|
-| `id` | comes back to `picked` |
-| `label`, `glyph`, `icon` | the text, a character before it, a picture before it |
-| `toggle`, `checked` | `check` or `radio`, and whether it is on |
-| `submenu` | more rows, or `true` to have `load` asked for them when it opens |
-| `keep_open` | choosing it does not close the menu |
-| `disabled`, `separator` | can't be chosen; a line with nothing else |
+```python [Python]
+@bar.init
+def init():
+    bar.background(listen)
 
-`v.menu(rows)` (Go: `v.Menu(rows...)`) returns the open menu, for changing the
-rows with `update` while it is up.
+def listen():         # runs in a thread
+    p = subprocess.Popen(
+        ["playerctl", "-F", "metadata", "title"],
+        stdout=subprocess.PIPE, text=True)
+    for line in p.stdout:
+        bar.do(lambda: update(line.strip()))
 
-## Menus you draw yourself
-
-Or take the whole menu. pawbar opens a kitty panel and hands you its terminal,
-with images, the mouse and the keyboard protocol, and any TUI library runs in
-it. This one is a clock:
-
-```python
-import curses
-import time
-
-@bar.verb
-def clock(v):
-    v.draw(12, 3, paint)              # cells
-
-def paint(canvas):
-    curses.wrapper(loop, canvas)
-
-def loop(screen, canvas):
-    curses.set_escdelay(25)
-    screen.timeout(1000)
-    while True:
-        screen.erase()
-        screen.addstr(canvas.theme.padding[0] + 1, canvas.theme.padding[3] + 2, time.strftime("%H:%M:%S"))
-        screen.refresh()
-        canvas.ready()                # drawn, show it
-        if screen.getch() in (27, ord("q")):
-            return                    # closes the menu
+def update(text):     # called like the other functions
+    global title
+    title = text
 ```
 
-You ask for the size of your content. The padding of the user's menu theme
-comes on top, and `theme` says how much of it to leave free, along with the
-colors other menus use.
+```go [Go]
+bar.Init(func(pawbar.Options) {
+	go func() {
+		p := exec.Command("playerctl", "-F", "metadata", "title")
+		out, err := p.StdoutPipe()
+		if err == nil {
+			err = p.Start()
+		}
+		if err != nil {
+			bar.Do(func() { bar.Error(err.Error()) })
+			return
+		}
+		for lines := bufio.NewScanner(out); lines.Scan(); {
+			bar.Do(func() { title = lines.Text() })
+		}
+	}()
+})
+```
 
-The terminal is stdin and stdout for as long as `paint` runs. In Go, `paint`
-gets a `*pawbar.Canvas`, and libraries take the terminal from that:
+:::
 
-| library | how |
-|---|---|
-| bubbletea | `tea.WithInput(c.File()), tea.WithOutput(c.File()), tea.WithContext(c.Context())` |
-| tcell | `tcell.NewDevTtyFromDev(c.Path())` |
-| vaxis | `vaxis.Options{WithTTY: c.Path()}` |
-| curses, textual, urwid | nothing, they find it |
-| prompt_toolkit | wrap each menu in `with create_app_session():`, or the second one gets the first one's dead terminal |
+## Errors
 
-The rules of the house:
+[`bar.error`](/docs/sdk-python#bar-error) shows the [error chip](/docs/faq#error-chip) in place of the
+module, until the next function call without an error. Use it for problems that can be expected, such as a
+server that can't be reached.
 
-- **Return to close.** Esc is a key like any other here, so closing on it is
-  up to you.
-- **Get out when the menu closes.** The user can click elsewhere at any time.
-  Python raises `SystemExit` in `paint`; in Go `c.Context()` ends and `paint`
-  has to return.
-- **`paint` runs beside your other functions**, in Python on the main thread.
-  Read their variables through `bar.do(fn)` (Go: `bar.Do`).
-- **Call `ready` after the first frame.** Until then the menu stays hidden,
-  so nobody watches you draw. After 0.4 seconds it is shown regardless.
-- **Pass on the pointer, for menus opened by hovering.** pawbar cannot see
-  into your terminal, so such a menu only closes on leaving if you call
-  `canvas.pointer(False)`, and `canvas.focus(...)` likewise. The `cores` example shows how.
+An uncaught exception or a panic ends the plugin. The error chip is shown, the traceback is written to the
+[log](/docs/faq#log), and the plugin is [started again](/docs/plugins#running).
 
-`cores`, a cpu graph with its menu drawn by hand, is there in
-[Python](https://github.com/nekorg/pawbar/blob/main/sdk/python/examples/cores/cores.py)
-and [Go](https://github.com/nekorg/pawbar/blob/main/sdk/go/examples/cores/main.go).
-
-## `plugin.yaml`
-
-`name`, `command` and `protocol` are required. The rest is there when you need
-it.
-
-| key | what |
-|---|---|
-| `name` | what goes in the config: lowercase letters, digits and `_`. Not the name of a built-in module |
-| `doc` | one line on what it shows |
-| `command` | the program and its arguments, as text or a list. With a `/` it is a file in the plugin's folder, without one it comes from `PATH` |
-| `protocol` | `1` |
-| `version`, `homepage` | for whoever reads the file; `plugin add` goes by git tags |
-| `requires` | programs it needs. `plugin add` and `config check` say which are missing |
-| `options` | see below |
-| `placeholders` | `name: what it is`. A time is `{ type: time, doc: ... }`, sent as unix seconds, and takes a strftime spec |
-| `open_placeholders` | `true` if the names are only known while running. Turns off the typo check for formats |
-| `states` | `name: when it is on` |
-| `verbs` | `name: what it does`, or `{ doc: ..., menu: true }` for one that opens a menu, `smooth: true` for fractions of a scroll step |
-| `items` | `true` for a row of separately styled things, like `ws` |
-| `events` | `[hover, mouse]`, to hear about the pointer beyond the bindings |
-| `effects` | [shader effects](/docs/effects) it drives, like `[meter]` |
-| `defaults` | how it looks out of the box, in the same syntax as an entry in `pawbar.yaml` |
-
-An option is `{ type: ..., doc: ... }`. The types are `string`, `int`,
-`number`, `bool`, `duration`, `percent`, `color`, `list`, and `choice` with
-`values: [a, b]`. An option without a value in `defaults` has to be set by the
-user. Changing an option restarts the plugin, unless it is marked `live: true`.
-
-`defaults` can bind verbs, style states and set the options. Use the theme's
-names, like `@active`, and the plugin looks at home in a config you have never
-seen.
-
-An edited `plugin.yaml` is read again when the config is saved.
+Output of `print` is writen to the log as well. The SDKs redirect it, so it doesn't mix with the messages on
+stdout.
 
 ## Items
 
-For things like workspaces or tray icons, where each has its own states and
-clicks, set `items: true` and render a list:
+A module can also be a list of items, such as workspaces or tray icons. Each [`Item`](/docs/sdk-python#item)
+has its own states and effects. This requires `items: true` in `plugin.yaml`:
 
 ```python
-return Render(items=[
-    Item("web", {"name": "web"}, states=["active"]),
-    Item("db", {"name": "db"}, icon=Icon("postgresql")),
-])
+@bar.render
+def render():
+    return Render(items=[
+        Item("web", {"name": "web"}, states=["active"]),
+        Item("db", {"name": "db"}, icon=Icon("postgresql")),
+    ])
 ```
 
-A click on one arrives with its id as `v.item`. The user styles them under
-`item:`, `gap` and `separator` go between them, and your `defaults` do the
-same:
+When an item is clicked, `v.item` is its `id`.
+
+In the config and in `defaults`, the style of the items is set under [`item`](/docs/styling#items):
 
 ```yaml
 defaults:
   format: "{name}"
+  gap: 1
   item:
     states: { active: { fg: "@active" } }
 ```
 
-An icon is a name from the icon theme, a `path` in the plugin's folder, or the
-bytes of a `png`.
+## Icons
+
+An [`Icon`](/docs/sdk-python#icon) is displayed before the text of the module, an item or a menu row. It's a
+name in the icon theme, an SVG or PNG file in the folder of the plugin, or the content of a PNG file:
+
+```python
+Icon("firefox")
+Icon(path="icons/tomato.svg")
+Icon(png=cover, cells=4)
+```
 
 ## Effects
 
-List the effect in `effects:` and set its values in the render:
+The parameters of [effects](/docs/effects) are part of the `Render`. The effects have to be listed under
+`effects` in `plugin.yaml`. In this example, [`meter`](/docs/effects#meter) displays the value of `level`:
 
 ```python
-return Render({"level": 40}, effects={"meter": {"level": 0.4}})
+@bar.render
+def render():
+    return Render({"level": 40}, effects={"meter": {"level": 0.4}})
 ```
 
-`bar.trigger("ripple")` fires one once. Your own shaders go in the plugin's
-`effects/` folder, and `effects/tomato.slang` in `pomodoro` is called
-`pomodoro.tomato`. Users still tune effects or turn them off, and most
-have shaders off to begin with, so never say anything with an effect alone.
+[`bar.trigger("ripple")`](/docs/sdk-python#bar-trigger) starts an effect that runs once, such as
+[`ripple`](/docs/effects#ripple).
 
-## Trying it
+A plugin can contain its own [shaders](/docs/writing-an-effect) in the folder `effects/`. Their names start
+with the name of the plugin, so `effects/tomato.slang` in `pomodoro` is listed as `pomodoro.tomato`. A
+running bar has to be restarted to load a new shader.
 
-```sh
-pawbar plugin run ./pomodoro -o work=10s
-```
-
-runs it in your terminal without a bar, and shows every message both ways.
-Lines with `=` are what the bar would show, and `!` is a mistake.
-
-| type | to |
-|---|---|
-| `toggle` | run that verb; words after it are its arguments |
-| `toggle @web` | run it on the item `web` |
-| `:pick 2`, `:close` | choose a row of the open menu, or close it |
-| `:hover`, `:mouse press`, `:wake` | pretend those happened |
-| `:quit` | stop |
-
-It exits with `1` if the plugin made a mistake, so a CI job can run it. Menus
-you draw yourself need a real bar.
-
-## Publishing
-
-Push the folder to a git repo with `plugin.yaml` at the top. `pawbar plugin add
-you/project` installs the newest GitHub release, or on other hosts the highest
-version tag. Without any it takes the default branch.
-
-- **A script:** that's it. Commit `pawbar.py` too if you use it.
-- **A compiled program:** do not commit the binary. Attach it to the release
-  as `<command>-linux-amd64` and `<command>-linux-arm64`. For `command:
-  ./pomodoro` that is `pomodoro-linux-amd64`. pawbar downloads the right one.
-
-Nothing of yours runs during the install. A plugin that needs a build step
-needs a release.
+Effects are off if shaders aren't enabled, and they can be turned off in the config. Everything that an effect
+displays should also be visible without it, for example with a state.

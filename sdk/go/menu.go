@@ -17,15 +17,15 @@ import (
 	"unsafe"
 )
 
-// Menu is a list menu that is or was open.
+// Menu is a menu that was opened with [Verb.Menu].
 type Menu struct {
 	bar    *Bar
 	open   int
 	closed atomic.Bool
 }
 
-// Menu opens a list menu, in answer to a verb that has menu: true in
-// plugin.yaml. pawbar draws it and handles the keyboard.
+// Menu opens a menu with these rows and returns it. The verb requires `menu:
+// true` in `plugin.yaml`.
 func (v Verb) Menu(rows ...Row) *Menu {
 	m := &Menu{bar: v.bar, open: v.Open}
 	if !v.opens("Menu") {
@@ -46,7 +46,7 @@ func (v Verb) opens(what string) bool {
 	return v.Open != 0
 }
 
-// Update replaces the rows.
+// Update replaces the rows. Has no effect on a closed menu.
 func (m *Menu) Update(rows ...Row) {
 	if !m.closed.Load() {
 		m.bar.send("menu", menuMsg{Open: m.open, Items: append([]Row{}, rows...)})
@@ -60,14 +60,13 @@ func (m *Menu) Close() {
 	}
 }
 
-// Closed reports whether the menu is gone.
+// Closed reports whether the menu was closed.
 func (m *Menu) Closed() bool { return m.closed.Load() }
 
 // readyAfter is how long a menu may draw before it is shown regardless.
 const readyAfter = 400 * time.Millisecond
 
-// Canvas is a menu the plugin draws itself, in a terminal of its own. It is a
-// real kitty, with images, the mouse and the keyboard protocol.
+// Canvas is the terminal of a custom menu that was opened with [Verb.Draw].
 type Canvas struct {
 	bar    *Bar
 	open   int
@@ -82,16 +81,11 @@ type Canvas struct {
 	now menuTTYMsg
 }
 
-// Draw opens a menu of width by height cells that paint draws, in answer to a
-// verb that has menu: true in plugin.yaml. The padding of the user's theme
-// comes on top.
-//
-// Draw returns at once. paint runs in a goroutine of its own when the terminal
-// is there, and returning from it closes the menu. It has to return when the
-// menu closes, which ends [Canvas.Context]. For the plugin's variables it needs
-// [Bar.Do].
-//
-// The menu is not shown before [Canvas.Ready].
+// Draw opens a custom menu. The size is in cells, without the padding of the
+// menu theme. `paint` is called in its own goroutine when the terminal is
+// ready, and the menu is closed when it returns. It has to return when
+// [Canvas.Context] is canceled. `Draw` itself returns immediately. The verb
+// requires `menu: true` in `plugin.yaml`.
 func (v Verb) Draw(width, height int, paint func(*Canvas)) {
 	if !v.opens("Draw") {
 		return
@@ -134,62 +128,62 @@ func (c *Canvas) lent(m menuTTYMsg) error {
 	return nil
 }
 
-// Context ends when the menu closes.
+// Context returns a context that is canceled when the menu is closed.
 func (c *Canvas) Context() context.Context { return c.ctx }
 
-// File is the terminal, for reading and writing.
+// File returns the opened terminal, for reading and writing.
 func (c *Canvas) File() *os.File { return c.file }
 
-// Path is the terminal's device, for libraries that want to open it.
+// Path returns the path of the terminal device.
 func (c *Canvas) Path() string { c.mu.Lock(); defer c.mu.Unlock(); return c.now.Path }
 
-// Size is the size of the terminal in cells, padding included.
+// Size returns the size of the terminal in cells, with the padding.
 func (c *Canvas) Size() (width, height int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.now.Width, c.now.Height
 }
 
-// Pixels is the size of the terminal in pixels.
+// Pixels returns the size of the terminal in pixels.
 func (c *Canvas) Pixels() (width, height int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.now.PxWidth, c.now.PxHeight
 }
 
-// Theme is what menus look like in the user's config, and the padding to leave
-// free.
+// Theme returns the theme of the menus in the config, with the padding that
+// has to be left empty.
 func (c *Canvas) Theme() Theme { c.mu.Lock(); defer c.mu.Unlock(); return c.now.Theme }
 
-// Keyboard reports whether keys come to this menu. One opened by hovering has
-// to be clicked first.
+// Keyboard reports whether the menu has the keyboard. A menu that was opened
+// by hovering only has it after a click.
 func (c *Canvas) Keyboard() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.now.Keyboard }
 
-// Changed gets a value when the size, the theme or the keyboard changed. The
-// program gets a SIGWINCH too.
+// Changed returns a channel that receives a value when the size, the theme or
+// [Canvas.Keyboard] has changed.
 func (c *Canvas) Changed() <-chan struct{} { return c.change }
 
-// Ready shows the menu. Call it when the first frame is drawn. Without it the
-// menu is shown after 0.4 seconds, drawn or not.
+// Ready shows the menu, after the first frame was drawn. Without this call,
+// it's shown after 0.4 seconds.
 func (c *Canvas) Ready() {
 	c.ready.Do(func() { c.send("menu_ready", menuReadyMsg{Open: c.open}) })
 }
 
-// Resize asks for another size, without the padding.
+// Resize changes the size in cells, without the padding.
 func (c *Canvas) Resize(width, height int) {
 	c.send("menu_draw", menuDrawMsg{Open: c.open, Width: width, Height: height})
 }
 
-// Pointer says whether the pointer is over the menu. A menu opened by hovering
-// closes when it leaves, but only if it is told. Terminals report that in mode
-// 1016, as a button with 256 in it.
+// Pointer reports whether the pointer is over the menu. A menu that was opened
+// by hovering is closed when the pointer leaves. In mouse mode 1016, kitty
+// then sends an event with bit 256 set in the button.
 func (c *Canvas) Pointer(in bool) { c.send("menu_pointer", menuPointerMsg{Open: c.open, In: in}) }
 
-// Focus says whether the terminal has the keyboard, which it reports in mode
-// 1004.
+// Focus reports whether the terminal has the keyboard focus, which kitty sends
+// in mode 1004.
 func (c *Canvas) Focus(in bool) { c.send("menu_focus", menuFocusMsg{Open: c.open, In: in}) }
 
-// Close closes the menu, like returning from paint.
+// Close closes the menu, like returning from `paint`.
 func (c *Canvas) Close() { c.send("menu_close", menuCloseMsg{Open: c.open}) }
 
 func (c *Canvas) send(kind string, v any) {
@@ -198,8 +192,7 @@ func (c *Canvas) send(kind string, v any) {
 	}
 }
 
-// Raw turns off echo and line editing. Libraries do it themselves, so it is
-// only for drawing by hand.
+// Raw turns off echo and line editing. TUI libraries do this themselves.
 func (c *Canvas) Raw() error {
 	raw, err := c.file.SyscallConn()
 	if err != nil {

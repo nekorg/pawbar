@@ -1,55 +1,69 @@
 ---
 prev:
-  text: 'Getting Started'
-  link: '/docs/getting-started'
+  text: 'Install'
+  link: '/docs/install'
 next:
   text: 'Configuration'
   link: '/docs/configuration'
 ---
 # Compatibility
 
-pawbar has no toolkit and no display server code of its own\*. It's kitty
-panels wearing a bar costume. So the question isn't "does pawbar run here",
-it's "will kitty make panels here"\*\*.
+The bar, the menus and the tooltips are panels of kitty, so pawbar works on compositors and window
+managers where [kitty's panels](https://sw.kovidgoyal.net/kitty/kittens/panel/) work. Workspaces,
+window titles and the detection of fullscreen windows also need support for the compositor in
+pawbar itself, which exists for Hyprland, sway and i3 for now.
 
-<small>\* save for asking the display server which monitors you own, as any
-civilized program ought.</small>
+For now, pawbar only runs on Linux, on x86_64 and aarch64.
 
-<small>\*\* except on macOS, where kitty makes perfectly good panels and pawbar
-doesn't run anyway. Maybe someday.</small>
+## Wayland
 
-## Compositors and window managers
+| Compositor | Bar | Menus, tooltips | [`ws`](/docs/modules/ws), [`window`](/docs/modules/window) | [Fullscreen reveal](/docs/bar#fullscreen-reveal) |
+|---|---|---|---|---|
+| Hyprland | yes | yes | yes | yes |
+| sway | yes | yes | yes | yes |
+| niri, river, labwc, Xfce | yes | yes | no | edge always active |
+| KDE Plasma | mostly | yes | no | edge always active |
+| GNOME | no | no | no | no |
 
-| | bar | menus, tooltips | `ws`, `window` | fullscreen reveal | tested |
-|---|---|---|---|---|---|
-| Hyprland | yes | yes | yes | follows fullscreen windows | yes |
-| sway | yes | yes | yes | follows fullscreen windows | yes |
-| niri, river, labwc, Xfce | yes | yes | no | pointer only | no |
-| KDE Plasma (Wayland) | mostly | yes | no | pointer only | no |
-| GNOME (Wayland) | no | no | no | no | no |
-| i3 (X11) | top or bottom, no transparency | off | yes | off | yes |
-| other X11 window managers | depends on the window manager | off | no | off | Xfce, in a nested X server |
-| bspwm, xmonad (X11) | no | off | no | off | no |
+- kitty places its panels with the
+  [layer shell protocol](https://wayland.app/protocols/wlr-layer-shell-unstable-v1#compositor-support).
+  GNOME doesn't implement it, so no part of pawbar works there.
+- On KDE Plasma, the bar and the menus can have the same opening and closing animations as normal
+  windows.
+- "Edge always active" means that pawbar can't detect fullscreen windows there. The reveal works,
+  but the edge of the monitor reacts to the pointer all the time, not only while a window is
+  fullscreen.
 
-- **no** under `ws` and `window` means there is no backend for that
-  compositor yet: the module shows an error chip and the rest of the bar
-  carries on.
-- **pointer only**: without compositor IPC, the reveal trigger arms on any
-  monitor and fires when the pointer crosses the bar's edge. see
-  [`fullscreen_reveal`](/docs/configuration#fullscreen-reveal).
-- **GNOME** has no layer shell, so kitty can't make panels there at all.
-- **X11**: menus are off, see the [faq](/docs/faq#menus-do-nothing-on-x11).
-  tooltips still try and show where the window manager allows floating panels.
-- the yes/no in the bar column for anything not tested comes from kitty's own
-  compatibility table.
+## X11
+
+| Window manager | Bar | Tooltips | `ws`, `window` |
+|---|---|---|---|
+| i3 | partly | no | yes |
+| Xfce | yes | yes | no |
+| KDE Plasma, GNOME | yes | yes | no |
+| bspwm, xmonad | no | no | no |
+
+- On i3, the bar can only be at the top or the bottom of the monitor, and can't be transparent.
+- Menus are turned off on X11, because kitty can't place them reliably there, see
+  [Menus on X11](/docs/faq#menus-do-nothing-on-x11). A click that would open a menu does nothing.
+- [Fullscreen reveal](/docs/bar#fullscreen-reveal) isn't available.
+- bspwm and xmonad don't support the window types that kitty needs for panels.
+- The backend of kitty is what counts. With `linux_display_server x11` in `kitty.conf`, this table
+  also applies to a Wayland session.
 
 ## kitty versions
 
-| | 0.42.2+ | 0.49+ | 1.0+ |
+| Feature | 0.42.2 | 0.49 | 1.0 |
 |---|---|---|---|
-| bar, modules, menus, tooltips | yes | yes | yes |
-| [shader effects](/docs/effects) (needs `slangc`) | no | yes | yes |
-| effects that keep state: `update()`, `[History]`, `[Pixels]`, so `ripple`, `spring`, `fade` | no | no | yes |
-| double and triple click bindings | no | no | yes |
-| smooth touchpad and high resolution wheel scrolling ([`scroll`](/docs/configuration#scroll)) | no | no | yes |
-| hover in the bar's top and bottom padding | no | no | yes |
+| bar, modules, menus and tooltips | yes | yes | yes |
+| [effects](/docs/effects), which also need `slangc` | no | yes | yes |
+| `ripple`, `spring` and `fade`, and effects with `update()`, `[History]` or `[Pixels]` | no | [off by default](/docs/effects#persist-support) | yes |
+| [double and triple clicks](/docs/mouse#double-and-triple-clicks) | no | no | yes |
+| [smooth scrolling](/docs/mouse#scroll) with touchpads and high-resolution mouse wheels | no | no | yes |
+| hover in the space above and below the text of the bar | no | no | yes |
+
+Each column also applies to the versions up to the next one. kitty 1.0 isn't released yet, the
+latest version is 0.51.1.
+
+`pawbar version` shows which kitty pawbar uses, and wether effects and persist support are
+available with it.

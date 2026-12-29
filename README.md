@@ -56,7 +56,7 @@ on the AUR: `pawbar` builds from source, `pawbar-bin` is the prebuilt tarball.
 ### nix
 
 `nix run github:nekorg/pawbar`, and there is a home-manager module. see
-[the nix docs](https://pawbar.codelif.in/docs/nix).
+[the nix docs](https://pawbar.codelif.in/docs/install#nix).
 
 ### deb, rpm
 

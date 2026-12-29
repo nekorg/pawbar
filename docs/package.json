@@ -2,6 +2,8 @@
   "type": "module",
   "scripts": {
     "dev": "vitepress dev .",
+    "test": "node --test",
+    "prebuild": "npm test",
     "build": "vitepress build .",
     "preview": "vitepress preview ."
   },

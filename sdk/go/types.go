@@ -14,37 +14,35 @@ type optionsChangedMsg struct {
 	Options Options `json:"options"` // all of them
 }
 
-// Verb says a binding ran.
+// Verb is passed to the function of a verb.
 type Verb struct {
-	Name    string   `json:"name"`            // as in plugin.yaml
-	Args    []string `json:"args"`            // what the binding passes on
-	Button  string   `json:"button,omitzero"` // left, scroll-up and so on
-	Monitor string   `json:"monitor,omitzero"`
-	Item    string   `json:"item,omitzero"`  // the id of the item it was on
-	Hover   bool     `json:"hover,omitzero"` // the pointer resting ran it, not a click
-	Steps   float64  `json:"steps,omitzero"` // how far a smooth verb scrolled
-	Open    int      `json:"open,omitzero"`  // identifies the menu, for verbs that open one
+	Name    string   `json:"name"`             // name of the verb
+	Args    []string `json:"args"`             // arguments in the binding, such as `wrap` for `next wrap`
+	Button  string   `json:"button,omitzero"`  // button of the binding, such as `left` or `scroll-up`
+	Monitor string   `json:"monitor,omitzero"` // name of the monitor
+	Item    string   `json:"item,omitzero"`    // `id` of the item under the pointer
+	Hover   bool     `json:"hover,omitzero"`   // whether a hover binding ran the verb
+	Steps   float64  `json:"steps,omitzero"`   // scrolled distance for a verb with `smooth: true`, with fractions
+	Open    int      `json:"open,omitzero"`    // number of the menu for a verb with `menu: true`. The SDKs use it internally
 
 	bar *Bar
 }
 
-// Hover says the pointer came or went. Needs hover under events in
-// plugin.yaml.
+// Hover is passed to the function for `hover` events.
 type Hover struct {
-	Monitor string `json:"monitor,omitzero"`
-	Item    string `json:"item,omitzero"`
-	In      bool   `json:"in"`
+	Monitor string `json:"monitor,omitzero"` // name of the monitor
+	Item    string `json:"item,omitzero"`    // `id` of the item
+	In      bool   `json:"in"`               // `true` when the pointer enters, `false` when it leaves
 }
 
-// Mouse is any mouse event, on top of the bindings. Needs mouse under events
-// in plugin.yaml.
+// Mouse is passed to the function for `mouse` events.
 type Mouse struct {
-	Monitor string `json:"monitor,omitzero"`
-	Item    string `json:"item,omitzero"`
-	Kind    string `json:"kind"` // press, release, move, wheel
-	Button  string `json:"button,omitzero"`
-	X       int    `json:"x"` // pixels from the item's left
-	Y       int    `json:"y"` // pixels from the item's top
+	Monitor string `json:"monitor,omitzero"` // name of the monitor
+	Item    string `json:"item,omitzero"`    // `id` of the item under the pointer
+	Kind    string `json:"kind"`             // kind of the event: press, release, move, wheel
+	Button  string `json:"button,omitzero"`  // mouse button, such as `left` or `scroll-up`
+	X       int    `json:"x"`                // position in pixels from the left of the module or item
+	Y       int    `json:"y"`                // position in pixels from the top of the module or item
 }
 
 // monitors: one was plugged in, went away or changed.
@@ -81,22 +79,22 @@ type menuTTYMsg struct {
 	Theme    Theme  `json:"theme"`
 }
 
-// Render is everything the module shows, it replaces the one before. An empty
-// one hides the module.
+// Render describes the whole module. Values from the previous one are not
+// kept, and one without any fields hides the module.
 type Render struct {
-	Data    Data     `json:"data,omitzero"`   // fills the placeholders
-	States  []string `json:"states,omitzero"` // the ones that are on
-	Items   []Item   `json:"items,omitzero"`  // instead of all the others, needs items: true in plugin.yaml
-	Icon    *Icon    `json:"icon,omitzero"`
-	Effects Effects  `json:"effects,omitzero"`
-	Monitor string   `json:"monitor,omitzero"` // only this one gets it, all do without
+	Data    Data     `json:"data,omitzero"`    // values of the placeholders
+	States  []string `json:"states,omitzero"`  // names of the states that are on
+	Items   []Item   `json:"items,omitzero"`   // items of the module, used in place of the other fields. They require `items: true` in `plugin.yaml`
+	Icon    *Icon    `json:"icon,omitzero"`    // icon before the text
+	Effects Effects  `json:"effects,omitzero"` // parameters of effects
+	Monitor string   `json:"monitor,omitzero"` // name of a monitor, if only this one displays it
 }
 
-// Trigger fires an effect once.
+// Trigger starts an effect that runs once.
 type Trigger struct {
-	Effect string `json:"effect"`        // one listed in plugin.yaml
-	Item   string `json:"item,omitzero"` // the id of its item
-	Set    Data   `json:"set,omitzero"`  // values for this run
+	Effect string `json:"effect"`        // name of the effect, as listed in `plugin.yaml`
+	Item   string `json:"item,omitzero"` // `id` of the item that displays the effect
+	Set    Data   `json:"set,omitzero"`  // parameters for this run
 }
 
 // menu: opens a list menu, or updates the open one.
@@ -146,66 +144,67 @@ type errorMsg struct {
 	Text string `json:"text"`
 }
 
-// Monitor is a screen showing this plugin.
+// Monitor is a monitor with this plugin.
 type Monitor struct {
-	Name       string  `json:"name"`
-	Width      int     `json:"width"`
-	Height     int     `json:"height"`
-	Scale      float64 `json:"scale"`
-	CellWidth  float64 `json:"cell_width,omitzero"` // size of a text cell in pixels
-	CellHeight float64 `json:"cell_height,omitzero"`
+	Name       string  `json:"name"`                 // name of the output, such as `DP-1`
+	Width      int     `json:"width"`                // width in logical pixels
+	Height     int     `json:"height"`               // height in logical pixels
+	Scale      float64 `json:"scale"`                // scale of the monitor
+	CellWidth  float64 `json:"cell_width,omitzero"`  // width of a cell of the bar in logical pixels
+	CellHeight float64 `json:"cell_height,omitzero"` // height of a cell of the bar in logical pixels
 }
 
-// Theme is theme.menus of the config.
+// Theme contains the menu theme of the config. Colors have the form
+// `#rrggbb`.
 type Theme struct {
-	Fg       string            `json:"fg,omitzero"`
-	Bg       string            `json:"bg,omitzero"`
-	Hover    Colors            `json:"hover"`
-	Pressed  Colors            `json:"pressed"`
-	Disabled Colors            `json:"disabled"`
-	Padding  [4]int            `json:"padding"` // cells to leave free: top, right, bottom, left
-	Colors   map[string]string `json:"colors"`  // the named ones, like accent
+	Fg       string            `json:"fg,omitzero"` // text color
+	Bg       string            `json:"bg,omitzero"` // background color
+	Hover    Colors            `json:"hover"`       // colors of the row under the pointer
+	Pressed  Colors            `json:"pressed"`     // colors of a pressed row
+	Disabled Colors            `json:"disabled"`    // colors of a disabled row
+	Padding  [4]int            `json:"padding"`     // padding in cells, in the order top, right, bottom, left
+	Colors   map[string]string `json:"colors"`      // theme variables by name
 }
 
-// Colors is a text and a background color, as #rrggbb. Either can be missing.
+// Colors contains a text and a background color in the form `#rrggbb`.
 type Colors struct {
-	Fg string `json:"fg,omitzero"`
-	Bg string `json:"bg,omitzero"`
+	Fg string `json:"fg,omitzero"` // text color
+	Bg string `json:"bg,omitzero"` // background color
 }
 
-// Data holds values by name. A time is unix seconds.
+// Data contains values by name. A time is a number of seconds since 1970.
 type Data = map[string]any
 
-// Effects holds the values of effects by the name of the effect.
+// Effects contains the parameters of effects by the name of the effect.
 type Effects = map[string]Data
 
-// Item is one of several things a module shows.
+// Item is one item of a module that is a list of items.
 type Item struct {
-	ID      string   `json:"id"` // comes back with clicks on it
-	Data    Data     `json:"data,omitzero"`
-	States  []string `json:"states,omitzero"`
-	Icon    *Icon    `json:"icon,omitzero"` // goes before the text, or alone without data
-	Effects Effects  `json:"effects,omitzero"`
+	ID      string   `json:"id"`               // unique name of the item
+	Data    Data     `json:"data,omitzero"`    // values of the placeholders
+	States  []string `json:"states,omitzero"`  // names of the states that are on
+	Icon    *Icon    `json:"icon,omitzero"`    // icon before the text. Without `data`, only the icon is displayed
+	Effects Effects  `json:"effects,omitzero"` // parameters of effects
 }
 
-// Icon is a picture: a name, a path or a png.
+// Icon is an icon with either a `name`, a `path` or a `png`.
 type Icon struct {
-	Name  string `json:"name,omitzero"`  // from the icon theme
-	Cells int    `json:"cells,omitzero"` // how wide, 2 if left out
-	Path  string `json:"path,omitzero"`  // from the plugin's folder
-	PNG   []byte `json:"png,omitzero"`   // the file itself
+	Name  string `json:"name,omitzero"`  // name of an icon in the icon theme
+	Cells int    `json:"cells,omitzero"` // width in cells from 1 to 64, by default 2
+	Path  string `json:"path,omitzero"`  // path of an SVG or PNG file, relative to the folder of the plugin
+	PNG   []byte `json:"png,omitzero"`   // content of a PNG file
 }
 
-// Row is a line of a list menu.
+// Row is a row of a menu.
 type Row struct {
-	ID        string `json:"id,omitzero"` // comes back when it is chosen
-	Label     string `json:"label,omitzero"`
-	Toggle    string `json:"toggle,omitzero"` // check, radio
-	Checked   bool   `json:"checked,omitzero"`
-	Disabled  bool   `json:"disabled,omitzero"`
-	Separator bool   `json:"separator,omitzero"` // a line, with nothing else
-	Submenu   any    `json:"submenu,omitzero"`   // rows, or true to load them later
-	Glyph     string `json:"glyph,omitzero"`     // text before the label
-	Icon      *Icon  `json:"icon,omitzero"`
-	KeepOpen  bool   `json:"keep_open,omitzero"` // choosing it does not close the menu
+	ID        string `json:"id,omitzero"`        // text that identifies the row when it is chosen
+	Label     string `json:"label,omitzero"`     // text of the row
+	Toggle    string `json:"toggle,omitzero"`    // displays a check mark or a radio button: check, radio
+	Checked   bool   `json:"checked,omitzero"`   // whether the check mark or radio button is on
+	Disabled  bool   `json:"disabled,omitzero"`  // whether the row can't be chosen
+	Separator bool   `json:"separator,omitzero"` // displays a line, without any other fields
+	Submenu   any    `json:"submenu,omitzero"`   // rows of the submenu, or `true` to load them when the submenu is opened
+	Glyph     string `json:"glyph,omitzero"`     // character before the text
+	Icon      *Icon  `json:"icon,omitzero"`      // icon before the text
+	KeepOpen  bool   `json:"keep_open,omitzero"` // whether the menu stays open when the row is chosen
 }

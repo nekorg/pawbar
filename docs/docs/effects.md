@@ -1,369 +1,401 @@
----
-prev:
-  text: 'Modules'
-  link: '/docs/modules'
-next:
-  text: 'Plugins'
-  link: '/docs/plugins'
----
-# Shader effects
+# Effects
 
-Yes, your status bar can run GPU shaders. No, nobody needed this. pawbar
-runs [Slang](https://shader-slang.org/) post-processing shaders over the bar
-through kitty's custom shader pipeline: a ripple where you click, a glow
-under what you hover, a spring when you switch workspaces. Effects are
-scoped to individual modules or interactive regions, configured in
-`pawbar.yaml`, and extensible with your own `.slang` files. All of it is
-off by default and costs nothing until you turn it on.
+Effects are shaders that kitty runs on the bar and its menus, for example a ripple at the
+point of a click, or a highlight that slides to the active workspace. They are off by
+default.
 
-# Enabling
-
-Turn shaders on under `bar:`:
+This config turns them on, and adds a rounded background and a moving light to the clock:
 
 ```yaml
 bar:
-  shaders:
-    enabled: true
-    compile_all: false
-    async: false
-    prewarm_kitty: true
-    prewarm_unused: false
-    effects_dir: ""     # defaults to effects/ next to pawbar.yaml
-    pause_animations: false
+  shaders: true
+right:
+  - clock:
+      padding: [0, 2]
+      effects:
+        pill: {fill: "#2f3549"}
+        shimmer: true
 ```
 
-Requirements:
+## Enabling
 
-- `slangc` on `PATH` (from the `shader-slang` package, or point `$SLANGC` at the
-  binary).
-- kitty 0.49 or newer.
+Effects need:
 
-When either is missing, pawbar reports why in its log, in a desktop
-notification, and in `pawbar config check`, then runs normally without effects.
+- `slangc`, the [Slang](https://shader-slang.org/) compiler. The package is usually called
+  `shader-slang`. If it isn't on `PATH`, put the path of the binary in `SLANGC`.
+- kitty 0.49 or newer. By default, `ripple`, `fade` and `spring` need a version newer
+  than 0.51.1, see [Persist support](#persist-support).
 
-The shorthand `shaders: true` enables shaders and uses the default
-`compile_all: false`. Pawbar compiles the effects required by the startup
-config, including effects used by module defaults, states, menus, tooltips,
-and configured outputs. Set `compile_all: true` to compile all built-in and
-user effects at startup so they can be enabled during a config reload.
+Without them, pawbar turns effects off and reports the missing requirement in the log, in
+a desktop notification and in `pawbar config check`.
 
-| key | default | meaning |
-|---|---|---|
-| `compile_all` | `false` | compile every built-in and user effect, not just the ones the config uses |
-| `async` | `false` | on a cold cache, start the bar without effects and switch them on once compiled, instead of waiting |
-| `prewarm_kitty` | `true` | with `async`, also warm kitty's own shader cache in the background so the switch is quick |
-| `prewarm_unused` | `false` | after startup, compile the effects the config does not use into the cache, so enabling one later is fast |
-| `effects_dir` | `""` | where user `*.slang` files live; relative paths resolve against `pawbar.yaml` |
-| `pause_animations` | `false` | when `[Animated]` effects hold still; see [Pausing animations](#pausing-animations) |
-
-`pawbar shaders warmup` does the same compiling ahead of time, with no bar
-running: run it after an upgrade or a `.slang` edit and the next start is
-warm. `--all` also covers unused effects.
-
-The first start with a new set of effects takes longer while `slangc` checks
-the effects and kitty compiles the pipeline. Later starts reuse the caches
-under `$XDG_CACHE_HOME/pawbar/effects` and `$XDG_CACHE_HOME/pawbar/shaders`.
-
-Restart pawbar after changing `bar.shaders` (anything but
-`pause_animations`), or a `.slang` file, or requesting an effect outside the
-startup set. Parameter changes and switches between effects already in the
-pipeline take effect on config reload.
-Pawbar watches `effects_dir` and notifies you when a `.slang` file changes.
-
-With `bar.shaders: false`, any `custom_shaders` in your `kitty.conf` also run
-on the bar and menus. Use `bar.kitty.config: none` if they get in the way.
-
-## Pausing animations
-
-An `[Animated]` effect has kitty redraw the panel at every refresh of the
-screen, forever, for a shine nobody has looked at since Tuesday. On battery
-that is a stupid way to spend a watt. `pause_animations` says when to stop:
+`shaders: true` turns effects on with the default settings. A mapping changes them:
 
 ```yaml
 bar:
   shaders:
-    enabled: true
+    compile_all: true
+    pause_animations: battery
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` in a mapping | turns effects on or off |
+| `compile_all` | `false` | compiles every built-in effect and every one of your own at startup, not only the ones in the config |
+| `async` | `false` | if the effects aren't compiled yet, starts the bar without them and adds them after compiling |
+| `prewarm_kitty` | `true` | with `async`, also fills kitty's own shader cache in the background, which makes adding them faster |
+| `prewarm_unused` | `false` | compiles the effects that aren't in the config after startup, which makes a later start with one of them faster |
+| `effects_dir` | `effects` next to the config | folder with your own effects; a relative path starts at the folder of the config |
+| `pause_animations` | `false` | pauses animated effects, see [Pausing animations](#pausing-animations) |
+
+### Compiling and restarts
+
+At startup, pawbar compiles all effects used in the config, including the ones in states,
+menus, tooltips and the settings of single monitors, and the ones that modules use by
+default. kitty then compiles the result for the GPU. This makes the first start slower.
+Later starts use the caches in `~/.cache/pawbar/effects` and
+`~/.cache/pawbar/shaders`, or under `$XDG_CACHE_HOME` if it's set.
+
+`pawbar shaders warmup` fills these caches without starting a bar, for example after an
+update. With `--all` it includes the effects that aren't in the config.
+
+A [reload](/docs/configuration#hot-reload) applies changed parameters and switches between
+effects that are already compiled. These changes need a restart of pawbar:
+
+- adding an effect that wasn't in the config at startup, unless `compile_all` is on
+- changing a `.slang` file in `effects_dir`; pawbar shows a notification when one changes
+- changing a key of `bar.shaders` other than `pause_animations`
+
+`bar.shaders` replaces the `custom_shaders` from your `kitty.conf`. With
+`bar.shaders: false`, your `custom_shaders` also run on the bar and its menus, unless
+`bar.kitty.config` is set to `none`.
+
+### Pausing animations
+
+While an animated effect is visible, kitty redraws the bar at every screen refresh, which
+uses more power. `shimmer` is the only animated built-in effect. The others only need
+redraws during a change, for example on hover or after a click.
+
+`pause_animations` sets when animated effects are paused:
+
+```yaml
+bar:
+  shaders:
     pause_animations: [battery, power-saver]
 ```
 
-| value | animations hold still |
+| Value | Animated effects are paused |
 |---|---|
 | `false` | never |
 | `true` | always |
-| `battery` | while running on battery, according to upower |
-| `power-saver` | while that profile is active, according to power-profiles-daemon |
-| a list | while any of the listed states holds |
+| `battery` | while the computer runs on battery |
+| `power-saver` | while that power profile is active, according to `power-profiles-daemon` |
+| a list of the last two | while at least one of them applies |
 
-It **is** a freeze frame: `c.time` reads `0`, and `update()` and `pixels()`
-do not run. It is **not** an off switch: the effect is still drawn, and
-hover, press and `[Trigger(ms)]` effects carry on as if nothing happened.
-An effect that is blank at time zero is therefore blank while paused. A
-daemon that is not running never pauses anything. Changes apply on reload.
+`power-saver` needs `power-profiles-daemon` and does nothing without it.
 
-## Persist support
+A paused effect is still drawn, but only the first frame of its animation. For `shimmer`,
+this is a faint light at the left edge. Effects on hover, on click and after a change are
+not paused.
 
-Effects that keep frame-to-frame GPU state (`update()`, `[History]`, or
-`[Pixels]`) use kitty's persist texture. Older kitty versions sized that texture
-to the largest window ever created, so pawbar enables persist only on kitty
-1.0 or newer.
+## Using effects
 
-Without persist:
+`effects` is a [style key](/docs/styling#style-keys), so it works on modules, groups, items
+and states, and in the theme. It takes one of these forms:
 
-- `[Target]` state fields still ease smoothly on the CPU (for example `meter`).
-- `c.history()` and `c.pixels()` return transparent.
-- Effects using `update()` or `[Pixels]` (such as `ripple` and `spring`) are
-  skipped quietly while all other effects continue to load.
+| Form | Example | What it does |
+|---|---|---|
+| name | `effects: ripple` | adds the effect with its default parameters |
+| mapping | `effects: {ripple: {strength: 0.4}, fade: true, glow: false}` | adds, changes or removes effects by name; `false` or `~` removes one |
+| `none`, `false` or `~` | `effects: none` | removes all effects, including `glow` and the ones the module uses by default |
 
-# Configuring effects
+### Where they apply
 
-Every [block](/docs/configuration#blocks) accepts an `effects:`
-key, so effects work in `theme.defaults`, per module entry, and inside `states:`.
+| Place | Area |
+|---|---|
+| `bar.effects` | the whole bar |
+| a [group](/docs/arranging#groups) | the whole group |
+| a module | the whole module, including its padding and the gaps between its items |
+| [`item`](/docs/styling#items) in `ws` and `tray` | each workspace or icon separately |
+| a [state](/docs/styling#states) | the same area as without the state, but only while the state is active |
+| `theme.defaults`, `theme.modules` | every module, or every module of one type |
+| `theme.menus` | menus, and tooltips unless they have their own `effects` |
+| a [tooltip](/docs/mouse#tooltips) | that tooltip |
+
+`glow` has some exceptions:
+
+- In `ws` and `tray`, it's drawn on the single item under the pointer.
+- In `bar.effects` and on groups, it does nothing.
+- In menus, it's drawn on the hovered row, and only if it's set in `theme.menus.effects`.
+
+All other effects cover the whole menu or tooltip, and have no hover or click animation
+there.
+
+### Merging
+
+Effects follow the usual [merge order](/docs/configuration#merge-order), separately for each
+effect and each parameter, so a state can change a single parameter. In this example, the
+`muted` state changes the color of the fill, and its strength stays the same:
+
+```yaml
+right:
+  - volume:
+      effects:
+        meter: {strength: 0.4, tint: "#7aa2f7"}
+      states:
+        muted:
+          effects:
+            meter: {tint: "#f7768e"}
+```
+
+`none` removes everything that was set before it in the merge order. Items are merged
+separately from their module, so an effect that a module puts on its items is removed under
+`item`:
+
+```yaml
+left:
+  - ws:
+      item:
+        effects: {spring: false}
+```
+
+### Parameter values
+
+| Kind | Example |
+|---|---|
+| number | `0.35` |
+| list of 1 to 4 numbers, for a parameter with several components | `[1.0, 0.5, 0.2]` |
+| `true` or `false` | `true` |
+| color | `"#7aa2f7"`, `"#7aa2f780"` with opacity, a [theme variable](/docs/styling#variables) such as `"@accent"`, or a [built-in name](/docs/styling#colors) such as `"@warning"` |
+| [expression](/docs/format-strings#expressions) | `"{percent / 100}"` |
+
+Numbers outside the range of a parameter are set to the nearest allowed value.
+
+The other [color forms](/docs/styling#colors), such as `orange`, `rgb()` and `"#fff"`, are
+not supported in effects, and neither are theme variables with such a value.
+
+An expression can use the placeholders of the module, and is evaluated again when they
+change. It has to be the whole value. Expressions work on modules and items, but not on
+groups or the bar. This example shows the memory usage as a fill on hover, in red above 90%:
+
+```yaml
+right:
+  - ram:
+      format: "RAM {percent}%"
+      padding: [0, 3]
+      effects:
+        meter:
+          level: "{percent / 100}"
+          tint: "{percent > 90 ? '#f7768e' : '#7aa2f7'}"
+          strength: 0.5
+```
+
+![The memory usage at 51 percent, with a blue fill over the left half of the module](/shots/effect-value.png)
+
+Unknown effects and parameters are ignored with a warning in the log. `pawbar config check`
+lists them, and also unknown color names.
+
+## Built-in effects
+
+`indicator`, `pill` and `segment` are drawn behind the text. The others are drawn over it,
+so a `ripple` or `meter` with a high `strength` also tints the text. The hover and click
+timing is set for the whole bar with [`bar.motion`](/docs/bar#hover-and-press-timing).
+
+Two more effects, `drop` and `slide`, are only for the bar's animation over fullscreen windows, see
+[Fullscreen reveal](/docs/bar#fullscreen-reveal). You can also
+[write your own](/docs/writing-an-effect).
+
+### Glow
+
+A soft line of light along the bottom edge of a module on hover, which is brighter while a
+mouse button is held down. All modules and items that react to the mouse have it by default.
+
+![The pointer moves over workspaces, the volume and the clock, each has a light at its bottom edge while the pointer is on it](/shots/effect-glow.webp)
+
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| `amount` | `1` | `0`&nbsp;to&nbsp;`1` | brightness |
+| `tint` | text color of the bar | color | color of the light |
+
+To turn it off everywhere:
 
 ```yaml
 theme:
   defaults:
-    effects:
-      glow: { amount: 0.8 }
-
-middle:
-  - mpris:
-      effects: ripple
-
-right:
-  - volume:
-      effects:
-        ripple:
-          strength: 0.35
-          duration: 0.4
-          tint: "@accent"
-        meter:
-          strength: 0.2
-  - clock:
-      effects:
-        glow: false          # disable hover underline on clock
+    effects: {glow: false}
 ```
 
-## Syntax
+### Ripple
 
-`effects:` accepts three forms:
+A disc that grows from the point of a click until it covers the module. It starts to fade
+when the mouse button is released. Needs [persist support](#persist-support).
 
-- **Single name:** `effects: ripple` enables that effect with its default
-  parameters.
-- **Mapping:** `effects: { name: { param: value }, other: true, off: false }`
-  enables, tunes, or disables effects by name. Setting an effect to `false` or
-  `~` (null) turns it off.
-- **Clear:** `effects: none`, `effects: false`, or `effects: ~` clears all
-  inherited and module-attached effects (including `glow`).
+![Three clicks at different places of a module, a blue disc grows from each of them](/shots/effect-ripple.webp)
 
-Parameter values can be:
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| `strength` | `0.28` | `0`&nbsp;to&nbsp;`1` | opacity of the disc |
+| `duration` | `0.38` | `0.1`&nbsp;to&nbsp;`2` | time in seconds until it covers the module |
+| `tint` | text color of the bar | color | color of the disc |
 
-- numbers (`0.35`, `12`) and booleans (`true`, `false`),
-- 1 to 4 element numeric vectors (`[1.0, 0.5, 0.2]`),
-- color strings for `float3`/`float4` parameters: `#rrggbb`, `#rrggbbaa`, or a
-  theme variable (`"@accent"`, `"@urgent"`).
+The recording uses `ripple: {tint: "#7aa2f7", strength: 0.6}`.
 
-Unknown effect names or parameters are warned once at runtime and ignored
-rather than taking down the bar.
+### Fade
 
-## Cascade and states
+A crossfade from the old content to the new one when a module changes. The old content fades
+out with a half-life of 60 ms. Needs [persist support](#persist-support).
 
-`effects:` follows the same [merge priority](/docs/configuration#merge-priority)
-as other block keys: shipped defaults, `theme.defaults`, the entry, then active
-`states:`. Merging is per effect and per parameter, so a state can adjust one
-parameter without rewriting the rest:
+![A song title changes three times, the old title fades out while the new one fades in](/shots/effect-fade.webp)
+
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| `strength` | `1` | `0`&nbsp;to&nbsp;`1` | how much of the old content is visible during the change |
+
+### Meter
+
+A fill from the left edge up to the level of the module. It's shown on hover, and for `hold`
+seconds after the level changes. `volume` and `backlight` use it by default and set its level.
+
+![The volume changes in steps, a blue fill follows it and disappears, and appears again under the pointer](/shots/effect-meter.webp)
+
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| `strength` | `0.15` | `0`&nbsp;to&nbsp;`1` | opacity of the fill |
+| `tint` | text color of the bar | color | color of the fill |
+| `hold` | `1.5` | `0`&nbsp;to&nbsp;`3` | seconds it stays after a change; `0` shows it only on hover |
+| `level` | set by `volume` and `backlight` | `0`&nbsp;to&nbsp;`1` | how far the fill reaches |
+
+On other modules, `level` can be an [expression](#parameter-values). The fill is then only
+shown on hover. The recording uses `meter: {tint: "#7aa2f7", strength: 0.5}`.
+
+### Spring
+
+The workspace that becomes active expands from its center, overshoots its width by a few
+pixels and returns to it. The animation takes 450 ms. `ws` uses `spring` by default, and on
+other modules it does nothing. Needs [persist support](#persist-support).
+
+![The active workspace changes four times, its background expands from the center each time](/shots/effect-spring.webp)
+
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| `amount` | `1` | `0`&nbsp;to&nbsp;`1` | how visible the movement is |
+| `tint` | color at the edge of the workspace | color | color of the part outside the normal width |
+
+### Indicator
+
+A rounded highlight behind the active item. When another item becomes active, the highlight
+slides to it. `hover_fill` adds a second highlight for the item under the pointer. Set
+`indicator` on `ws` itself or on a group, not on `item`.
+
+![The pointer moves over the workspaces with a gray highlight following it, a click moves the blue highlight there](/shots/effect-indicator.webp)
+
+The default background of the active workspace covers the highlight, so this example removes
+it:
 
 ```yaml
-- volume:
-    effects:
-      meter: { strength: 0.18, tint: "@accent" }
-    states:
-      muted:
-        effects:
-          meter: { tint: "@warning" }
+left:
+  - ws:
+      effects:
+        indicator: {fill: "#7aa2f7", hover_fill: "#3b4261"}
+      item:
+        padding: [0, 2]
+        effects: {spring: false, glow: false}
+        states:
+          active: {bg: ~, fg: "#1a1b26"}
 ```
 
-Using `effects: none` (or `false`/`~`) at a higher layer drops everything below
-it in that box. An item has its own effects cascade.
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| `fill` | `#89b4fa` | color | color of the highlight |
+| `hover_fill` | none | color | color of the highlight under the pointer |
+| `border` | none | color | color of the border |
+| `border_width` | `1` | `0`&nbsp;to&nbsp;`8` | width of the border in pixels |
+| `radius` | `-1` | `-1`&nbsp;to&nbsp;`64` | corner radius in pixels; `-1` rounds the ends completely |
+| `inset_x` | `1` | `0`&nbsp;to&nbsp;`24` | space to the left and right edge in pixels |
+| `inset_y` | `4` | `0`&nbsp;to&nbsp;`24` | space to the top and bottom edge in pixels |
+| `opacity` | `1` | `0`&nbsp;to&nbsp;`1` | opacity of the whole highlight |
 
-## Interactive units and module-driven effects
+The movement is set with [`bar.motion.spring`](/docs/bar#hover-and-press-timing).
 
-The default `glow` follows the interactive region under the pointer.
-On `ws` and `tray` that is one item. Explicit `effects` on the module
-span the whole row, gaps included. For a separate effect on each
-workspace or icon, use [`item.effects`](/docs/configuration#item-gaps).
+### Pill
 
-Some modules attach and drive built-in effects directly from Go:
+A rounded background for a module or a group. On hover it's lighter, or has the color of
+`hover_fill` if that is set. While a mouse button is held down, it's darker.
 
-- `ws` attaches `spring` to the active workspace.
-- `volume` and `backlight` attach `meter` and feed their current level into it.
+![Three modules: one with fully round ends, one with a blue border, and one with a radius of 6 that turns blue under the pointer](/shots/effect-pill.webp)
 
-Configure an attached effect where it draws. To suppress the pop use
-`item: {effects: {spring: false}}` on `ws`. To suppress the meter use
-`effects: {meter: false}` on `volume` or `backlight`.
-
-# Built-in effects
-
-| Name | Default | Persist | Description | Parameters (default, range) |
-|---|---|---|---|---|
-| `glow` | on interactive hover | no | Soft underline along the bottom edge, sharper and brighter on press | `amount` (`1`, `0..1`) |
-| `ripple` | opt-in | yes | Material filled disc expanding from the click point across the unit | `strength` (`0.28`, `0..1`), `duration` (`0.38`, `0.1..2.0`), `tint` (foreground) |
-| `fade` | opt-in | yes | Crossfade when a module's text changes, sharp at rest | `strength` (`1`, `0..1`) |
-| `meter` | `volume`, `backlight` | no | Eased left-to-right fill shown while hovering and for `hold` seconds after the level changes | `strength` (`0.15`, `0..1`), `tint` (foreground), `hold` (`1.5`, `0..3`, `0` for hover only) |
-| `spring` | `ws` (active) | yes | Spring pop from centre when switching workspaces | `amount` (`1`, `0..1`), `tint` (edge sample) |
-| `reveal.drop` | `fullscreen_reveal` | no | Liquid curtain unrolling downward from cursor X and lifting back on hide | `spread` (`0.45`, `0..0.8`), `tint` (`@accent`) |
-| `reveal.slide` | opt-in (`fullscreen_reveal`) | no | Clean vertical slide and alpha fade from the top edge | `tint` (`@accent`) |
-
-Fullscreen reveal shaders receive three runtime parameters during transitions:
-`progress` (`0..1` linear), `origin` (`0..1` normalized cursor X), and `hiding`
-(`bool`). Custom reveal `.slang` files can declare those same fields and be
-selected via `bar.fullscreen_reveal.effect`.
-
-# Writing custom effects
-
-Drop flat `*.slang` files into the `effects/` directory next to `pawbar.yaml`
-(or wherever `bar.shaders.effects_dir` points). The filename stem becomes the effect
-name (`pulse.slang` is referenced as `pulse`). Giving a file the same name as a
-built-in effect (such as `glow.slang`) overrides that built-in.
-
-Valid effect names match `[a-z][a-z0-9_]*`.
-
-## Minimal example
-
-```hlsl
-#language slang 2026
-import pawbar_v1;
-
-struct Params {
-    [Default(0.25)] [Range(0, 1)] float strength;
-    [Color("@accent")] float4 tint;
-};
-
-float4 draw(float4 color, Ctx c, Params p) {
-    if ((c.state & HOVER) == 0u || p.strength <= 0.0)
-        return color;
-    float k = p.strength;
-    return float4(lerp(color.rgb, p.tint.rgb * color.a, k), color.a);
-}
+```yaml
+right:
+  - clock:
+      padding: [0, 2]
+      effects:
+        pill: {fill: "#2f3549", border: "#7aa2f7"}
 ```
 
-`color` is the pixel as kitty drew it, in premultiplied alpha. Return the
-modified premultiplied pixel. `draw()` runs only for pixels inside the module's
-`c.rect` (expanded by `[Margin(px)]` if declared).
+A normal background (`bg`) is a rectangle and is drawn over the pill. If the theme or the
+module sets one, remove it with `bg: ~`.
 
-## `Params` types and attributes
+With a pill on each group, the bar can be split into
+[floating segments](/docs/arranging#floating-segments).
 
-Field types allowed in `struct Params` (up to 1024 bytes total):
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| `fill` | `#24273a` | color | background color |
+| `hover_fill` | none | color | background color under the pointer |
+| `border` | none | color | color of the border |
+| `border_width` | `1` | `0`&nbsp;to&nbsp;`8` | width of the border in pixels |
+| `radius` | `-1` | `-1`&nbsp;to&nbsp;`64` | corner radius in pixels; `-1` rounds the ends completely |
+| `inset_x` | `0` | `0`&nbsp;to&nbsp;`24` | space to the left and right edge in pixels |
+| `inset_y` | `3` | `0`&nbsp;to&nbsp;`24` | space to the top and bottom edge in pixels |
+| `opacity` | `1` | `0`&nbsp;to&nbsp;`1` | opacity of the whole background |
 
-- `float`, `int`, `uint`, `bool`, and 2 to 4 component vectors of them.
-- `Bulk`: a byte slice pushed from Go, read with `c.byte_at(p.buf, i)` or
-  `c.unorm_at(p.buf, i)`. Use `[Max(n)]` (default 256, max 16384 bytes).
+### Segment
 
-Field attributes:
+A background with slanted sides. Hover, click and `bg` work the same as for `pill`.
 
-- `[Default(v)]`: numeric default (applied to every component of a vector).
-- `[Range(lo, hi)]`: clamps values before they reach the shader. When
-  `[Default]` is omitted, defaults to `lo`.
-- `[Color("@name")]` or `[Color("#rrggbb")]`: default color for `float3` or
-  `float4` fields (`#rrggbbaa` is also accepted).
+![Three modules with slanted sides: a plain one, one with a blue border, and one that slants the other way and turns blue under the pointer](/shots/effect-segment.webp)
 
-Struct attributes on `Params`:
-
-- `[Margin(px)]`: draw up to `px` pixels (`0..255`) outside `c.rect`.
-- `[Animated]`: keep rendering frames continuously while the effect is visible.
-- `[Trigger(ms)]`: render for `ms` (`1..60000`) after a trigger, with `c.since`
-  counting from it. Mutually exclusive with `[Animated]`.
-- `[Linger(ms)]`: draw as usual, and keep rendering for `ms` (`1..60000`) after
-  each trigger, for effects that react to `c.triggered`. Mutually exclusive
-  with `[Trigger(ms)]`.
-- `[History(ms)]`: keep a fading copy of the bar with half-life `ms`
-  (`1..60000`), sampled via `c.history(p)`. Needs persist.
-- `[Pixels]`: keep per-pixel state inside `c.rect` plus margin, updated each
-  frame by `pixels()`. Mutually exclusive with `[History]`. Needs persist.
-
-## `Ctx` reference
-
-| Member | Type | Meaning |
-|---|---|---|
-| `c.px` | `float2` | Current pixel in content pixels from top-left (pixel centers at `.5`) |
-| `c.rect` | `float4` | Module bounds `(x0, y0, x1, y1)` in content pixels (`x1`, `y1` exclusive) |
-| `c.size` | `float2` | Panel content area in pixels |
-| `c.state` | `uint` | Bitmask: `HOVER` (`1u`) while hovered, `PRESS` (`2u`) while a non-scroll button is held |
-| `c.since` | `float` | Seconds since trigger or last state change, saturating at `65.535` |
-| `c.triggered` | `float` | Seconds since the last trigger, saturating at `65.535` (also when never triggered); hover and press leave it alone |
-| `c.mouse` | `float2` | Pointer position in content pixels (outside `c.size` when elsewhere) |
-| `c.fg`, `c.bg` | `float4` | Kitty foreground and background colors in linear RGB |
-| `c.time` | `float` | Elapsed seconds (wraps every hour) |
-| `c.dt` | `float` | Seconds since kitty's previous frame |
-| `c.sample(p)` | `float4` | Sample kitty's rendered bar at content pixel `p` (premultiplied) |
-| `c.byte_at(b, i)` | `uint` | Byte `i` of `Bulk` parameter `b` (`0` past `b.len`) |
-| `c.unorm_at(b, i)` | `float` | Byte `i` of `Bulk` parameter `b` scaled to `0..1` |
-| `c.history(p)` | `float4` | Fading bar history at `p` (premultiplied; transparent without `[History]` + persist) |
-| `c.pixels(p)` | `float4` | Per-pixel state at `p` (premultiplied; transparent without `[Pixels]` + persist) |
-
-## Persistent `State` and `update()`
-
-An effect can keep per-instance scalar/vector state across frames by declaring
-`struct State` and taking it as the fourth argument of `draw()`:
-
-```hlsl
-[Settle(500)]
-struct State {
-    [Target(120)] float shown;        // eases toward Go's value (half-life 120 ms)
-    [Set] [Range(0, 10)] float peak;  // takes Go's value once per set
-    [Age("peak")] float peak_age;     // read-only seconds since peak was set
-    float phase;                      // shader-owned, driven by update()
-};
-
-State update(State s, Ctx c, Params p) {
-    s.phase = frac(s.phase + c.dt);
-    return s;
-}
-
-float4 draw(float4 color, Ctx c, Params p, State s) { ... }
+```yaml
+right:
+  - clock:
+      padding: [0, 3]
+      effects:
+        segment: {fill: "#2f3549", slant: -10}
 ```
 
-Rules for `State`:
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| `slant` | `10` | `-32`&nbsp;to&nbsp;`32` | how far the sides lean, in pixels; a negative value leans them the other way |
+| `radius` | `4` | `0`&nbsp;to&nbsp;`32` | corner radius in pixels |
+| `fill`, `hover_fill`, `border`, `border_width`, `inset_x`, `inset_y`, `opacity` | same as [`pill`](#pill) | | |
 
-- Stored fields are `float` or `float2`..`float4`, quantized to 16 bits within
-  `[Range(lo, hi)]` (`0..1` by default). Each component uses 1 slot (up to 64
-  slots per effect, 1024 per panel).
-- `[Set]` applies a Go write once on the next frame; `update()` can mutate the
-  field afterward.
-- `[Target(ms)]` eases toward Go's value with half-life `ms` (`1..60000`).
-- `[Age("field")]` must be a scalar `float` pointing at a `[Set]` or `[Target]`
-  field. It reports saturating seconds (`0..65.535`) since Go last wrote that
-  field and uses no extra slots.
-- Plain fields (no `[Set]`/`[Target]`/`[Age]`) are owned by `update()`.
-- An effect that defines `update()` must declare `[Settle(ms)]` on `State` or
-  `[Animated]` on `Params` so pawbar knows how long to keep ticking frames.
+### Shimmer
 
-## Per-pixel state (`[Pixels]`)
+A diagonal band of light that moves from left to right in a loop. If the module or group
+also has `pill` or `segment`, the light is limited to that shape. `shimmer` is animated all
+the time, see [Pausing animations](#pausing-animations).
 
-Effects that need a 2D per-pixel buffer inside their own rectangle declare
-`[Pixels]` on `Params` along with `[Animated]`, `[Trigger(ms)]`, or
-`[Settle(ms)]`, and define `pixels()`:
+![A light moves over the clock, which has a rounded background, and over the date, which has none](/shots/effect-shimmer.webp)
 
-```hlsl
-[Pixels] [Settle(500)]
-struct Params {
-    [Default(1)] [Range(0, 1)] float strength;
-};
+| Parameter | Default | Range | What it does |
+|---|---|---|---|
+| `strength` | `0.28` | `0`&nbsp;to&nbsp;`1` | brightness of the band |
+| `speed` | `0.35` | `0.05`&nbsp;to&nbsp;`4` | passes per second |
+| `width` | `0.22` | `0.04`&nbsp;to&nbsp;`1` | width of the band, as a part of the module's width |
+| `tilt` | `0.45` | `-2`&nbsp;to&nbsp;`2` | how far the band leans; `0` is upright |
+| `hover_only` | `0` | `0`&nbsp;to&nbsp;`1` | `1` shows it only on hover, lower values show it weaker without hover |
+| `tint` | `#ffffff` | color | color of the light |
 
-float4 pixels(float4 prev, Ctx c, Params p) { ... }
-float4 draw(float4 color, Ctx c, Params p) { ... }
-```
+## Persist support
 
-If the effect also declares `State`, `pixels()` receives it as a fourth
-argument (`pixels(float4 prev, Ctx c, Params p, State s)`). Read the updated
-buffer inside `draw()` with `c.pixels(c.px)`.
+`ripple`, `fade` and `spring` store data on the GPU between frames, in kitty's persist
+texture. Up to kitty 0.51.1, this texture always has the size of the largest kitty window
+that was opened, which uses a lot of memory for a small bar. By default, pawbar only uses it
+with newer versions.
 
-## Validation and failure isolation
+Without the persist texture, `ripple` and `spring` are skipped, and `fade` changes the content
+without a crossfade. The other effects work, and the animation of `meter` is calculated on
+the CPU. In your own effects, `update()`, `[History]` and `[Pixels]` need persist support.
 
-At startup, pawbar checks every `.slang` file individually with `slangc`
-against every shader target your installed kitty can link (for example both
-GLSL and SPIR-V on kitty 1.0). If one effect fails to compile or breaks a
-contract rule, pawbar logs the compiler error, sends a notification, leaves
-only that effect out, and loads the rest.
-
-Made something pretty? Send a PR. Made something that hurts to look at?
-Send that too.
+`--kitty-persist` or the variable `PAWBAR_KITTY_PERSIST` overrides this with `on` or `off`. The
+default is `auto`. `on` also works with kitty 0.51.1 and older, but uses more memory.

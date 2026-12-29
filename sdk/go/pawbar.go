@@ -40,7 +40,8 @@ import (
 	"time"
 )
 
-// Bar is the plugin's side of pawbar.
+// Bar is the connection to pawbar. A plugin creates one with [New], registers
+// its functions, and then calls [Bar.Run].
 type Bar struct {
 	init            func(Options)
 	optionsChanged  func(Options)
@@ -82,68 +83,79 @@ func New() *Bar {
 	}
 }
 
-// Init runs fn first, once the options are known.
+// Init sets the function that is called once at the start, when the options
+// and monitors are known.
 func (b *Bar) Init(fn func(Options)) { b.init = fn }
 
-// Verb runs fn when a binding asks for the verb name.
+// Verb sets the function that is called when a mouse binding runs the verb
+// with this name, which has to be listed under `verbs` in `plugin.yaml`. The
+// error chip is shown if a listed verb has no function.
 func (b *Bar) Verb(name string, fn func(Verb)) { b.verbs[name] = fn }
 
-// Every runs fn every d, the first time d after Init.
+// Every sets a function that is called in a fixed interval, for the first time
+// after one interval. A call is skipped if the previous one hasn't run yet.
 func (b *Bar) Every(d time.Duration, fn func()) {
 	b.timers = append(b.timers, &timer{every: d, fn: fn})
 }
 
-// EveryOption is Every with the time from a duration option. It follows the
-// option when that is live.
+// EveryOption reads the interval from the `duration` option with this name.
+// The interval changes with the option if it is live.
 func (b *Bar) EveryOption(name string, fn func()) {
 	b.timers = append(b.timers, &timer{option: name, fn: fn})
 }
 
-// Render sets what the module shows. fn runs after every other function, and
-// pawbar only hears about it when the answer changed.
+// Render sets the function that is called after every other function. It
+// returns what the module displays.
 func (b *Bar) Render(fn func() Render) { b.render, b.renderEach = fn, nil }
 
-// RenderEach is Render for modules that differ between monitors.
+// RenderEach sets the function that is called once for each monitor, for
+// different values on each monitor. It is used in place of [Bar.Render].
 func (b *Bar) RenderEach(fn func(Monitor) Render) { b.renderEach, b.render = fn, nil }
 
-// Picked runs fn when a row of a list menu is chosen.
+// Picked sets the function that is called with the `ID` of a menu row when the
+// row is chosen.
 func (b *Bar) Picked(fn func(id string)) { b.picked = fn }
 
-// Load runs fn when a submenu opens whose rows are to be loaded, id being the
-// row it belongs to. The menu waits, 2 seconds at most.
+// Load sets the function that is called with the `ID` of a menu row when its
+// submenu is opened, if `Submenu` is `true`. It returns the rows of the
+// submenu within 2 seconds.
 func (b *Bar) Load(fn func(id string) []Row) { b.load = fn }
 
-// Hover runs fn when the pointer comes or goes. It needs hover under events in
-// plugin.yaml.
+// Hover sets the function that is called when the pointer enters or leaves the
+// module or an item. `hover` has to be listed under `events` in `plugin.yaml`.
 func (b *Bar) Hover(fn func(Hover)) { b.hover = fn }
 
-// Mouse runs fn on every mouse event. It needs mouse under events in
-// plugin.yaml.
+// Mouse sets the function that is called on every mouse event over the module.
+// `mouse` has to be listed under `events` in `plugin.yaml`.
 func (b *Bar) Mouse(fn func(Mouse)) { b.mouse = fn }
 
-// OptionsChanged runs fn when a live option changed.
+// OptionsChanged sets the function that is called when a live option was
+// changed in the config or by a state.
 func (b *Bar) OptionsChanged(fn func(Options)) { b.optionsChanged = fn }
 
-// MonitorsChanged runs fn when a monitor came, went or changed.
+// MonitorsChanged sets the function that is called when a monitor was
+// connected, disconnected or changed.
 func (b *Bar) MonitorsChanged(fn func([]Monitor)) { b.monitorsChanged = fn }
 
-// Wake runs fn when the machine resumed from suspend.
+// Wake sets the function that is called after a suspend.
 func (b *Bar) Wake(fn func()) { b.wake = fn }
 
-// Stop runs fn before Run returns. There are 2 seconds to clean up.
+// Stop sets the function that is called before the plugin exits. After 2
+// seconds, the process is killed.
 func (b *Bar) Stop(fn func()) { b.stop = fn }
 
-// Options are the options as they are now.
+// Options returns the current options, including the defaults.
 func (b *Bar) Options() Options { return b.options }
 
-// Monitors are the ones showing the plugin.
+// Monitors returns the monitors with this plugin.
 func (b *Bar) Monitors() []Monitor { return b.monitors }
 
-// Trigger fires an effect, after the render that follows.
+// Trigger starts an effect that runs once, after the next render. The effect
+// has to be listed under `effects` in `plugin.yaml`.
 func (b *Bar) Trigger(t Trigger) { b.triggers = append(b.triggers, t) }
 
-// Error shows the error chip in place of the module, until the next of the
-// plugin's functions has run without calling it.
+// Error shows the error chip with this text, until the next function call
+// without an error.
 func (b *Bar) Error(text string) {
 	if text == "" {
 		text = "the plugin reported an error"
@@ -151,10 +163,10 @@ func (b *Bar) Error(text string) {
 	b.err = text
 }
 
-// Do runs fn like the other functions, in its turn and with a render after it,
-// and waits for that. It is how goroutines get at the plugin's variables. A
-// function that already has its turn must not call it, it would wait for
-// itself.
+// Do runs `fn` in turn with the other functions, waits for it, and renders the
+// module. Goroutines have to use it to access the variables of the other
+// functions. It can't be used in a function that was called by the SDK,
+// because it would wait for that function to return.
 func (b *Bar) Do(fn func()) {
 	done := make(chan struct{})
 	if b.queue.put(func() { fn(); close(done) }) {
@@ -165,8 +177,8 @@ func (b *Bar) Do(fn func()) {
 	}
 }
 
-// Run talks to pawbar until that has no more use for the plugin. It returns
-// an error when nobody is there to talk to.
+// Run connects to pawbar and runs until the plugin is stopped. The error is
+// set if the messages from pawbar can't be read.
 func (b *Bar) Run() error {
 	// prints of the plugin, and programs it starts, stay out of the messages
 	in, err := syscall.Dup(0)
@@ -558,28 +570,30 @@ func (q *queue) get() func() {
 	}
 }
 
-// Options hold what the config sets, with the defaults filled in. The methods
-// return zero for an option plugin.yaml does not have.
+// Options contains the current options by name, including the defaults. The
+// methods return the zero value for an option that isn't in plugin.yaml.
 type Options map[string]any
 
-// Duration is a duration option.
+// Duration returns the value of a `duration` option.
 func (o Options) Duration(name string) time.Duration {
 	return time.Duration(o.Float(name) * float64(time.Second))
 }
 
-// Float is a number or percent option, or a duration in seconds.
+// Float returns the value of a `number`, `int` or `percent` option, or a
+// `duration` as a number of seconds.
 func (o Options) Float(name string) float64 { v, _ := o[name].(float64); return v }
 
-// Int is an int or percent option.
+// Int returns the value of an `int` or `percent` option.
 func (o Options) Int(name string) int { return int(o.Float(name)) }
 
-// Bool is a bool option.
+// Bool returns the value of a `bool` option.
 func (o Options) Bool(name string) bool { v, _ := o[name].(bool); return v }
 
-// String is a string or choice option, or a color as #rrggbb.
+// String returns the value of a `string` or `choice` option, or a `color` in
+// the form `#rrggbb`.
 func (o Options) String(name string) string { v, _ := o[name].(string); return v }
 
-// Strings is a list option.
+// Strings returns the value of a `list` option.
 func (o Options) Strings(name string) []string {
 	list, _ := o[name].([]any)
 	out := make([]string, 0, len(list))

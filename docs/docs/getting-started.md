@@ -1,170 +1,117 @@
----
-next:
-  text: 'Compatibility'
-  link: '/docs/compatibility'
----
 # Getting started
 
 pawbar is a status bar where every surface is a kitty window: the bar, the
-tray menus, the calendar, the tooltips. One pawbar process drives all of
-them through one kitty instance, so you get real fonts, real graphics and
-shader effects without a single line of GTK. Nobody had to die for this,
-but a couple of terminal escape codes came close.
+tray menus, the calendar, the tooltips. One pawbar process drives all of them
+through one kitty instance, that includes real fonts, real graphics and shader
+effects without a single line of GTK.
 
 ## Requirements
 
-| what | version | needed for |
-|---|---|---|
-| kitty | 0.42.2+ | everything, see [compatibility](/docs/compatibility) for what needs newer |
-| glibc | 2.35+ | the prebuilt binaries |
-| harfbuzz, freetype, fontconfig | any recent | text shaping |
-| `slangc` | any recent | shader effects (optional) |
-| `i2c-dev` | | DDC brightness on external monitors (optional, see [`backlight`](/docs/modules#permissions)) |
+| What | Supported |
+|---|---|
+| Compositor | Hyprland and sway: everything. i3: no menus. GNOME: not supported. Others: [Compatibility](/docs/compatibility). |
+| kitty | 0.42.2+, 0.49+ for [shader effects](/docs/effects), 1.0+ for the ones that keep state |
+| Libraries | glibc 2.35+ (prebuilt binaries), harfbuzz, freetype, fontconfig |
 
-Modules talk to whatever already runs on your system: upower for
-`battery`, NetworkManager for `wifi`, bluez for `bluetooth`, pipewire or
-pulseaudio for `volume`, and so on. A module whose daemon is missing shows
-an error chip and the rest of the bar carries on.
+Some modules need a daemon, such as upower for `battery` or NetworkManager for
+`wifi`, and show an error without it.
 
 ## Install
 
-### Arch Linux
+| System | How |
+|---|---|
+| Arch | `yay -S pawbar` (source) or `pawbar-bin` (prebuilt) |
+| Nix | `nix run github:nekorg/pawbar` |
+| Debian, Ubuntu | [`.deb`](/docs/install#debian-ubuntu) |
+| Fedora | [`.rpm`](/docs/install#fedora) |
+| openSUSE | [`.rpm`](/docs/install#opensuse) |
+| Anything else | [prebuilt binary](/docs/install#prebuilt-binary) or [source](/docs/install#from-source) |
 
-Two packages on the AUR: `pawbar` builds the release from its signed tag,
-`pawbar-bin` takes the prebuilt tarball and checks its signature.
+Only the AUR packages depend on kitty. [Install](/docs/install) has the flake,
+optional dependencies and signatures.
 
-```sh
-yay -S pawbar   # or pawbar-bin
-```
+## A minimal config
 
-The daemons modules talk to, and `slangc` for effects, are optional
-dependencies; pacman lists them after the install.
-
-### Nix
-
-```sh
-nix run github:nekorg/pawbar
-```
-
-The flake also has an overlay and a home-manager module
-that writes your config and starts the bar with your session. kitty isn't
-included. All of it, plus the binary cache, is on the [Nix page](/docs/nix).
-
-### Debian, Ubuntu, Fedora, openSUSE
-
-Every release has a `.deb` and an `.rpm` around the prebuilt binary, for
-x86_64 and aarch64, glibc 2.35 and up.
-
-```sh
-V=%PAWBAR_VERSION%
-# debian, ubuntu
-curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar_${V#v}-1_$(dpkg --print-architecture).deb
-sudo apt install ./pawbar_${V#v}-1_*.deb
-# fedora, opensuse (zypper install there)
-curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar-${V#v}-1.$(uname -m).rpm
-sudo dnf install ./pawbar-${V#v}-1.*.rpm
-```
-
-kitty is only suggested: Debian 13 and Ubuntu before 26.04 ship one older
-than 0.42.2, so get kitty from [its site](https://sw.kovidgoyal.net/kitty/binary/)
-there. The `.rpm` is signed with the maintainer's key:
-
-```sh
-gpg --locate-keys harsh@codelif.in
-gpg --export --armor E67627614BDDA9C01076F211F558B2A2512E1295 > pawbar.asc
-sudo rpm --import pawbar.asc
-rpm -K pawbar-${V#v}-1.*.rpm   # digests signatures OK
-```
-
-Both packages are in `SHA256SUMS`, see [verifying](#verifying).
-
-### Prebuilt
-
-Every release ships binaries for x86_64 and aarch64, built against glibc
-2.35. That is Ubuntu 22.04, Debian 12 and anything newer, the same floor
-kitty's own binaries set, so if kitty runs, pawbar runs.
-
-```sh
-V=%PAWBAR_VERSION% A=$(uname -m)
-curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar-$V-linux-$A.tar.gz
-tar xf pawbar-$V-linux-$A.tar.gz && cd pawbar-$V-linux-$A
-sudo install pawbar /usr/local/bin/
-mkdir -p ~/.config/pawbar && cp -n pawbar.yaml ~/.config/pawbar/   # skips if you have one
-```
-
-#### Verifying
-
-Checksums, the checksums signed with the maintainer's key, and a build
-attestation tying each file to the CI run that made it:
-
-```sh
-curl -L --remote-name-all https://github.com/nekorg/pawbar/releases/download/$V/SHA256SUMS{,.asc}
-sha256sum -c --ignore-missing SHA256SUMS
-gpg --locate-keys harsh@codelif.in
-gpg --verify SHA256SUMS.asc SHA256SUMS
-gh attestation verify pawbar-$V-linux-$A.tar.gz --repo nekorg/pawbar
-```
-
-The key is `E676 2761 4BDD A9C0 1076  F211 F558 B2A2 512E 1295`. No WKD where
-you are? `curl -s https://github.com/codelif.gpg | gpg --import`, or
-`gpg --keyserver hkps://keys.openpgp.org --recv-keys E67627614BDDA9C01076F211F558B2A2512E1295`.
-
-### From source
-
-Building needs go 1.25.6+, cargo for the svg renderer, make and a C
-compiler.
-
-```sh
-git clone https://github.com/nekorg/pawbar.git
-cd pawbar
-make
-sudo make install    # /usr/local/bin; make PREFIX=~/.local install for a user install
-mkdir -p ~/.config/pawbar && cp -n docs/examples/pawbar.yaml ~/.config/pawbar/   # skips if you have one
-```
-
-Then add `pawbar` to your compositor's autostart. One instance covers every
-monitor; a second one refuses to start.
-
-To uninstall (leaves `~/.config/pawbar/` alone):
-
-```sh
-sudo make uninstall
-```
-
-## First config
-
-pawbar reads `~/.config/pawbar/pawbar.yaml` (or under `$XDG_CONFIG_HOME`).
-Every module ships defaults, so a bare name is a complete entry:
+`~/.config/pawbar/pawbar.yaml`:
 
 ```yaml
-right:
+left:
+  - ws
+  - window
+middle:
   - clock
+right:
+  - volume
+  - battery
 ```
 
-That is a working bar. A more useful one, the example that ships with
-pawbar:
+![A bar with workspaces and the window title on the left, the date and time in the middle, volume and battery on the right](/shots/first-bar.png)
 
-<<< @/examples/pawbar.yaml
+[Modules](/docs/modules) ship with defaults, including mouse bindings:
 
-Save the file and the bar reloads in place. To check a config without
-touching the running bar:
+| Module | Action | Does |
+|---|---|---|
+| `ws` | click | switch to that workspace |
+| `volume` | scroll | change the volume |
+| | click | mute |
+| | right click | output menu |
+| `clock` | right click | calendar |
+
+::: warning
+Hot reload needs `~/.config/pawbar/` to exist when pawbar starts.
+:::
+
+## Overriding defaults
+
+A shorter clock, with the full date on hover:
+
+```yaml
+middle:
+  - clock:
+      format: "{time:%a %H:%M}"
+      states:
+        hover:
+          format: "{time:%A %d %B, %H:%M:%S}"
+```
+
+![The bar with a short clock](/shots/clock.png)
+
+![The same bar with the pointer on the clock, showing the full date](/shots/clock-hover.png)
+
+`format` and `states` work on every module. `pawbar config defaults clock`
+prints a module's defaults. All keys are in [Configuration](/docs/configuration).
+
+## Checking the config
 
 ```sh
 pawbar config check
 ```
 
-It prints every issue with its line, column and a "did you mean" where one
-applies, and exits 1 if there were any.
+Prints every error with its line and column, without starting the bar, and exits 1 if there
+are any.
 
-## Where next
+```
+pawbar.yaml:6:7: middle[0].clock: unknown key "fromat" (did you mean "format"?)
+```
 
-- [Compatibility](/docs/compatibility): what runs where, and which kitty
-  you need.
-- [Configuration](/docs/configuration): the whole schema, styling, states
-  and mouse bindings.
-- [Modules](/docs/modules): what each module offers.
-- [Effects](/docs/effects): shaders, for when a plain bar is not enough.
-- [CLI](/docs/cli): every command and flag.
-- [FAQ](/docs/faq): when something looks wrong.
+## Autostart
 
-If it breaks, open an issue. If it purrs, tell a friend.
+| Compositor | File | Line |
+|---|---|---|
+| Hyprland | `hyprland.lua` | `hl.on("hyprland.start", function() hl.exec_cmd("pawbar") end)` |
+| Hyprland, older configs | `hyprland.conf` | `exec-once = pawbar` |
+| sway | `config` | `exec pawbar` |
+| i3 | `config` | `exec --no-startup-id pawbar` |
+| niri | `config.kdl` | `spawn-at-startup "pawbar"` |
+
+pawbar is single-instance, with a bar on every monitor by default. The
+[home-manager module](/docs/install#home-manager) includes a systemd service.
+
+## Next
+
+- [Features](/docs/features): menus, the fullscreen reveal and more, with recordings
+- [Modules](/docs/modules): the list, with options and defaults
+- [Configuration](/docs/configuration): layout, styling, states, mouse bindings
+- [Effects](/docs/effects): shaders, including a clock that ripples. Nobody
+  needs this. I made it anyway.
+- [Troubleshooting](/docs/faq): known problems and their solutions

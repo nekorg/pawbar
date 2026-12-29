@@ -1,0 +1,70 @@
+bar:
+  bg: "#000000"
+theme:
+  vars:
+    seg: "#202020"
+    seg2: "#333333"
+    thin: "#808080"
+    paper: "#ffffff"
+    ink: "#000000"
+    blue: "#32309a"
+    sky: "#afd3ee"
+    green: "#77de73"
+    rx: "#77de75"
+    tx: "#f80100"
+left:
+  - ws:
+      current_only: true
+      format: "{name}"
+      fg: "@ink"
+      bg: "@paper"
+      bold: true
+      item:
+        states:
+          active: {fg: "@ink", bg: "@paper"}
+          visible: {fg: "@ink"}
+  - join: {separator: {format: "", fg: "@prev", bg: "@next"}}
+  - window:
+      format: " {title~} "
+      fg: "@paper"
+      bg: "#1f1f1f"
+  - join: {separator: {format: "", fg: "@prev"}}
+right:
+  - join: {separator: {format: "", fg: "@next"}}
+  - group:
+      fg: "@paper"
+      bg: "@seg"
+      modules:
+        - exec:
+            command: >-
+              awk '{s=int($1); d=int(s/86400); h=int(s%86400/3600); m=int(s%3600/60);
+              if (d) printf "%dd ", d; printf "%dh %dm\n", h, m}' /proc/uptime
+            tick: 1m
+            padding: 1
+        - join: {separator: {format: "", fg: "@thin"}}
+        - exec:
+            command: [awk, '{printf "%.1f %.1f %.1f\n", $1, $2, $3}', /proc/loadavg]
+            tick: 5s
+            padding: 1
+        - join: {separator: {format: "", fg: "@thin"}}
+        - net:
+            format: "[@rx]↓[/]{down} [@tx]↑[/]{up}"
+            use_si: true
+            padding: 1
+  - join: {separator: {format: "", fg: "@next", bg: "@prev"}}
+  - group:
+      fg: "@paper"
+      bg: "@seg2"
+      modules:
+        - clock: {format: "{time:%a %d, %b}", padding: 1}
+        - join: {separator: {format: "", fg: "@thin"}}
+        - clock: {format: "🕒 {time:%H:%M}", padding: 1}
+  - join: {separator: {format: "", fg: "@next", bg: "@prev"}}
+  - battery: {format: "{percent}%", fg: "@sky", bg: "@blue", bold: true, padding: 1}
+  - join: {separator: {format: "", fg: "@next", bg: "@prev"}}
+  # every workspace the left one doesn't show
+  - ws:
+      show: "!states.active && !states.visible"
+      separator: ""
+      fg: "@ink"
+      bg: "@green"

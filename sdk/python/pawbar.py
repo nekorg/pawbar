@@ -57,10 +57,12 @@ class _Opens:
 
     _bar: Bar
 
-    def menu(self, rows):
-        """Opens a list menu and returns its Menu. Returning the rows from the
-        function of the verb does the same. The verb needs menu: true in
-        plugin.yaml. pawbar draws the menu and handles the keyboard."""
+    def menu(self, rows: List[Row]) -> Menu:
+        """Opens a menu with these rows and returns it. The verb requires
+        `menu: true` in `plugin.yaml`.
+
+        Rows that are returned by the function of the verb are also opened as a
+        menu."""
         m = Menu(self._bar, self.open)
         if not self._opens("menu"):
             m.closed = True
@@ -69,17 +71,14 @@ class _Opens:
         m.update(rows)
         return m
 
-    def draw(self, width, height, paint):
-        """Opens a menu of width by height cells that paint draws. The padding
-        of the user's theme comes on top, and the verb needs menu: true in
-        plugin.yaml.
+    def draw(self, width: int, height: int, paint: Callable[[Canvas], None]) -> None:
+        """Opens a custom menu. The size is in cells, without the padding of
+        the menu theme. `paint` is called when the terminal is ready, and the
+        menu is closed when it returns. `draw` itself returns immediately. The
+        verb requires `menu: true` in `plugin.yaml`.
 
-        This returns at once. paint(canvas) runs in the main thread when the
-        terminal is there, with stdin and stdout being that terminal, so any
-        library works. Returning from it closes the menu. If the menu closes
-        first, SystemExit is raised in it.
-
-        The menu is not shown before canvas.ready()."""
+        `paint` runs in the main thread, with the terminal as stdin and stdout.
+        `SystemExit` is raised in it if the menu is closed first."""
         if not self._opens("draw"):
             return
         c = Canvas(self._bar, self.open, paint)
@@ -97,139 +96,138 @@ class _Opens:
 
 @dataclass
 class Verb(_Opens):
-    """Verb says a binding ran."""
+    """Verb is passed to the function of a verb."""
 
-    name: str  # as in plugin.yaml
-    args: List[str]  # what the binding passes on
-    button: Optional[str] = None  # left, scroll-up and so on
-    monitor: Optional[str] = None
-    item: Optional[str] = None  # the id of the item it was on
-    hover: Optional[bool] = None  # the pointer resting ran it, not a click
-    steps: Optional[float] = None  # how far a smooth verb scrolled
-    open: Optional[int] = None  # identifies the menu, for verbs that open one
+    name: str  # name of the verb
+    args: List[str]  # arguments in the binding, such as `wrap` for `next wrap`
+    button: Optional[str] = None  # button of the binding, such as `left` or `scroll-up`
+    monitor: Optional[str] = None  # name of the monitor
+    item: Optional[str] = None  # `id` of the item under the pointer
+    hover: Optional[bool] = None  # whether a hover binding ran the verb
+    steps: Optional[float] = None  # scrolled distance for a verb with `smooth: true`, with fractions
+    open: Optional[int] = None  # number of the menu for a verb with `menu: true`. The SDKs use it internally
 
 
 @dataclass
 class Hover:
-    """Hover says the pointer came or went. Needs hover under events in
-    plugin.yaml."""
+    """Hover is passed to the function for `hover` events."""
 
-    in_: bool
-    monitor: Optional[str] = None
-    item: Optional[str] = None
+    in_: bool  # `true` when the pointer enters, `false` when it leaves
+    monitor: Optional[str] = None  # name of the monitor
+    item: Optional[str] = None  # `id` of the item
 
 
 @dataclass
 class Mouse:
-    """Mouse is any mouse event, on top of the bindings. Needs mouse under events
-    in plugin.yaml."""
+    """Mouse is passed to the function for `mouse` events."""
 
-    kind: Literal["press", "release", "move", "wheel"]
-    x: int  # pixels from the item's left
-    y: int  # pixels from the item's top
-    monitor: Optional[str] = None
-    item: Optional[str] = None
-    button: Optional[str] = None
+    kind: Literal["press", "release", "move", "wheel"]  # kind of the event
+    x: int  # position in pixels from the left of the module or item
+    y: int  # position in pixels from the top of the module or item
+    monitor: Optional[str] = None  # name of the monitor
+    item: Optional[str] = None  # `id` of the item under the pointer
+    button: Optional[str] = None  # mouse button, such as `left` or `scroll-up`
 
 
 @dataclass
 class Render:
-    """Render is everything the module shows, it replaces the one before. An empty
-    one hides the module."""
+    """Render describes the whole module. Values from the previous one are not
+    kept, and one without any fields hides the module."""
 
-    data: Optional[Data] = None  # fills the placeholders
-    states: Optional[List[str]] = None  # the ones that are on
-    items: Optional[List[Item]] = None  # instead of all the others, needs items: true in plugin.yaml
-    icon: Optional[Icon] = None
-    effects: Optional[Effects] = None
-    monitor: Optional[str] = None  # only this one gets it, all do without
+    data: Optional[Data] = None  # values of the placeholders
+    states: Optional[List[str]] = None  # names of the states that are on
+    items: Optional[List[Item]] = None  # items of the module, used in place of the other fields. They require `items: true` in `plugin.yaml`
+    icon: Optional[Icon] = None  # icon before the text
+    effects: Optional[Effects] = None  # parameters of effects
+    monitor: Optional[str] = None  # name of a monitor, if only this one displays it
 
 
 @dataclass
 class Trigger:
-    """Trigger fires an effect once."""
+    """Trigger starts an effect that runs once."""
 
-    effect: str  # one listed in plugin.yaml
-    item: Optional[str] = None  # the id of its item
-    set: Optional[Data] = None  # values for this run
+    effect: str  # name of the effect, as listed in `plugin.yaml`
+    item: Optional[str] = None  # `id` of the item that displays the effect
+    set: Optional[Data] = None  # parameters for this run
 
 
 @dataclass
 class Monitor:
-    """Monitor is a screen showing this plugin."""
+    """Monitor is a monitor with this plugin."""
 
-    name: str
-    width: int
-    height: int
-    scale: float
-    cell_width: Optional[float] = None  # size of a text cell in pixels
-    cell_height: Optional[float] = None
+    name: str  # name of the output, such as `DP-1`
+    width: int  # width in logical pixels
+    height: int  # height in logical pixels
+    scale: float  # scale of the monitor
+    cell_width: Optional[float] = None  # width of a cell of the bar in logical pixels
+    cell_height: Optional[float] = None  # height of a cell of the bar in logical pixels
 
 
 @dataclass
 class Theme:
-    """Theme is theme.menus of the config."""
+    """Theme contains the menu theme of the config. Colors have the form
+    `#rrggbb`."""
 
-    hover: Colors
-    pressed: Colors
-    disabled: Colors
-    padding: List[int]  # cells to leave free: top, right, bottom, left
-    colors: Dict[str, str]  # the named ones, like accent
-    fg: Optional[str] = None
-    bg: Optional[str] = None
+    hover: Colors  # colors of the row under the pointer
+    pressed: Colors  # colors of a pressed row
+    disabled: Colors  # colors of a disabled row
+    padding: List[int]  # padding in cells, in the order top, right, bottom, left
+    colors: Dict[str, str]  # theme variables by name
+    fg: Optional[str] = None  # text color
+    bg: Optional[str] = None  # background color
 
 
 @dataclass
 class Colors:
-    """Colors is a text and a background color, as #rrggbb. Either can be missing."""
+    """Colors contains a text and a background color in the form `#rrggbb`."""
 
-    fg: Optional[str] = None
-    bg: Optional[str] = None
+    fg: Optional[str] = None  # text color
+    bg: Optional[str] = None  # background color
 
 
-# Data holds values by name. A time is unix seconds.
+# Data contains values by name. A time is a number of seconds since 1970.
 Data = dict
 
 
-# Effects holds the values of effects by the name of the effect.
+# Effects contains the parameters of effects by the name of the effect.
 Effects = dict
 
 
 @dataclass
 class Item:
-    """Item is one of several things a module shows."""
+    """Item is one item of a module that is a list of items."""
 
-    id: str  # comes back with clicks on it
-    data: Optional[Data] = None
-    states: Optional[List[str]] = None
-    icon: Optional[Icon] = None  # goes before the text, or alone without data
-    effects: Optional[Effects] = None
+    id: str  # unique name of the item
+    data: Optional[Data] = None  # values of the placeholders
+    states: Optional[List[str]] = None  # names of the states that are on
+    icon: Optional[Icon] = None  # icon before the text. Without `data`, only the icon is displayed
+    effects: Optional[Effects] = None  # parameters of effects
 
 
 @dataclass
 class Icon:
-    """Icon is a picture: a name, a path or a png."""
+    """Icon is an icon with either a `name`, a `path` or a `png`."""
 
-    name: Optional[str] = None  # from the icon theme
-    cells: Optional[int] = None  # how wide, 2 if left out
-    path: Optional[str] = None  # from the plugin's folder
-    png: Optional[bytes] = None  # the file itself
+    name: Optional[str] = None  # name of an icon in the icon theme
+    cells: Optional[int] = None  # width in cells from 1 to 64, by default 2
+    path: Optional[str] = None  # path of an SVG or PNG file, relative to the folder of the plugin
+    png: Optional[bytes] = None  # content of a PNG file
 
 
 @dataclass
 class Row:
-    """Row is a line of a list menu."""
+    """Row is a row of a menu."""
 
-    id: Optional[str] = None  # comes back when it is chosen
-    label: Optional[str] = None
-    toggle: Optional[Literal["check", "radio"]] = None
-    checked: Optional[bool] = None
-    disabled: Optional[bool] = None
-    separator: Optional[bool] = None  # a line, with nothing else
-    submenu: Optional[Union[bool, List[Row]]] = None  # rows, or true to load them later
-    glyph: Optional[str] = None  # text before the label
-    icon: Optional[Icon] = None
-    keep_open: Optional[bool] = None  # choosing it does not close the menu
+    id: Optional[str] = None  # text that identifies the row when it is chosen
+    label: Optional[str] = None  # text of the row
+    toggle: Optional[Literal["check", "radio"]] = None  # displays a check mark or a radio button
+    checked: Optional[bool] = None  # whether the check mark or radio button is on
+    disabled: Optional[bool] = None  # whether the row can't be chosen
+    separator: Optional[bool] = None  # displays a line, without any other fields
+    submenu: Optional[Union[bool, List[Row]]] = None  # rows of the submenu, or `true` to load them when the submenu is opened
+    glyph: Optional[str] = None  # character before the text
+    icon: Optional[Icon] = None  # icon before the text
+    keep_open: Optional[bool] = None  # whether the menu stays open when the row is chosen
 
 
 # end of generated
@@ -272,12 +270,13 @@ def _message(kind, msg):
 
 
 class Bar:
-    """The plugin's side of pawbar."""
+    """A plugin creates one bar, registers its functions, and then calls `run`."""
 
     def __init__(self):
-        #: the options as they are now: durations in seconds, colors as #rrggbb
-        self.options = {}
-        #: the monitors showing the plugin
+        #: current options by name, including the defaults. A duration is a
+        #: number of seconds, and a color is text in the form `#rrggbb`
+        self.options: dict = {}
+        #: list of `Monitor`, the monitors with this plugin
         self.monitors: List[Monitor] = []
         self._on = {}
         self._verbs = {}
@@ -296,22 +295,28 @@ class Bar:
 
     # what a program marks its functions with
 
-    def init(self, fn):
-        """Runs fn() first, once the options are known."""
+    def init(self, fn: Callable[[], None]):
+        """Called once at the start, when the options and monitors are known.
+        """
         return self._set("init", fn)
 
-    def verb(self, fn):
-        """Runs fn(verb) when a binding asks for the verb of that name, _ also
-        standing for -. Use @bar.verb("name") for another name. If fn returns
-        rows, they open as a list menu."""
+    def verb(self, fn: Union[Callable[[Verb], Optional[List[Row]]], str]):
+        """Called when a mouse binding runs the verb, which has to be listed
+        under `verbs` in `plugin.yaml`. The error chip is shown if a listed
+        verb has no function.
+
+        The name of the function is the name of the verb, where `_` also stands
+        for `-`. `@bar.verb("print")` sets a different name. Returned rows are
+        opened as a menu."""
         if isinstance(fn, str):
             return lambda f: self._set_verb(fn, f)
         return self._set_verb(fn.__name__, fn)
 
-    def every(self, seconds):
-        """Runs fn() every so many seconds, the first time that long after
-        init. With the name of a duration option it takes the time from there,
-        and follows the option when that is live."""
+    def every(self, seconds: Union[float, str]) -> Callable[[Callable[[], None]], object]:
+        """Called in a fixed interval, for the first time after one interval. A
+        call is skipped if the previous one hasn't run yet. The interval is a
+        number of seconds or the name of a `duration` option. It changes with
+        the option if that is live."""
 
         def mark(fn):
             self._timers.append(_Timer(self, seconds, fn))
@@ -319,53 +324,55 @@ class Bar:
 
         return mark
 
-    def render(self, fn):
-        """Sets what the module shows: fn() returns a Render, or just a dict
-        for the placeholders. It runs after every other function, and pawbar
-        only hears about it when the answer changed. Render() hides the
-        module."""
+    def render(self, fn: Callable[[], Union[Render, dict]]):
+        """Called after every other function. Returns what the module displays.
+
+        A dict with only the placeholders can be returned as well."""
         self._on.pop("render_each", None)
         return self._set("render", fn)
 
-    def render_each(self, fn):
-        """Is render for modules that differ between monitors, as fn(monitor)."""
+    def render_each(self, fn: Callable[[Monitor], Union[Render, dict]]):
+        """Called once for each monitor, for different values on each monitor.
+        Used in place of `render`."""
         self._on.pop("render", None)
         return self._set("render_each", fn)
 
-    def picked(self, fn):
-        """Runs fn(id) when a row of a list menu is chosen."""
+    def picked(self, fn: Callable[[str], None]):
+        """Called with the `id` of a menu row when the row is chosen."""
         return self._set("picked", fn)
 
-    def load(self, fn):
-        """Runs fn(id) when a submenu opens whose rows are to be loaded, id
-        being the row it belongs to, and shows the rows it returns. The menu
-        waits, 2 seconds at most."""
+    def load(self, fn: Callable[[str], List[Row]]):
+        """Called with the `id` of a menu row when its submenu is opened, if
+        `submenu` is `true`. Returns the rows of the submenu within 2 seconds.
+        """
         return self._set("load", fn)
 
-    def hover(self, fn):
-        """Runs fn(hover) when the pointer comes or goes. It needs hover under
-        events in plugin.yaml."""
+    def hover(self, fn: Callable[[Hover], None]):
+        """Called when the pointer enters or leaves the module or an item.
+        `hover` has to be listed under `events` in `plugin.yaml`."""
         return self._set("hover", fn)
 
-    def mouse(self, fn):
-        """Runs fn(mouse) on every mouse event. It needs mouse under events in
-        plugin.yaml."""
+    def mouse(self, fn: Callable[[Mouse], None]):
+        """Called on every mouse event over the module. `mouse` has to be
+        listed under `events` in `plugin.yaml`."""
         return self._set("mouse", fn)
 
-    def options_changed(self, fn):
-        """Runs fn() when a live option changed."""
+    def options_changed(self, fn: Callable[[], None]):
+        """Called when a live option was changed in the config or by a state.
+        """
         return self._set("options_changed", fn)
 
-    def monitors_changed(self, fn):
-        """Runs fn() when a monitor came, went or changed."""
+    def monitors_changed(self, fn: Callable[[], None]):
+        """Called when a monitor was connected, disconnected or changed."""
         return self._set("monitors_changed", fn)
 
-    def wake(self, fn):
-        """Runs fn() when the machine resumed from suspend."""
+    def wake(self, fn: Callable[[], None]):
+        """Called after a suspend."""
         return self._set("wake", fn)
 
-    def stop(self, fn):
-        """Runs fn() before run returns. There are 2 seconds to clean up."""
+    def stop(self, fn: Callable[[], None]):
+        """Called before the plugin exits. After 2 seconds, the process is
+        killed."""
         return self._set("stop", fn)
 
     def _set(self, what, fn):
@@ -378,19 +385,25 @@ class Bar:
 
     # what the functions can use
 
-    def trigger(self, effect, item=None, set=None):
-        """Fires an effect, after the render that follows."""
+    def trigger(self, effect: str, item: Optional[str] = None, set: Optional[Data] = None) -> None:
+        """Starts an effect that runs once, after the next render. The effect
+        has to be listed under `effects` in `plugin.yaml`.
+
+        `item` is the `id` of an item, and `set` contains parameters for this
+        run."""
         self._triggers.append(Trigger(effect, item=item, set=set))
 
-    def error(self, text):
-        """Shows the error chip in place of the module, until the next of the
-        plugin's functions has run without calling this."""
+    def error(self, text: str) -> None:
+        """Shows the error chip with this text, until the next function call
+        without an error."""
         self._error = str(text) or "the plugin reported an error"
 
-    def do(self, fn):
-        """Runs fn() like the other functions, in its turn and with a render
-        after it, and returns its answer. For threads that want at the plugin's
-        variables."""
+    def do(self, fn: Callable[[], object]) -> object:
+        """Runs `fn` in turn with the other functions, waits for it, and
+        renders the module. Threads have to use it to access the variables of
+        the other functions.
+
+        It returns the result of `fn`."""
         if threading.current_thread() is self._worker:
             return fn()
         done, answer = threading.Event(), []
@@ -405,8 +418,9 @@ class Bar:
                 return None
         return answer[0]
 
-    def background(self, work, then=None):
-        """Runs work() in a thread, and then(result) in its turn."""
+    def background(self, work: Callable[[], object], then: Optional[Callable[[object], None]] = None):
+        """Runs `work` in a new thread, and then `then` with the result through
+        `do`. An exception in `work` ends the plugin."""
 
         def run():
             result = work()
@@ -415,13 +429,15 @@ class Bar:
 
         self._thread(run)
 
-    def log(self, *words):
-        """Writes to pawbar's log. print does too, except while a menu the
-        plugin draws is open: it goes to that one then."""
+    def log(self, *words: object) -> None:
+        """Writes to the log of pawbar. `print` does the same, except inside a
+        custom menu, where it writes to the menu."""
         os.write(self._log, (" ".join(map(str, words)) + "\n").encode("utf-8", "replace"))
 
-    def run(self):
-        """Talks to pawbar until that has no more use for the plugin."""
+    def run(self) -> None:
+        """Connects to pawbar and runs until the plugin is stopped.
+
+        It has to be called in the main thread."""
         # prints of the plugin, and programs it starts, stay out of the messages
         self._in, self._out, self._log = os.dup(0), os.dup(1), os.dup(2)
         null = os.open(os.devnull, os.O_RDWR)
@@ -632,19 +648,20 @@ class _Timer:
 
 
 class Menu:
-    """A list menu that is or was open."""
+    """A menu that was opened with `menu`."""
 
     def __init__(self, bar, open):
         self._bar, self._open = bar, open
-        #: whether it is gone
-        self.closed = False
+        #: whether the menu was closed
+        self.closed: bool = False
 
-    def update(self, rows):
-        """Replaces the rows."""
+    def update(self, rows: List[Row]) -> None:
+        """Replaces the rows. Has no effect on a closed menu."""
         if not self.closed:
             self._bar._send("menu", {"open": self._open, "items": list(rows)})
 
-    def close(self):
+    def close(self) -> None:
+        """Closes the menu."""
         if not self.closed:
             self._bar._send("menu_close", {"open": self._open})
 
@@ -654,57 +671,62 @@ _READY_AFTER = 0.4
 
 
 class Canvas:
-    """A menu the plugin draws itself, in a terminal of its own. It is a real
-    kitty, with images, the mouse and the keyboard protocol."""
+    """The terminal of a custom menu that was opened with `draw`."""
 
     def __init__(self, bar, open, paint):
         self._bar, self._open, self._paint = bar, open, paint
         self._ready = self._inside = False
         self._once = threading.Lock()
-        #: whether the menu is gone
-        self.closed = False
-        #: the terminal's device
-        self.path = None
-        #: its size in cells, padding included, and in pixels
-        self.width = self.height = self.px_width = self.px_height = 0
-        #: what menus look like in the user's config, and the padding to leave free
+        #: whether the menu was closed
+        self.closed: bool = False
+        #: path of the terminal device
+        self.path: Optional[str] = None
+        #: width of the terminal in cells, with the padding
+        self.width: int = 0
+        #: height of the terminal in cells, with the padding
+        self.height: int = 0
+        #: width of the terminal in pixels
+        self.px_width: int = 0
+        #: height of the terminal in pixels
+        self.px_height: int = 0
+        #: `Theme` of the menus in the config, with the padding that has to be
+        #: left empty
         self.theme: Theme = None
-        #: whether keys come to this menu. One opened by hovering has to be
-        #: clicked first
-        self.keyboard = False
+        #: whether the menu has the keyboard. A menu that was opened by
+        #: hovering only has it after a click
+        self.keyboard: bool = False
 
-    def ready(self):
-        """Shows the menu. Call it when the first frame is drawn. Without it
-        the menu is shown after 0.4 seconds, drawn or not."""
+    def ready(self) -> None:
+        """Shows the menu, after the first frame was drawn. Without this call,
+        it's shown after 0.4 seconds."""
         with self._once:
             if self._ready:
                 return
             self._ready = True
         self._send("menu_ready")
 
-    def resize(self, width, height):
-        """Asks for another size, without the padding. When the size, the theme
-        or the keyboard changed, the program gets a SIGWINCH."""
+    def resize(self, width: int, height: int) -> None:
+        """Changes the size in cells, without the padding."""
         self._send("menu_draw", width=width, height=height)
 
-    def pointer(self, inside):
-        """Says whether the pointer is over the menu. A menu opened by hovering
-        closes when it leaves, but only if it is told. Terminals report that in
-        mode 1016, as a button with 256 in it."""
+    def pointer(self, inside: bool) -> None:
+        """Reports whether the pointer is over the menu. A menu that was opened
+        by hovering is closed when the pointer leaves. In mouse mode 1016,
+        kitty then sends an event with bit 256 set in the button."""
         self._send("menu_pointer", **{"in": bool(inside)})
 
-    def focus(self, inside):
-        """Says whether the terminal has the keyboard, which it reports in mode
-        1004."""
+    def focus(self, inside: bool) -> None:
+        """Reports whether the terminal has the keyboard focus, which kitty
+        sends in mode 1004."""
         self._send("menu_focus", **{"in": bool(inside)})
 
-    def close(self):
-        """Closes the menu, like returning from paint."""
+    def close(self) -> None:
+        """Closes the menu, like returning from `paint`."""
         self._send("menu_close")
 
-    def raw(self):
-        """Turns off echo and line editing. Libraries do it themselves, so it
-        is only for drawing by hand."""
+    def raw(self) -> None:
+        """Turns off echo and line editing. TUI libraries do this themselves.
+        """
         tty.setraw(0, termios.TCSANOW)
 
     def _send(self, kind, **msg):

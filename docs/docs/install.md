@@ -1,0 +1,215 @@
+# Install
+
+Latest release: `%PAWBAR_VERSION%`, for x86_64 and aarch64.
+
+| System | |
+|---|---|
+| Arch Linux | [AUR](#arch-linux) |
+| Debian, Ubuntu | [`.deb`](#debian-ubuntu) |
+| Fedora | [`.rpm`](#fedora) |
+| openSUSE | [`.rpm`](#opensuse) |
+| Nix, home-manager | [flake](#nix) |
+| Others | [tarball](#prebuilt-binary), [source](#from-source) |
+
+The prebuilt binary, the `.deb` and the `.rpm` need glibc 2.35 or newer, which
+Ubuntu 22.04, Debian 12 and later versions have. Only the AUR packages depend on kitty.
+
+## Arch Linux
+
+| Package | |
+|---|---|
+| `pawbar` | built from the signed release tag |
+| `pawbar-bin` | the prebuilt binary |
+
+```sh
+yay -S pawbar
+```
+
+## Debian, Ubuntu
+
+```sh
+V=%PAWBAR_VERSION%
+curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar_${V#v}-1_$(dpkg --print-architecture).deb
+sudo apt install ./pawbar_${V#v}-1_$(dpkg --print-architecture).deb
+```
+
+Debian 13 and Ubuntu before 26.04 ship a kitty older than 0.42.2, as is
+tradition. [kitty's own binary](https://sw.kovidgoyal.net/kitty/binary/) works
+there.
+
+## Fedora
+
+```sh
+V=%PAWBAR_VERSION%
+curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar-${V#v}-1.$(uname -m).rpm
+sudo dnf install ./pawbar-${V#v}-1.$(uname -m).rpm
+```
+
+## openSUSE
+
+```sh
+V=%PAWBAR_VERSION%
+curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar-${V#v}-1.$(uname -m).rpm
+sudo zypper install ./pawbar-${V#v}-1.$(uname -m).rpm
+```
+
+## Prebuilt binary
+
+```sh
+V=%PAWBAR_VERSION% A=$(uname -m)
+curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar-$V-linux-$A.tar.gz
+tar xf pawbar-$V-linux-$A.tar.gz
+sudo install pawbar-$V-linux-$A/pawbar /usr/local/bin/
+```
+
+The tarball also has an example `pawbar.yaml`.
+
+## From source
+
+Requires Go 1.25.6+, cargo, make and a C compiler.
+
+```sh
+git clone https://github.com/nekorg/pawbar.git
+cd pawbar
+make
+sudo make install
+```
+
+| Command | |
+|---|---|
+| `make PREFIX=~/.local install` | installs to `~/.local/bin` instead of `/usr/local/bin` |
+| `sudo make uninstall` | removes the binary, keeps `~/.config/pawbar` |
+
+## Nix
+
+```sh
+nix run github:nekorg/pawbar
+```
+
+The flake has a package, an overlay and a home-manager module, for
+`x86_64-linux` and `aarch64-linux`. kitty is not included, since nixpkgs' copy
+would add 600 MiB to the closure. pawbar uses the one on `PATH`, and
+`pawbar version` prints which one that is.
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    pawbar.url = "github:nekorg/pawbar";
+  };
+}
+```
+
+| Output | |
+|---|---|
+| `pawbar.packages.${system}.default` | the package |
+| `pawbar.overlays.default` | adds `pkgs.pawbar` |
+| `pawbar.homeModules.default` | the home-manager module |
+
+### Binary cache
+
+CI pushes every commit on main and every release to `nekorg.cachix.org`. `nix
+run` offers to use it. `nixConfig` from a flake's inputs is ignored, so a system
+flake has to list it:
+
+```nix
+nix.settings = {
+  extra-substituters = [ "https://nekorg.cachix.org" ];
+  extra-trusted-public-keys = [ "nekorg.cachix.org-1:NwvZ37gVje3uvbdAXdK5w/G6Jx60wiX5iBLpdAyLo7g=" ];
+};
+```
+
+The cache only has builds against the flake's own nixpkgs. With
+`pawbar.inputs.nixpkgs.follows`, pawbar is built locally, and that nixpkgs needs
+Go 1.25.6+.
+
+### home-manager
+
+```nix
+{
+  imports = [ pawbar.homeModules.default ];
+
+  programs.pawbar = {
+    enable = true;
+    systemd.enable = true;
+    settings = {
+      left = [ "ws" "window" ];
+      middle = [ "clock" ];
+      right = [ "volume" "battery" ];
+    };
+    effects.ripple = ./ripple.slang;
+  };
+}
+```
+
+Options under `programs.pawbar`:
+
+| Option | Default | |
+|---|---|---|
+| `enable` | `false` | installs pawbar |
+| `package` | the flake's | package to install and run |
+| `settings` | `{ }` | written to `~/.config/pawbar/pawbar.yaml`, see [Configuration](/docs/configuration) |
+| `effects` | `{ }` | `.slang` files or source by name, written to `~/.config/pawbar/effects/<name>.slang` |
+| `extraArgs` | `[ ]` | flags for the service's `pawbar run`, e.g. `[ "--log-level=debug" ]` |
+| `systemd.enable` | `false` | user service that starts pawbar with the session |
+| `systemd.target` | `"graphical-session.target"` | target that starts and stops the service |
+
+- With `settings` empty, no file is written, and a hand-written `pawbar.yaml`
+  stays in place.
+- `home-manager switch` hot reloads the bar.
+- [Effects](/docs/effects) need `pkgs.shader-slang` in `home.packages`.
+- The service looks for kitty on the systemd user manager's `PATH`. Outside
+  NixOS that doesn't include `~/.nix-profile/bin`. Run
+  `systemctl --user import-environment PATH` from the compositor before the
+  target starts.
+
+## Optional dependencies
+
+| Package | Used by |
+|---|---|
+| `slangc` (`shader-slang`) | [effects](/docs/effects) |
+| upower | [`battery`](/docs/modules/battery), which also works without it |
+| NetworkManager | [`wifi`](/docs/modules/wifi) |
+| bluez | [`bluetooth`](/docs/modules/bluetooth) |
+| pipewire-pulse or pulseaudio | [`volume`](/docs/modules/volume) |
+| power-profiles-daemon | [`powerprofiles`](/docs/modules/powerprofiles) |
+| xdg-desktop-portal | [`idleinhibitor`](/docs/modules/idleinhibitor) |
+| ddcutil | [`backlight`](/docs/modules/backlight#permissions), for its udev rules on external monitors |
+| libnotify | warnings about effects |
+
+## Verifying a download
+
+Releases are signed with
+`E676 2761 4BDD A9C0 1076  F211 F558 B2A2 512E 1295`:
+
+```sh
+gpg --locate-keys harsh@codelif.in
+```
+
+The key is also on
+[keys.openpgp.org](https://keys.openpgp.org/search?q=E67627614BDDA9C01076F211F558B2A2512E1295)
+and [GitHub](https://github.com/codelif.gpg).
+
+`SHA256SUMS` covers the tarballs, the `.deb` and the `.rpm`:
+
+```sh
+V=%PAWBAR_VERSION%
+curl -L --remote-name-all https://github.com/nekorg/pawbar/releases/download/$V/SHA256SUMS{,.asc}
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+The `.rpm` is also signed itself:
+
+```sh
+gpg --export --armor E67627614BDDA9C01076F211F558B2A2512E1295 > pawbar.asc
+sudo rpm --import pawbar.asc
+rpm -K pawbar-*.rpm
+```
+
+Tarballs and `.deb` files have a build attestation from CI:
+
+```sh
+V=%PAWBAR_VERSION% A=$(uname -m)
+gh attestation verify pawbar-$V-linux-$A.tar.gz --repo nekorg/pawbar
+```

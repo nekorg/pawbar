@@ -1,0 +1,85 @@
+bar:
+  layout:
+    height: "26px"
+    gap: 3
+  bg: "#0a0a0b"
+  font: "IosevkaTerm Nerd Font"
+  shaders: true
+  effects: {hairline: {tint: "#1c1c1f"}}
+  overflow:
+    priority: [middle, right, left]
+  scroll:
+    momentum: true
+    acceleration: 0.5
+theme:
+  vars:
+    base: "#0a0a0b"
+    text: "#e6e4df"
+    mid: "#8a8780"
+    label: "#4d4b47"
+    accent: "#c8f542"
+    alarm: "#ff5a4e"
+  defaults:
+    fg: "@mid"
+    effects: {glow: false}
+    states:
+      hover: {fg: "@text"}
+  menus:
+    bg: "#0f0f10"
+    fg: "#e6e4df"
+    padding: [0, 0]
+    states:
+      hover: {bg: "#1a1a1c", fg: "#c8f542"}
+      disabled: {fg: "#4d4b47"}
+    separator: {fg: "#1c1c1f"}
+left:
+  - join: 1
+  - ws:
+      gap: 0
+      fg: "@label"
+      states: {hover: ~}
+      item:
+        effects: {spring: false, underline: {tint: "@label", height: 4, inset_x: 4, hover_only: true}}
+        states:
+          hover: {fg: "@mid", bg: ""}
+          active: {fg: "@text", bg: "", bold: true, effects: {underline: {tint: "@accent", hover_only: false}}}
+          visible: {fg: "@mid", bg: ""}
+          urgent: {fg: "@alarm", bg: ""}
+  - join: {gap: 2, separator: {format: "│", fg: "#26262a"}}
+  - window:
+      format: "[@label]{sub(class, `^.*\\.`, '')}[/] {shrink(title)}"
+      states:
+        empty: {format: ""}
+right:
+  - mpris:
+      format: ""
+      states:
+        playing: {format: "[@label]󰐊[/] {shrink(sub(title, `^(.{35}).{2,}$`, '$1…'))}"}
+        paused: {format: "[@label]󰏤[/] {shrink(sub(title, `^(.{35}).{2,}$`, '$1…'))}"}
+      on:
+        right:
+          verb: menu
+          align: module center
+  - tray:
+      gap: 0
+      item:
+        padding: 4px
+  - volume:
+      format: "[@label]󰕾[/] [@text]{percent}[/]"
+      effects: {meter: {tint: "@accent"}}
+      states:
+        muted: {format: "[@label]󰖁[/] --", fg: "@label"}
+  - battery:
+      format: "[@label]{icon}[/] [@text]{percent}[/]"
+      states:
+        charging: {format: "[@label]{icon}[/] [@accent]{percent}[/]"}
+        warn: {format: "[@label]{icon}[/] [@alarm]{percent}[/]"}
+        critical: {format: "[@alarm]{icon} {percent}[/]", bold: true}
+        hover: {format: "[@label]{icon}[/] [@text]{hours}h {minutes}m[/]"}
+  - clock:
+      format: "[@mid]{time:%a %d}[/] [@text bold]{time:%H:%M}[/]"
+      tick: 1m
+      tooltip: "{time:%A, %d %B %Y}"
+      on:
+        left: calendar
+  - join: 1
