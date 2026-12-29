@@ -26,6 +26,13 @@ contents:
     dst: /usr/share/licenses/pawbar/LICENSE
     type: license
     packager: rpm
+  - src: ./packaging/THIRD-PARTY-LICENSES
+    dst: /usr/share/doc/pawbar/THIRD-PARTY-LICENSES
+    packager: deb
+  - src: ./packaging/THIRD-PARTY-LICENSES
+    dst: /usr/share/licenses/pawbar/THIRD-PARTY-LICENSES
+    type: license
+    packager: rpm
   - src: ./docs/examples/pawbar.yaml
     dst: /usr/share/doc/pawbar/examples/pawbar.yaml
 

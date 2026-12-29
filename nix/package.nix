@@ -58,7 +58,7 @@ buildGoApplication {
   installPhase = ''
     runHook preInstall
     make install DESTDIR=$out PREFIX=
-    install -Dm644 LICENSE -t $out/share/licenses/pawbar
+    install -Dm644 LICENSE packaging/THIRD-PARTY-LICENSES -t $out/share/licenses/pawbar
     install -Dm644 docs/examples/pawbar.yaml -t $out/share/doc/pawbar/examples
     runHook postInstall
   '';
