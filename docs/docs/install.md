@@ -6,13 +6,14 @@ Latest release: `v%PAWBAR_VERSION%`, for x86_64 and aarch64.
 |---|---|
 | Arch Linux | [AUR](#arch-linux) |
 | Debian, Ubuntu | [apt repository](#debian-ubuntu) |
-| Fedora | [`.rpm`](#fedora) |
+| Fedora | [COPR](#fedora) |
 | openSUSE | [`.rpm`](#opensuse) |
 | Nix, home-manager | [flake](#nix) |
 | Others | [tarball](#prebuilt-binary), [source](#from-source) |
 
 The prebuilt binary, the `.deb` and the `.rpm` need glibc 2.35 or newer, which
-Ubuntu 22.04, Debian 12 and later versions have. Only the AUR packages depend on kitty.
+Ubuntu 22.04, Debian 12 and later versions have. Only the AUR and COPR packages
+depend on kitty.
 
 ## Arch Linux
 
@@ -43,9 +44,11 @@ there.
 
 ## Fedora
 
+[COPR](https://copr.fedorainfracloud.org/coprs/g/nekorg/pawbar/) has packages for Fedora 43 and newer.
+
 ```sh
-curl -LO https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/pawbar-%PAWBAR_VERSION%-1.$(uname -m).rpm
-sudo dnf install ./pawbar-%PAWBAR_VERSION%-1.$(uname -m).rpm
+sudo dnf copr enable @nekorg/pawbar
+sudo dnf install pawbar
 ```
 
 ## openSUSE
