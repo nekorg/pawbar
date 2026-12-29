@@ -28,9 +28,8 @@ The menu has the entries Reboot, Poweroff, Suspend and Logout. Logout ends the s
 its programs. An entry runs as soon as it's clicked, without asking first. The requests go to
 logind, which can ask for a password, for example when another user is logged in.
 
-Logout needs the variable `XDG_SESSION_ID` in the environment of pawbar. Compositors usually
-pass it on to the programs they start. A systemd user service doesn't have it, and Logout does
-nothing there.
+Logout uses the session in the variable `XDG_SESSION_ID`. If the variable isn't set, for example
+in a systemd user service, logind chooses the graphical session of the user.
 
 There's no entry to lock the screen. A mouse binding can do that instead.
 

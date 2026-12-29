@@ -19,6 +19,7 @@ type diskModule struct {
 	ticker *module.Ticker
 
 	used, free, total uint64
+	percent           int
 }
 
 func (m *diskModule) Init(ctx *module.Ctx[Options]) error {
@@ -41,9 +42,10 @@ func (m *diskModule) sample(ctx *module.Ctx[Options]) {
 		return
 	}
 	m.used, m.free, m.total = du.Used, du.Free, du.Total
-	pct := int(du.UsedPercent)
-	warn.Set(ctx, pct >= m.opts.WarnAt.Go() && pct < m.opts.CriticalAt.Go())
-	critical.Set(ctx, pct >= m.opts.CriticalAt.Go())
+	// df's number, blocks reserved for root count neither as used nor free
+	m.percent = int(du.UsedPercent)
+	warn.Set(ctx, m.percent >= m.opts.WarnAt.Go() && m.percent < m.opts.CriticalAt.Go())
+	critical.Set(ctx, m.percent >= m.opts.CriticalAt.Go())
 }
 
 func (m *diskModule) Render(w *module.Writer[data]) {
@@ -55,16 +57,12 @@ func (m *diskModule) Render(w *module.Writer[data]) {
 	if m.opts.Scale.Dynamic || unit.Name == "" {
 		unit = module.ChooseUnit(m.total, system)
 	}
-	pct := 0
-	if m.total > 0 {
-		pct = int(float64(m.used) * 100 / float64(m.total))
-	}
 	w.Text(data{
 		Used:        round2(unit.Of(m.used)),
 		Free:        round2(unit.Of(m.free)),
 		Total:       round2(unit.Of(m.total)),
-		Percent:     pct,
-		FreePercent: 100 - pct,
+		Percent:     m.percent,
+		FreePercent: 100 - m.percent,
 		Unit:        unit.Name,
 	})
 }

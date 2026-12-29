@@ -27,9 +27,9 @@ func sessionMenu() *menu.List {
 	return &menu.List{
 		Items: []menu.Item{
 			{Glyph: "󰜉", Label: "Reboot", OnClick: call(reboot)},
-			{Glyph: "", Label: "Poweroff", OnClick: call(poweroff)},
+			{Glyph: "", Label: "Poweroff", OnClick: call(poweroff)},
 			{Glyph: "󰤄", Label: "Suspend", OnClick: call(suspend)},
-			{Glyph: "󰍃", Label: "Logout", OnClick: call(terminateSession)},
+			{Glyph: "󰍃", Label: "Logout", OnClick: func() { terminateSession(conn, obj) }},
 		},
 		OnClose: func() { _ = conn.Close() },
 	}
@@ -59,12 +59,27 @@ func suspend(obj dbus.BusObject) {
 	logCall(obj.Call("org.freedesktop.login1.Manager.Suspend", 0, true))
 }
 
-func terminateSession(obj dbus.BusObject) {
-	sessID := os.Getenv("XDG_SESSION_ID")
-	if sessID == "" {
+func terminateSession(conn *dbus.Conn, obj dbus.BusObject) {
+	path, err := ownSession(obj)
+	if err != nil {
+		logging.Log.Error().Msgf("logout: %v", err)
 		return
 	}
-	logCall(obj.Call("org.freedesktop.login1.Manager.TerminateSession", 0, sessID))
+	logCall(conn.Object("org.freedesktop.login1", path).Call("org.freedesktop.login1.Session.Terminate", 0))
+}
+
+// ownSession asks logind for the session. a systemd user service has no
+// XDG_SESSION_ID, "auto" gets the user's graphical session there.
+func ownSession(obj dbus.BusObject) (dbus.ObjectPath, error) {
+	id := os.Getenv("XDG_SESSION_ID")
+	if id == "" {
+		id = "auto"
+	}
+	var path dbus.ObjectPath
+	if err := obj.Call("org.freedesktop.login1.Manager.GetSession", 0, id).Store(&path); err != nil {
+		return "", fmt.Errorf("session %q: %w", id, err)
+	}
+	return path, nil
 }
 
 func logCall(call *dbus.Call) {

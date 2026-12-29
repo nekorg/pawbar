@@ -7,6 +7,7 @@
 package bluetooth
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/godbus/dbus/v5"
@@ -14,10 +15,11 @@ import (
 )
 
 type bluetoothModule struct {
-	conn      *dbus.Conn
-	device    string
-	connected bool
-	powered   bool
+	conn    *dbus.Conn
+	powered bool
+	// path is the shown device's, "" when none is connected
+	path   dbus.ObjectPath
+	device string
 }
 
 func (m *bluetoothModule) Init(ctx *module.Ctx[module.None]) error {
@@ -67,42 +69,56 @@ func (m *bluetoothModule) Stop(ctx *module.Ctx[module.None]) {
 
 func (m *bluetoothModule) applyStates(ctx *module.Ctx[module.None]) {
 	off.Set(ctx, !m.powered)
-	disconnected.Set(ctx, m.powered && !m.connected)
+	disconnected.Set(ctx, m.powered && m.path == "")
 }
+
+type objects = map[dbus.ObjectPath]map[string]map[string]dbus.Variant
 
 func (m *bluetoothModule) initState() error {
 	mgr := m.conn.Object("org.bluez", dbus.ObjectPath("/"))
-	var objs map[dbus.ObjectPath]map[string]map[string]dbus.Variant
+	var objs objects
 	if err := mgr.Call(
 		"org.freedesktop.DBus.ObjectManager.GetManagedObjects", 0,
 	).Store(&objs); err != nil {
 		return fmt.Errorf("GetManagedObjects failed: %w", err)
 	}
+	return m.read(objs)
+}
 
-	var gotAdapter, gotDevice bool
-	for _, ifaces := range objs {
-		if props, ok := ifaces["org.bluez.Adapter1"]; ok && !gotAdapter {
-			if v, exists := props["Powered"]; exists {
-				m.powered, _ = v.Value().(bool)
-				gotAdapter = true
-			}
+// read takes the state from bluez's objects. of several connected devices
+// the shown one stays, otherwise it's the first by name.
+func (m *bluetoothModule) read(objs objects) error {
+	adapter, powered := false, false
+	var path dbus.ObjectPath
+	var name string
+	for p, ifaces := range objs {
+		if props, ok := ifaces["org.bluez.Adapter1"]; ok {
+			adapter = true
+			on, _ := props["Powered"].Value().(bool)
+			powered = powered || on
 		}
-		if props, ok := ifaces["org.bluez.Device1"]; ok && !gotDevice {
-			if v, exists := props["Connected"]; exists {
-				m.connected, _ = v.Value().(bool)
-			}
-			if v, exists := props["Name"]; exists {
-				m.device, _ = v.Value().(string)
-			}
-			gotDevice = true
+		props, ok := ifaces["org.bluez.Device1"]
+		if !ok {
+			continue
 		}
-		if gotAdapter && gotDevice {
-			break
+		if on, _ := props["Connected"].Value().(bool); !on {
+			continue
 		}
+		n, _ := props["Name"].Value().(string)
+		if n == "" {
+			n, _ = props["Alias"].Value().(string)
+		}
+		switch {
+		case path == "", p == m.path:
+		case path == m.path, cmp.Or(cmp.Compare(name, n), cmp.Compare(path, p)) < 0:
+			continue
+		}
+		path, name = p, n
 	}
-	if !gotAdapter {
+	if !adapter {
 		return fmt.Errorf("no org.bluez.Adapter1 found in managed objects")
 	}
+	m.powered, m.path, m.device = powered, path, name
 	return nil
 }
 
@@ -121,27 +137,23 @@ func (m *bluetoothModule) handleSignal(sig *dbus.Signal) error {
 
 	switch iface {
 	case "org.bluez.Device1":
-		if val, exists := changed["Connected"]; exists {
-			m.connected, _ = val.Value().(bool)
-			obj := m.conn.Object("org.bluez", sig.Path)
-			nameVal, err := obj.GetProperty("org.bluez.Device1.Name")
-			if err != nil {
-				return fmt.Errorf("device name for %s: %w", sig.Path, err)
-			}
-			m.device, _ = nameVal.Value().(string)
+		v, ok := changed["Connected"]
+		if !ok {
+			return nil
+		}
+		if on, _ := v.Value().(bool); on {
+			m.path = sig.Path // the newest one is shown
 		}
 	case "org.bluez.Adapter1":
-		if val, exists := changed["Powered"]; exists {
-			m.powered, _ = val.Value().(bool)
+		if _, ok := changed["Powered"]; !ok {
+			return nil
 		}
+	default:
+		return nil
 	}
-	return nil
+	return m.initState()
 }
 
 func (m *bluetoothModule) Render(w *module.Writer[data]) {
-	device := ""
-	if m.connected {
-		device = m.device
-	}
-	w.Text(data{Device: device})
+	w.Text(data{Device: m.device})
 }

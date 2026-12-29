@@ -34,15 +34,21 @@ the module shows 0%, and the error is in the log.
 | `{used}` | used space |
 | `{free}` | space that is available to unprivileged users |
 | `{total}` | size of the file system |
-| `{percent}` | `{used}` in percent of `{total}` |
+| `{percent}` | [usage](#usage) in percent |
 | `{free_percent}` | 100 minus `{percent}` |
 | `{unit}` | name of the unit, such as `GiB` |
 
 `{used}`, `{free}` and `{total}` are in the selected [unit](#units), rounded to two decimals. A [number
 format](/docs/format-strings#numbers-and-text) such as `{free:.0f}` changes that.
 
+## Usage
+
 Some file systems reserve blocks for root, by default 5% on ext4. `{free}` doesn't include the
 reserved blocks, so `{used}` and `{free}` add up to less than `{total}`.
+
+`{percent}` and the [states](#states) are calculated like the column "Use%" of `df`, as `{used}`
+in percent of `{used}` and `{free}` together. On ext4 that's a few percent more than `{used}` in
+percent of `{total}`.
 
 ## Units
 
@@ -60,10 +66,6 @@ Upper and lower case make no difference in the config. `use_si` is only used by 
 |---|---|---|
 | `warn` | the usage is at or above `warn_at`, but below `critical_at` | `fg: "@warning"` |
 | `critical` | the usage is at or above `critical_at` | `fg: "@urgent"` |
-
-The usage for the states is calculated like the column "Use%" of `df`, as `{used}` in percent of
-`{used}` and `{free}` together. The blocks reserved for root aren't part of it, so on ext4 it's a
-few percent higher than `{percent}`.
 
 ## Examples
 

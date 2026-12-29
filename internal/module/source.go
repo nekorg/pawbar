@@ -106,9 +106,9 @@ func ChanWake[T any](ch <-chan T, wake func()) Source[T] {
 // change at runtime.
 func Tick(d time.Duration) Source[time.Time] { return NewTicker(d).Source() }
 
-// AlignedTick emits the current time every d, aligned to wall-clock
-// boundaries (a 1m tick fires at :00 of every minute). It realigns
-// automatically after resume from suspend.
+// AlignedTick emits the current time every d, aligned to local wall-clock
+// boundaries (a 1m tick fires at :00 of every minute, a 24h one at
+// midnight). After resume from suspend it ticks at once and realigns.
 func AlignedTick(d time.Duration) Source[time.Time] { return NewAlignedTicker(d).Source() }
 
 // Ticker is a controllable tick source: the interval can be changed while
@@ -120,6 +120,7 @@ type Ticker struct {
 	mu       sync.Mutex
 	interval time.Duration
 	nudge    chan struct{}
+	woken    chan struct{}
 	inUse    bool
 }
 
@@ -129,12 +130,12 @@ type Ticker struct {
 // tick is moved to fit by up to half an interval, or 30s when the interval is
 // in full minutes.
 func NewTicker(d time.Duration) *Ticker {
-	return &Ticker{interval: d, nudge: make(chan struct{}, 1)}
+	return &Ticker{interval: d, nudge: make(chan struct{}, 1), woken: make(chan struct{}, 1)}
 }
 
 // NewAlignedTicker returns a boundary-aligned ticker.
 func NewAlignedTicker(d time.Duration) *Ticker {
-	return &Ticker{aligned: true, interval: d, nudge: make(chan struct{}, 1)}
+	return &Ticker{aligned: true, interval: d, nudge: make(chan struct{}, 1), woken: make(chan struct{}, 1)}
 }
 
 // Interval returns the current tick interval.
@@ -161,6 +162,31 @@ func (t *Ticker) poke() {
 	case t.nudge <- struct{}{}:
 	default:
 	}
+}
+
+// wake runs after a suspend. an aligned tick may have been slept through,
+// and the next one can be a day away.
+func (t *Ticker) wake() {
+	if !t.aligned {
+		t.poke()
+		return
+	}
+	select {
+	case t.woken <- struct{}{}:
+	default:
+	}
+}
+
+// boundary is the next multiple of d on the local clock. Truncate alone
+// counts in utc, which is wrong for days, and for hours in +05:30.
+func boundary(now time.Time, d time.Duration) time.Time {
+	if d == 24*time.Hour {
+		y, m, day := now.Date()
+		return time.Date(y, m, day+1, 0, 0, 0, 0, now.Location())
+	}
+	_, sec := now.Zone()
+	off := time.Duration(sec) * time.Second
+	return now.Add(off).Truncate(d).Add(d - off)
 }
 
 // lineUp is the tick closest to d from now that other tickers can share.
@@ -197,7 +223,7 @@ func (t *Ticker) Source() Source[time.Time] {
 				var next time.Time
 				now := time.Now()
 				if t.aligned {
-					next = now.Truncate(d).Add(d)
+					next = boundary(now, d)
 				} else {
 					next = lineUp(now, d)
 				}
@@ -207,6 +233,9 @@ func (t *Ticker) Source() Source[time.Time] {
 					emit(now)
 				case <-t.nudge:
 					timer.Stop()
+				case <-t.woken:
+					timer.Stop()
+					emit(time.Now())
 				case <-done:
 					timer.Stop()
 					return
@@ -215,7 +244,7 @@ func (t *Ticker) Source() Source[time.Time] {
 		}()
 		return ConnFuncs{
 			StopFn: func() { once.Do(func() { close(done) }) },
-			WakeFn: t.poke, // recompute next boundary after suspend
+			WakeFn: t.wake,
 		}, nil
 	})
 }

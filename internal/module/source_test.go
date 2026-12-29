@@ -260,3 +260,42 @@ func TestLineUpKeepsTheInterval(t *testing.T) {
 		}
 	}
 }
+
+func TestBoundaryIsLocal(t *testing.T) {
+	ist := time.FixedZone("IST", 5*3600+1800)
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, c := range []struct {
+		now  time.Time
+		d    time.Duration
+		want time.Time
+	}{
+		{time.Date(2026, 12, 28, 17, 20, 0, 0, ist), 24 * time.Hour, time.Date(2026, 12, 29, 0, 0, 0, 0, ist)},
+		{time.Date(2026, 12, 28, 17, 20, 0, 0, ist), time.Hour, time.Date(2026, 12, 28, 18, 0, 0, 0, ist)},
+		{time.Date(2026, 12, 28, 17, 20, 7, 5, ist), time.Minute, time.Date(2026, 12, 28, 17, 21, 0, 0, ist)},
+		{time.Date(2026, 12, 28, 0, 0, 0, 0, ist), 24 * time.Hour, time.Date(2026, 12, 29, 0, 0, 0, 0, ist)},
+		// the day the clocks change has 23 hours
+		{time.Date(2026, 3, 29, 1, 0, 0, 0, berlin), 24 * time.Hour, time.Date(2026, 3, 30, 0, 0, 0, 0, berlin)},
+	} {
+		if got := boundary(c.now, c.d); !got.Equal(c.want) {
+			t.Errorf("%v every %v: %v, want %v", c.now, c.d, got, c.want)
+		}
+	}
+}
+
+func TestAlignedTickerTicksOnWake(t *testing.T) {
+	got := make(chan time.Time, 1)
+	conn, err := NewAlignedTicker(24 * time.Hour).Source().open(func(v time.Time) { got <- v })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Stop()
+	conn.Wake()
+	select {
+	case <-got:
+	case <-time.After(time.Second):
+		t.Fatal("no tick after a resume")
+	}
+}
