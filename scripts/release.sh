@@ -3,7 +3,7 @@
 #   bump vX.Y.Z    write the version everywhere and the licenses, then commit, tag and push by hand
 # ci runs the rest on the tag:
 #   build          tarball, deb and rpm in dist/
-#   sign DIR       sign the files in DIR and write SHA256SUMS
+#   sign DIR       sign the files in DIR, write SHA256SUMS and the apt index
 #   aur vX.Y.Z     push both packages to the aur, the release has to be public
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -73,6 +73,16 @@ licenses() {
 	rm -rf "$tmp"
 }
 
+# goes into the deb, so updates bring new expiry dates and subkeys to apt
+pubkey() {
+	local fpr=E67627614BDDA9C01076F211F558B2A2512E1295 tmp
+	tmp=$(mktemp -d)
+	curl -fsS https://codelif.in/codelif.asc | gpg --homedir "$tmp" -q --import
+	gpg --homedir "$tmp" --list-keys $fpr >/dev/null
+	gpg --homedir "$tmp" --armor --export $fpr
+	rm -r "$tmp"
+}
+
 build() {
 	local version=${VERSION:-$(git describe --tags --match 'v*' --always)} arch goarch name
 	arch=$(uname -m)
@@ -85,9 +95,11 @@ build() {
 	cp -r pawbar LICENSE README.md docs/examples packaging/pawbar.1 packaging/THIRD-PARTY-LICENSES "dist/$name/"
 	tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$name"
 	rm -r "dist/$name"
+	pubkey >dist/key.asc
 	for f in deb rpm; do
 		VERSION=$version GOARCH=$goarch "${NFPM:-nfpm}" package -f packaging/nfpm.yaml -p $f -t dist/
 	done
+	rm dist/key.asc
 	(cd dist && sha256sum pawbar* >SHA256SUMS)
 }
 
@@ -99,6 +111,9 @@ sign() {
 		--define "__gpg $(command -v gpg)" pawbar-*.rpm >/dev/null
 	sha256sum pawbar*.tar.gz pawbar*.deb pawbar*.rpm >SHA256SUMS
 	for f in SHA256SUMS pawbar-*.tar.gz; do gpg -u "$key" --yes --armor --detach-sign -o "$f.asc" "$f"; done
+	# the release doubles as an apt repo
+	apt-ftparchive packages . >Packages
+	apt-ftparchive -o APT::FTPArchive::Release::Origin=pawbar release . | gpg -u "$key" --yes --clearsign -o InRelease
 }
 
 srcinfo() {

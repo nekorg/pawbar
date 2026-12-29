@@ -19,6 +19,9 @@ contents:
       mode: 0755
   - src: ./packaging/pawbar.1
     dst: /usr/share/man/man1/pawbar.1
+  - src: ./dist/key.asc
+    dst: /usr/share/pawbar/key.asc
+    packager: deb
   - src: ./LICENSE
     dst: /usr/share/doc/pawbar/copyright
     packager: deb
@@ -40,6 +43,8 @@ contents:
 # freetype, fontconfig and harfbuzz are dlopened, nothing would find them on its own
 overrides:
   deb:
+    scripts:
+      postinstall: ./packaging/postinst.sh
     depends:
       - libc6 (>= 2.35)
       - libgcc-s1

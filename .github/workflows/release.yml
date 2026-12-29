@@ -107,7 +107,7 @@ jobs:
           key=$(gpg -K --with-colons | awk -F: '$1 == "ssb" && $15 == "+" { print $5 "!"; exit }')
           [ -n "$key" ] || { echo "::error::GPG_KEY has no signing subkey"; exit 1; }
           echo "SIGNKEY=$key" >> "$GITHUB_ENV"
-          command -v rpmsign || { sudo apt-get update && sudo apt-get install -y rpm; }
+          { command -v rpmsign && command -v apt-ftparchive; } || { sudo apt-get update && sudo apt-get install -y rpm apt-utils; }
           SIGNKEY=$key scripts/release.sh sign out
 
       - name: Attest
