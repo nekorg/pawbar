@@ -5,7 +5,7 @@ Latest release: `v%PAWBAR_VERSION%`, for x86_64 and aarch64.
 | System | |
 |---|---|
 | Arch Linux | [AUR](#arch-linux) |
-| Debian, Ubuntu | [`.deb`](#debian-ubuntu) |
+| Debian, Ubuntu | [apt repository](#debian-ubuntu) |
 | Fedora | [`.rpm`](#fedora) |
 | openSUSE | [`.rpm`](#opensuse) |
 | Nix, home-manager | [flake](#nix) |
@@ -27,9 +27,14 @@ yay -S pawbar
 
 ## Debian, Ubuntu
 
+The latest release on GitHub is also an apt repository. These commands add its key and address, and
+install pawbar:
+
 ```sh
-curl -LO https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/pawbar_%PAWBAR_VERSION%-1_$(dpkg --print-architecture).deb
-sudo apt install ./pawbar_%PAWBAR_VERSION%-1_$(dpkg --print-architecture).deb
+sudo curl -L https://codelif.in/codelif.asc -o /etc/apt/keyrings/pawbar.asc
+echo "deb [signed-by=/etc/apt/keyrings/pawbar.asc] https://github.com/nekorg/pawbar/releases/latest/download ./" | sudo tee /etc/apt/sources.list.d/pawbar.list
+sudo apt update
+sudo apt install pawbar
 ```
 
 Debian 13 and Ubuntu before 26.04 ship a kitty older than 0.42.2, as is
