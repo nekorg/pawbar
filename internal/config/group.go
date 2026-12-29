@@ -104,21 +104,8 @@ var groupAllowedKeys = []string{
 
 // groupStyleOnly keeps only visual/cursor fields that cascade to child modules.
 func groupStyleOnly(b module.Block) module.Block {
-	return module.Block{
-		Fg:            b.Fg,
-		Bg:            b.Bg,
-		Bold:          b.Bold,
-		Dim:           b.Dim,
-		Italic:        b.Italic,
-		Underline:     b.Underline,
-		Blink:         b.Blink,
-		Reverse:       b.Reverse,
-		Strikethrough: b.Strikethrough,
-		Cursor:        b.Cursor,
-		TextSize:      b.TextSize,
-		VAlign:        b.VAlign,
-		Font:          b.Font,
-	}
+	b.Padding, b.Format, b.Effects, b.Tooltip, b.Maps = nil, nil, nil, nil, nil
+	return b.Settled("padding", "format")
 }
 
 type groupScope struct {
@@ -218,6 +205,12 @@ func compileGroup(
 	g.Effects = blk.Effects
 	if blk.Tooltip != nil && !blk.Tooltip.Clear {
 		g.Tooltip = blk.Tooltip
+		if f := blk.Tooltip.Format; f != nil {
+			checkTagColors(path+".tooltip", n, theme.vars, issues, f)
+			for _, name := range f.Placeholders() {
+				issues.add(path+".tooltip", n, "a group has no placeholders, %q can't be used in its tooltip", name)
+			}
+		}
 	}
 
 	ownStyle := groupStyleOnly(blk)

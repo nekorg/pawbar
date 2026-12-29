@@ -135,6 +135,7 @@ var namedColors = map[string]vaxis.Color{
 	"gray":                 vaxis.RGBColor(128, 128, 128),
 	"green":                vaxis.RGBColor(0, 128, 0),
 	"greenyellow":          vaxis.RGBColor(173, 255, 47),
+	"grey":                 vaxis.RGBColor(128, 128, 128),
 	"honeydew":             vaxis.RGBColor(240, 255, 240),
 	"hotpink":              vaxis.RGBColor(255, 105, 180),
 	"indianred":            vaxis.RGBColor(205, 92, 92),

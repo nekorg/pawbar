@@ -7,6 +7,7 @@
 package module
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -399,6 +400,25 @@ func (f *Format) Placeholders() []string {
 	return out
 }
 
+// BadColors lists the colors in style tags that mean nothing with vars,
+// like an @name nobody defines.
+func (f *Format) BadColors(vars map[string]string) []string {
+	var out []string
+	for _, toks := range f.alts {
+		for _, t := range toks {
+			for _, c := range []string{t.style.Fg, t.style.Bg} {
+				if c == "" || slices.Contains(out, c) {
+					continue
+				}
+				if _, ok := resolveStyleColor(c, vars); !ok {
+					out = append(out, c)
+				}
+			}
+		}
+	}
+	return out
+}
+
 // Refs lists the literal keys read off root across every level, the
 // tables in maps.icons[name] for root "maps".
 func (f *Format) Refs(root string) []string {
@@ -507,11 +527,69 @@ func formatValue(v any, spec string) (string, error) {
 	if spec == "" {
 		return valueText(v), nil
 	}
+	switch v.(type) {
+	case nil, string, bool:
+		if !specFits(v, spec) {
+			return valueText(v), nil
+		}
+	}
 	last := spec[len(spec)-1]
+	if _, text := v.(string); !text && strings.IndexByte("eEfFgG", last) >= 0 {
+		// go refuses decimals on whole numbers
+		if n, ok := toFloat(v); ok {
+			v = n
+		}
+	}
 	if last >= 'a' && last <= 'z' || last >= 'A' && last <= 'Z' {
 		return fmt.Sprintf("%"+spec, v), nil
 	}
 	return fmt.Sprintf("%"+spec+"v", v), nil
+}
+
+// specFits tries a printf spec on v, go marks a misfit with %!
+func specFits(v any, spec string) bool {
+	if _, text := v.(string); text {
+		v = ""
+	}
+	if last := spec[len(spec)-1]; last < 'A' || last > 'z' || last > 'Z' && last < 'a' {
+		spec += "v"
+	}
+	return !strings.Contains(fmt.Sprintf("%"+spec, v), "%!")
+}
+
+type specUse struct{ name, spec string }
+
+// BadSpecs lists the placeholders with a format their kind can't take, like
+// decimals on text.
+func (f *Format) BadSpecs(phs []Placeholder) []string {
+	samples := map[string]any{}
+	for _, p := range phs {
+		switch p.Kind {
+		case KindString:
+			samples[p.Name] = ""
+		case KindBool:
+			samples[p.Name] = true
+		}
+	}
+	var out []string
+	check := func(u specUse) {
+		v, ok := samples[u.name]
+		if s := u.name + ":" + u.spec; ok && u.spec != "" && !specFits(v, u.spec) && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	for _, toks := range f.alts {
+		for _, t := range toks {
+			if t.x == nil {
+				check(specUse{t.name, t.spec})
+				continue
+			}
+			for _, u := range t.x.specs {
+				check(u)
+			}
+		}
+	}
+	return out
 }
 
 // TimeGranularity inspects every strftime spec in the format and returns
@@ -572,11 +650,17 @@ func StrftimeGranularity(layout string) time.Duration {
 
 // in-band markers the shrink and style functions wrap their text in:
 //
-//	\x00W<weight>,<elide>\x01 ... \x00w
-//	\x00S<spec>\x01   ... \x00s
+//	\x00\x02<weight>,<elide>\x01 ... \x00\x03
+//	\x00\x04<hex of spec>\x01   ... \x00\x05
+//
+// no letters outside the hex, so upper() and lower() can't break them
 const (
-	markOpen = "\x00"
-	markEnd  = "\x01"
+	markOpen      = "\x00"
+	markEnd       = "\x01"
+	markShrink    = markOpen + "\x02"
+	markShrinkEnd = markOpen + "\x03"
+	markStyle     = markOpen + "\x04"
+	markStyleEnd  = markOpen + "\x05"
 )
 
 // splitMarks recovers the parts marked by shrink and style. stray or
@@ -636,7 +720,7 @@ func splitMarks(s string) []Part {
 			continue
 		}
 		switch s[i+1] {
-		case 'W':
+		case markShrink[1]:
 			end := strings.IndexByte(s[i+2:], markEnd[0])
 			if end < 0 {
 				bad = true
@@ -654,7 +738,7 @@ func splitMarks(s string) []Part {
 			flush()
 			shrinkStack = append(shrinkStack, elastic{w, Elide(e)})
 			i = i + 2 + end + 1
-		case 'w':
+		case markShrinkEnd[1]:
 			if len(shrinkStack) == 0 {
 				bad = true
 			} else {
@@ -662,15 +746,16 @@ func splitMarks(s string) []Part {
 				shrinkStack = shrinkStack[:len(shrinkStack)-1]
 			}
 			i += 2
-		case 'S':
+		case markStyle[1]:
 			end := strings.IndexByte(s[i+2:], markEnd[0])
 			if end < 0 {
 				bad = true
 				i += 2
 				continue
 			}
-			delta, err := ParseStyleDelta(s[i+2 : i+2+end])
-			if err != nil {
+			spec, herr := hex.DecodeString(s[i+2 : i+2+end])
+			delta, err := ParseStyleDelta(string(spec))
+			if herr != nil || err != nil {
 				bad = true
 				i += 2
 				continue
@@ -678,7 +763,7 @@ func splitMarks(s string) []Part {
 			flush()
 			styleStack = append(styleStack, delta.Over(curStyle()))
 			i = i + 2 + end + 1
-		case 's':
+		case markStyleEnd[1]:
 			if len(styleStack) == 0 {
 				bad = true
 			} else {

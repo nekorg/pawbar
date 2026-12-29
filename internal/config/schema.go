@@ -29,6 +29,9 @@ type File struct {
 	// rest of the document by For.
 	Outputs map[string]*Override
 
+	// barNode is the raw bar section, for CheckEffects
+	barNode ast.Node
+
 	Path string
 	// Output is the monitor this File was specialised for by For, empty
 	// for the base document.
@@ -100,6 +103,7 @@ func Load(data []byte, path string) (*File, Issues) {
 		switch yamlx.Text(k) {
 		case "bar":
 			barNode = v
+			f.barNode = v
 			expandVars(barNode, f.Theme.Vars)
 			decodeInto(v, "bar", &f.bar, &issues)
 		case "theme":

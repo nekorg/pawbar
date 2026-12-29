@@ -45,7 +45,8 @@ package, without the `%`. These are the useful ones:
 | `{load:.2f}` | 2 decimal places | `0.42` |
 
 The dots in the first two results stand for spaces. A fixed width keeps the modules next to
-it from moving when the number gets longer.
+it from moving when the number gets longer. The number formats don't work with text; `{title:.2f}`
+is an error in the config.
 
 ## Dates and times
 
@@ -305,8 +306,8 @@ The text is cut at its end, unless there's a position after a comma:
   the bar has several rows, the module sets its own `font`, or the text is in a
   [complex script](/docs/how-it-works#complex-scripts) such as Arabic or Hindi,
   `{title~,middle}` cuts the end of the text instead.
-- In an expression, `shrink` has to be the outermost function, as in `{shrink(upper(title))}`. With
-  `{upper(shrink(title))}`, the text isn't elastic.
+- In an expression, `shrink` has to be the outermost function, as in `{shrink(replace(title, "_", " "))}`.
+  Only `upper` and `lower` also work around it.
 - `bar.overflow` has the [shortest length and the `…`](/docs/bar#overflow).
 
 ## Compact formats

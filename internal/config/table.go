@@ -330,7 +330,7 @@ func buildTableAt(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 	checkKeys(entry, path, entryKeys, issues)
 	entryBlock := decodeBlock(entry, path, issues)
 	mod := theme.module(def.Name)
-	t.baseBlock = entryBlock.Over(inherited.Over(mod.block.Over(theme.block.Over(defsBlock))))
+	t.baseBlock = entryBlock.Over(inherited.Over(mod.block.Over(theme.block.Over(defsBlock)))).Settled()
 
 	if !item && len(def.Placeholders) > 0 && t.baseBlock.Format == nil {
 		issues.add(path, entry, "module %q needs a `format`", def.Name)
@@ -339,7 +339,7 @@ func buildTableAt(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 	// Every declared option must be set somewhere: the shipped defaults
 	// or the entry. With `defaults: false` that makes all of them manual.
 	for _, tag := range optTags {
-		if yamlx.Sub(defs, tag) == nil && yamlx.Sub(entry, tag) == nil {
+		if yamlx.IsNull(yamlx.Sub(defs, tag)) && yamlx.IsNull(yamlx.Sub(entry, tag)) {
 			issues.add(path, entry, "option %q must be set (no default applies)", tag)
 		}
 	}
@@ -466,10 +466,10 @@ func buildTableAt(def module.Def, entry, defs ast.Node, theme *compiledTheme,
 			t.stateOptNodes[s] = append(t.stateOptNodes[s], n)
 			t.hasStateOption[s] = t.hasStateOption[s] || nodeHasAnyKey(n, optTags)
 		}
-		t.stateBlocks[s] = b
+		t.stateBlocks[s] = b.Settled()
 	}
 
-	t.checkFormats(path, entry, issues)
+	t.checkFormats(path, entry, theme.vars, issues)
 	if def.Items && !item {
 		checkAttached(def, defs, dpath, issues)
 		checkAttached(def, entry, path, issues)
@@ -677,6 +677,17 @@ func (t *Table) compileWhens(def module.Def, defsStates map[string]ast.Node, mod
 					bad = true
 				}
 			}
+		} else if !def.OpenData {
+			var known []string
+			for _, p := range def.Placeholders {
+				known = append(known, p.Name)
+			}
+			for _, v := range cond.Vars() {
+				if v != "states" && v != "maps" && !contains(known, v) {
+					issues.addHint(w.path, w.node, didYouMean(v, known), "module %q has no placeholder %q", def.Name, v)
+					bad = true
+				}
+			}
 		}
 		if len(cond.Refs("maps")) > 0 {
 			issues.add(w.path, w.node, "`when:` sees placeholders and `states`, not `maps`")
@@ -730,9 +741,9 @@ func (t *Table) blocks() []module.Block {
 }
 
 // checkFormats catches a format reading a placeholder the module doesn't
-// provide or a table nothing defines, and notes whether any format reads
-// `maps` at all.
-func (t *Table) checkFormats(path string, entry ast.Node, issues *Issues) {
+// provide, a table nothing defines or a tag with an unknown color, and notes
+// whether any format reads `maps` at all.
+func (t *Table) checkFormats(path string, entry ast.Node, vars map[string]string, issues *Issues) {
 	blocks := t.blocks()
 	defined := slices.Clone(t.mapNames)
 	var formats []*module.Format
@@ -762,6 +773,12 @@ func (t *Table) checkFormats(path string, entry ast.Node, issues *Issues) {
 			reported[name] = true
 			issues.addHint(path, entry, didYouMean(name, known[1:]), "module %q has no placeholder %q", t.def.Name, name)
 		}
+		for _, use := range f.BadSpecs(t.def.Placeholders) {
+			if name, spec, _ := strings.Cut(use, ":"); !reported[use] {
+				reported[use] = true
+				issues.add(path, entry, "%q isn't a number, the format %q doesn't fit it", name, spec)
+			}
+		}
 		if contains(f.Placeholders(), "maps") {
 			t.usesMaps = true
 		}
@@ -769,6 +786,21 @@ func (t *Table) checkFormats(path string, entry ast.Node, issues *Issues) {
 			if !contains(defined, ref) {
 				issues.addHint(path, entry, didYouMean(ref, defined), "no map %q is defined for this module", ref)
 			}
+		}
+	}
+	checkTagColors(path, entry, vars, issues, formats...)
+}
+
+func checkTagColors(path string, n ast.Node, vars map[string]string, issues *Issues, formats ...*module.Format) {
+	reported := map[string]bool{}
+	for _, f := range formats {
+		for _, c := range f.BadColors(vars) {
+			if reported[c] {
+				continue
+			}
+			reported[c] = true
+			hint := didYouMean(strings.TrimPrefix(c, "@"), slices.Sorted(maps.Keys(vars)))
+			issues.addHint(path, n, hint, "unrecognised color %q in a style tag", c)
 		}
 	}
 }

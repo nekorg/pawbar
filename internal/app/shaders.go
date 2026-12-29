@@ -169,11 +169,23 @@ type shaderBuildResult struct {
 	err         error
 }
 
-func planShadersFor(cfg *config.File, effectsDir, kittyCmd string, compileAll bool) shaderPlan {
-	user, dprobs := effects.Discover(effectsDir)
+// allEffects is every effect a config can name: built in, from plugins and
+// the user's own.
+func allEffects(effectsDir string) ([]effects.Effect, []effects.Problem) {
+	user, probs := effects.Discover(effectsDir)
 	own, oprobs := plugin.OwnEffects()
-	dprobs = append(dprobs, oprobs...)
-	list := effects.Merge(append(effects.Builtins(), own...), user)
+	return effects.Merge(append(effects.Builtins(), own...), user), append(probs, oprobs...)
+}
+
+// CheckEffects reports the effects, parameters and colours in f that don't
+// exist.
+func CheckEffects(f *config.File, cfgPath string) config.Issues {
+	list, _ := allEffects(f.Bar.ResolveEffectsDir(cfgPath))
+	return f.CheckEffects(config.EffectDecls(list))
+}
+
+func planShadersFor(cfg *config.File, effectsDir, kittyCmd string, compileAll bool) shaderPlan {
+	list, dprobs := allEffects(effectsDir)
 	var omitted []effects.Effect
 	var omittedNames []string
 	if !compileAll {

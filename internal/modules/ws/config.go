@@ -9,6 +9,7 @@ package ws
 import (
 	_ "embed"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/goccy/go-yaml/ast"
@@ -172,6 +173,12 @@ func (s *Show) UnmarshalYAML(n ast.Node) error {
 	for _, ref := range c.Refs("states") {
 		if !slices.Contains(stateNames(), ref) {
 			return fmt.Errorf("show: ws has no state %q (it has %v)", ref, stateNames())
+		}
+	}
+	known := slices.Sorted(maps.Keys(data{}.env(nil)))
+	for _, v := range c.Vars() {
+		if !slices.Contains(known, v) {
+			return fmt.Errorf("show: ws has no placeholder %q (it has %v)", v, known)
 		}
 	}
 	s.cond = c

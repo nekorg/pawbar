@@ -119,7 +119,7 @@ var removedVerbs = map[string]map[string]string{
 func didYouMean(key string, known []string) string {
 	best, bestDist := "", 3
 	for _, k := range known {
-		if d := levenshtein(key, k); d < bestDist {
+		if d := editDistance(key, k); d < bestDist {
 			best, bestDist = k, d
 		}
 	}
@@ -129,26 +129,27 @@ func didYouMean(key string, known []string) string {
 	return fmt.Sprintf("did you mean %q?", best)
 }
 
-func levenshtein(a, b string) int {
-	if a == b {
-		return 0
+// editDistance is levenshtein with a swap of two neighbors as one edit.
+func editDistance(a, b string) int {
+	d := make([][]int, len(a)+1)
+	for i := range d {
+		d[i] = make([]int, len(b)+1)
+		d[i][0] = i
 	}
-	la, lb := len(a), len(b)
-	prev := make([]int, lb+1)
-	cur := make([]int, lb+1)
-	for j := 0; j <= lb; j++ {
-		prev[j] = j
+	for j := range d[0] {
+		d[0][j] = j
 	}
-	for i := 1; i <= la; i++ {
-		cur[0] = i
-		for j := 1; j <= lb; j++ {
+	for i := 1; i <= len(a); i++ {
+		for j := 1; j <= len(b); j++ {
 			cost := 1
 			if a[i-1] == b[j-1] {
 				cost = 0
 			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+			d[i][j] = min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+cost)
+			if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
+				d[i][j] = min(d[i][j], d[i-2][j-2]+1)
+			}
 		}
-		prev, cur = cur, prev
 	}
-	return prev[lb]
+	return d[len(a)][len(b)]
 }

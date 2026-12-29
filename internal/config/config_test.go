@@ -73,6 +73,14 @@ on:
 		})
 		module.Register(module.Static("tsep", "|"))
 		module.Register(module.Def{
+			Name: "ttext",
+			New:  func() module.Instance { return module.Erase(nopModule{}) },
+			Placeholders: []module.Placeholder{
+				{Name: "title", Kind: module.KindString}, {Name: "on", Kind: module.KindBool}, {Name: "n", Kind: module.KindNumber},
+			},
+			Defaults: []byte(`format: "{title}"`),
+		})
+		module.Register(module.Def{
 			Name:     "topen",
 			New:      func() module.Instance { return module.Erase(nopModule{}) },
 			OpenData: true,
@@ -379,6 +387,56 @@ right:
 	b := bar.Right[0].Table.ResolveBlock([]string{"muted"})
 	if b.Format.String() != "{vol}%" {
 		t.Errorf("`muted: ~` must drop the shipped state block: %q", b.Format.String())
+	}
+}
+
+// `~` on one style key takes back what the layers below set for it.
+func TestNullClearsStyleKeys(t *testing.T) {
+	bar := mustClean(t, `
+theme:
+  defaults: { fg: "#111111", padding: [0, 2] }
+  modules:
+    tvolume:
+      maps: { icons: { a: b } }
+      states: { muted: { fg: "#222222", bold: true } }
+right:
+  - tvolume
+  - tvolume: { fg: ~, padding: ~, maps: ~ }
+  - tvolume: { fg: "#333333", states: { muted: { fg: ~, format: ~ } } }
+  - group:
+      fg: ~
+      padding: ~
+      modules:
+        - tvolume
+        - tvolume: { fg: "#444444" }
+`)
+	block := func(i int, states ...string) module.Block { return bar.Right[i].Table.ResolveBlock(states) }
+	if b := block(0); !fgIs(b, "#111111") || b.Padding == nil || len(b.Maps.Names()) != 1 {
+		t.Errorf("theme must apply: %+v", b)
+	}
+	if b := block(1); b.Fg != nil || b.Padding != nil || len(b.Maps.Names()) != 0 {
+		t.Errorf("entry `~` must drop the theme's: %+v", b)
+	}
+	// a state falls back to the module, not to nothing
+	if b := block(2, "muted"); !fgIs(b, "#333333") || b.Format.String() != "{vol}%" || b.Bold == nil {
+		t.Errorf("state `~`: fg %+v format %q bold %v", b.Fg, b.Format.String(), b.Bold)
+	}
+	if b := block(3); b.Fg != nil || b.Padding == nil {
+		t.Errorf("group `fg: ~` must reach its modules, its padding must not: %+v", b)
+	}
+	if b := block(4); !fgIs(b, "#444444") {
+		t.Errorf("a module's own color wins over the group's `~`: %+v", b.Fg)
+	}
+}
+
+func TestNullFormatIsMissing(t *testing.T) {
+	for _, src := range []string{
+		"right: [{tvolume: {format: ~}}]",
+		"right: [{tvolume: {defaults: false, format: x, step: ~}}]",
+	} {
+		if _, issues := compileString(t, src); len(issues) == 0 {
+			t.Errorf("%s: want an issue", src)
+		}
 	}
 }
 

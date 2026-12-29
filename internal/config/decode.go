@@ -110,13 +110,21 @@ func decodeBlock(n ast.Node, path string, issues *Issues) module.Block {
 	if b.Padding != nil && b.Padding.Negative() {
 		issues.add(path+".padding", subNodeOr(n, "padding", n), "cannot be negative")
 	}
-	// yaml.v3 leaves *Effects nil on explicit `effects: ~` without calling
-	// UnmarshalYAML, so mark Clear here.
-	if ev := yamlx.Sub(n, "effects"); ev != nil && yamlx.IsNull(ev) {
-		b.Effects = &module.Effects{Clear: true}
-	}
-	if tv := yamlx.Sub(n, "tooltip"); tv != nil && yamlx.IsNull(tv) {
-		b.Tooltip = &module.TooltipSpec{Clear: true}
+	// decoding skips null without calling UnmarshalYAML
+	for k, v := range yamlx.Pairs(n) {
+		if !yamlx.IsNull(v) {
+			continue
+		}
+		switch key := yamlx.Text(k); key {
+		case "effects":
+			b.Effects = &module.Effects{Clear: true}
+		case "tooltip":
+			b.Tooltip = &module.TooltipSpec{Clear: true}
+		case "maps":
+			b.Maps = &module.Maps{Clear: true}
+		default:
+			b.Clear(key)
+		}
 	}
 	return b
 }

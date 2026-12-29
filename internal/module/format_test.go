@@ -39,6 +39,9 @@ func TestFormatSpecs(t *testing.T) {
 		{"{load:.2f}", P{"load": 1.5}, "1.50"},
 		{"{name:-4}|", P{"name": "ab"}, "ab  |"},
 		{"{n:x}", P{"n": 255}, "ff"},
+		{"{vol:.1f}", P{"vol": 68}, "68.0"},
+		{"{vol:5.1f}", P{"vol": uint8(68)}, " 68.0"},
+		{"{fmt(vol, '.1f')}", P{"vol": 68}, "68.0"},
 	}
 	for _, c := range cases {
 		got, err := MustFormat(c.format).Render(c.data)
@@ -207,7 +210,7 @@ func TestExprShrink(t *testing.T) {
 // rewriting shrink's output destroys the marks; the text must still come
 // through as rigid text without leaking control bytes
 func TestExprShrinkMangledDegradesToRigid(t *testing.T) {
-	got, err := MustFormat(`{upper(shrink(title))}`).RenderParts(0, P{"title": "Song"})
+	got, err := MustFormat(`{shrink(title)[1:]}`).RenderParts(0, P{"title": "Song"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,5 +334,26 @@ func TestExprPlaceholdersAndGranularity(t *testing.T) {
 	}
 	if got := f.TimeGranularity(); got != time.Second {
 		t.Errorf("granularity = %v", got)
+	}
+}
+
+func TestExprShrinkSurvivesCase(t *testing.T) {
+	for _, src := range []string{`{upper(shrink(title, 2, 'middle'))}`, `{upper(style(shrink(title, 2, 'middle'), 'bold #ffaa00'))}`} {
+		got, err := MustFormat(src).RenderParts(0, P{"title": "Song"})
+		if err != nil || len(got) != 1 || got[0].Text != "SONG" || got[0].Shrink != 2 || got[0].Elide != ElideMiddle {
+			t.Errorf("%s: %+v, %v", src, got, err)
+		}
+	}
+	got, _ := MustFormat(`{upper(style(title, 'bold #ffaa00'))}`).RenderParts(0, P{"title": "Song"})
+	if len(got) != 1 || got[0].Style.Fg != "#ffaa00" {
+		t.Errorf("style lost: %+v", got)
+	}
+}
+
+func TestNumberSpecOnOpenText(t *testing.T) {
+	for v, want := range map[any]string{"abc": "abc", true: "true", 1.25: "1.2"} {
+		if got, err := MustFormat(`{x:.1f}`).Render(P{"x": v}); err != nil || got != want {
+			t.Errorf("%v: %q, %v", v, got, err)
+		}
 	}
 }

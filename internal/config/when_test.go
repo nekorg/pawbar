@@ -87,6 +87,7 @@ func TestWhenIssues(t *testing.T) {
 		{"right:\n  - tclock: { states: { fast: { when: \"true\", tick: 1s } } }\n", "can't set module options"},
 		{"right:\n  - tvolume: { states: { x: { when: \"states.mute\" } } }\n", `did you mean "muted"`},
 		{"right:\n  - tvolume: { states: { x: { when: \"maps.a['b'] == 1\" } } }\n", "not `maps`"},
+		{"right:\n  - tvolume: { states: { x: { when: \"voll > 1\" } } }\n", `did you mean "vol"`},
 		{"right:\n  - tvolume: { states: { x: { when: [a] } } }\n", "takes an expression"},
 		{"right:\n  - tvolume: { states: { x: { when: \"vol >\" } } }\n", "x.when"},
 		{"theme: { defaults: { states: { x: { when: \"true\" } } } }\nright: [tvolume]\n", "theme.modules.<name>"},

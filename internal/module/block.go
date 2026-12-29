@@ -6,7 +6,11 @@
 
 package module
 
-import "go.rockorager.dev/vaxis"
+import (
+	"slices"
+
+	"go.rockorager.dev/vaxis"
+)
 
 // Block is the style/format surface every module shares and the only part
 // of a module's configuration that named states can override. All fields
@@ -32,6 +36,56 @@ type Block struct {
 	VAlign        *VAlign      `yaml:"valign"`
 	Font          *FontSpec    `yaml:"font"`
 	Maps          *Maps        `yaml:"maps"`
+
+	// cleared are the keys set to `~`, bits into clearable
+	cleared uint32
+}
+
+// clearable are the keys `~` takes back from the layers below. effects,
+// tooltip and maps keep their own Clear.
+var clearable = []struct {
+	key string
+	set func(*Block)
+}{
+	{"fg", func(b *Block) { b.Fg = nil }},
+	{"bg", func(b *Block) { b.Bg = nil }},
+	{"bold", func(b *Block) { b.Bold = nil }},
+	{"dim", func(b *Block) { b.Dim = nil }},
+	{"italic", func(b *Block) { b.Italic = nil }},
+	{"underline", func(b *Block) { b.Underline = nil }},
+	{"blink", func(b *Block) { b.Blink = nil }},
+	{"reverse", func(b *Block) { b.Reverse = nil }},
+	{"strikethrough", func(b *Block) { b.Strikethrough = nil }},
+	{"cursor", func(b *Block) { b.Cursor = nil }},
+	{"padding", func(b *Block) { b.Padding = nil }},
+	{"format", func(b *Block) { b.Format = nil }},
+	{"text_size", func(b *Block) { b.TextSize = nil }},
+	{"valign", func(b *Block) { b.VAlign = nil }},
+	{"font", func(b *Block) { b.Font = nil }},
+}
+
+// Clear marks key as `~`, so Over drops what the base has for it.
+func (b *Block) Clear(key string) {
+	for i, c := range clearable {
+		if c.key == key {
+			c.set(b)
+			b.cleared |= 1 << i
+		}
+	}
+}
+
+// Settled forgets the `~` of keys, or all of them once a block's own layers
+// are merged. a state's `bg: ~` drops the state's color, not the module's.
+func (b Block) Settled(keys ...string) Block {
+	if len(keys) == 0 {
+		b.cleared = 0
+	}
+	for i, c := range clearable {
+		if slices.Contains(keys, c.key) {
+			b.cleared &^= 1 << i
+		}
+	}
+	return b
 }
 
 // ForItems is what of a module's block reaches each of its items: all but
@@ -42,9 +96,15 @@ func (b Block) ForItems() Block {
 }
 
 // Over returns b layered on top of base: every field b sets wins, every
-// field b leaves nil inherits from base.
+// field b leaves nil inherits from base unless b cleared it.
 func (b Block) Over(base Block) Block {
 	out := base
+	for i, c := range clearable {
+		if b.cleared&(1<<i) != 0 {
+			c.set(&out)
+		}
+	}
+	out.cleared |= b.cleared
 	if b.Fg != nil {
 		out.Fg = b.Fg
 	}

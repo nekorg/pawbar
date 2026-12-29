@@ -126,6 +126,7 @@ func TestShow(t *testing.T) {
 func TestOptionErrors(t *testing.T) {
 	for src, want := range map[string]string{
 		"show: \"states.activ\"\n": `no state "activ"`,
+		"show: \"window > 0\"\n":   `no placeholder "window"`,
 		"show: [a]\n":              "takes an expression",
 		"persistent: 3\n":          "list of workspaces",
 		"persistent: [[1]]\n":      "a name or a number",

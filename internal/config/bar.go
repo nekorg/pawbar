@@ -339,7 +339,7 @@ func (k KittySettings) ConfigFile() string {
 	case "none":
 		return "NONE"
 	default:
-		return k.Config
+		return expandHome(k.Config)
 	}
 }
 
@@ -504,19 +504,22 @@ func (b *BarSettings) fillDefaults() {
 // an effects/ directory beside cfgPath.
 func (b BarSettings) ResolveEffectsDir(cfgPath string) string {
 	base := filepath.Dir(cfgPath)
-	p := b.Shaders.Val.EffectsDir
+	p := expandHome(b.Shaders.Val.EffectsDir)
 	switch {
 	case p == "":
 		return filepath.Join(base, "effects")
-	case p == "~":
-		return os.Getenv("HOME")
-	case strings.HasPrefix(p, "~/"):
-		return filepath.Join(os.Getenv("HOME"), p[2:])
 	case filepath.IsAbs(p):
 		return p
 	default:
 		return filepath.Join(base, p)
 	}
+}
+
+func expandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		return filepath.Join(os.Getenv("HOME"), p[1:])
+	}
+	return p
 }
 
 func (b *BarSettings) validate(n ast.Node, issues *Issues) {

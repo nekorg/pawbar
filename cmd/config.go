@@ -62,6 +62,7 @@ func checkConfig() int {
 	f, issues := app.ReadConfig(path)
 	_, ci := config.Compile(f)
 	issues = append(issues, ci...)
+	issues = append(issues, app.CheckEffects(f, path)...)
 	for _, issue := range issues {
 		fmt.Fprintf(os.Stderr, "%s:%s\n", path, issue.Error())
 	}

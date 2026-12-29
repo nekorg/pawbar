@@ -7,6 +7,7 @@
 package module
 
 import (
+	"encoding/hex"
 	"fmt"
 	"math"
 	"regexp"
@@ -33,6 +34,8 @@ type expression struct {
 	// timeSpecs are the strftime layouts passed to fmt, for tick
 	// granularity
 	timeSpecs []string
+	// specs are the literal formats passed to fmt with a placeholder
+	specs []specUse
 	// refs are literal keys read off a variable: maps.icons, states.muted
 	refs map[string][]string
 }
@@ -81,7 +84,7 @@ var exprFuncs = []expr.Option{
 			}
 			elide = e
 		}
-		return markOpen + "W" + strconv.Itoa(weight) + "," + strconv.Itoa(int(elide)) + markEnd + valueText(args[0]) + markOpen + "w", nil
+		return markShrink + strconv.Itoa(weight) + "," + strconv.Itoa(int(elide)) + markEnd + valueText(args[0]) + markShrinkEnd, nil
 	}),
 	expr.Function("style", func(args ...any) (any, error) {
 		if len(args) != 2 {
@@ -94,7 +97,7 @@ var exprFuncs = []expr.Option{
 		if _, err := ParseStyleDelta(spec); err != nil {
 			return nil, fmt.Errorf("style: %w", err)
 		}
-		return markOpen + "S" + spec + markEnd + valueText(args[0]) + markOpen + "s", nil
+		return markStyle + hex.EncodeToString([]byte(spec)) + markEnd + valueText(args[0]) + markStyleEnd, nil
 	}),
 	expr.Function("sub", func(args ...any) (any, error) {
 		if len(args) != 3 {
@@ -177,6 +180,7 @@ func compileExpr(src string) (*expression, error) {
 		}
 	}
 	e.timeSpecs = scan.timeSpecs
+	e.specs = scan.specs
 	e.refs = scan.refs
 	prog, err := expr.Compile(src, opts...)
 	if err != nil {
@@ -211,6 +215,7 @@ type identScan struct {
 	called    map[string]bool
 	bound     map[string]bool
 	timeSpecs []string
+	specs     []specUse
 	// literal sub() patterns, checked at compile time
 	regexes []string
 	refs    map[string][]string
@@ -231,8 +236,13 @@ func (s *identScan) Visit(n *ast.Node) {
 		if id, ok := v.Callee.(*ast.IdentifierNode); ok {
 			s.called[id.Value] = true
 			if id.Value == "fmt" && len(v.Arguments) == 2 {
-				if lit, ok := v.Arguments[1].(*ast.StringNode); ok && strings.Contains(lit.Value, "%") {
-					s.timeSpecs = append(s.timeSpecs, lit.Value)
+				if lit, ok := v.Arguments[1].(*ast.StringNode); ok {
+					if strings.Contains(lit.Value, "%") {
+						s.timeSpecs = append(s.timeSpecs, lit.Value)
+					}
+					if arg, ok := v.Arguments[0].(*ast.IdentifierNode); ok {
+						s.specs = append(s.specs, specUse{arg.Value, lit.Value})
+					}
 				}
 			}
 			if id.Value == "sub" && len(v.Arguments) == 3 {
