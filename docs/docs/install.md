@@ -53,8 +53,7 @@ sudo zypper install ./pawbar-%PAWBAR_VERSION%-1.$(uname -m).rpm
 ## Prebuilt binary
 
 ```sh
-curl -LO https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/pawbar-v%PAWBAR_VERSION%-linux-$(uname -m).tar.gz
-tar xf pawbar-v%PAWBAR_VERSION%-linux-$(uname -m).tar.gz
+curl -L https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/pawbar-v%PAWBAR_VERSION%-linux-$(uname -m).tar.gz | tar xz
 sudo install pawbar-v%PAWBAR_VERSION%-linux-$(uname -m)/pawbar /usr/local/bin/
 ```
 
