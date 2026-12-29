@@ -58,11 +58,28 @@ on the AUR: `pawbar` builds from source, `pawbar-bin` is the prebuilt tarball.
 `nix run github:nekorg/pawbar`, and there is a home-manager module. see
 [the nix docs](https://pawbar.codelif.in/docs/install#nix).
 
-### deb, rpm
+### debian, ubuntu
 
-`.deb` and signed `.rpm` packages sit on the
-[releases page](https://github.com/nekorg/pawbar/releases/latest) next to the
-tarballs.
+the latest release is also an apt repo:
+
+```sh
+sudo curl -L https://codelif.in/codelif.asc -o /etc/apt/keyrings/pawbar.asc
+echo "deb [signed-by=/etc/apt/keyrings/pawbar.asc] https://github.com/nekorg/pawbar/releases/latest/download ./" | sudo tee /etc/apt/sources.list.d/pawbar.list
+sudo apt update
+sudo apt install pawbar
+```
+
+### fedora
+
+on COPR, for fedora 43 and newer:
+
+```sh
+sudo dnf copr enable @nekorg/pawbar
+sudo dnf install pawbar
+```
+
+the `.deb` and signed `.rpm` files are also on the
+[releases page](https://github.com/nekorg/pawbar/releases/latest).
 
 ### prebuilt
 
