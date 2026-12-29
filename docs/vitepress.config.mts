@@ -29,7 +29,7 @@ export default defineConfig({
   markdown: {
     config(md) {
       md.core.ruler.before('normalize', 'pawbar-version', (state) => {
-        state.src = state.src.replaceAll('%PAWBAR_VERSION%', version)
+        state.src = state.src.replaceAll('%PAWBAR_VERSION%', version.replace(/^v/, ''))
       })
     },
   },

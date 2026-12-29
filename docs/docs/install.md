@@ -1,6 +1,6 @@
 # Install
 
-Latest release: `%PAWBAR_VERSION%`, for x86_64 and aarch64.
+Latest release: `v%PAWBAR_VERSION%`, for x86_64 and aarch64.
 
 | System | |
 |---|---|
@@ -28,9 +28,8 @@ yay -S pawbar
 ## Debian, Ubuntu
 
 ```sh
-V=%PAWBAR_VERSION%
-curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar_${V#v}-1_$(dpkg --print-architecture).deb
-sudo apt install ./pawbar_${V#v}-1_$(dpkg --print-architecture).deb
+curl -LO https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/pawbar_%PAWBAR_VERSION%-1_$(dpkg --print-architecture).deb
+sudo apt install ./pawbar_%PAWBAR_VERSION%-1_$(dpkg --print-architecture).deb
 ```
 
 Debian 13 and Ubuntu before 26.04 ship a kitty older than 0.42.2, as is
@@ -40,26 +39,23 @@ there.
 ## Fedora
 
 ```sh
-V=%PAWBAR_VERSION%
-curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar-${V#v}-1.$(uname -m).rpm
-sudo dnf install ./pawbar-${V#v}-1.$(uname -m).rpm
+curl -LO https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/pawbar-%PAWBAR_VERSION%-1.$(uname -m).rpm
+sudo dnf install ./pawbar-%PAWBAR_VERSION%-1.$(uname -m).rpm
 ```
 
 ## openSUSE
 
 ```sh
-V=%PAWBAR_VERSION%
-curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar-${V#v}-1.$(uname -m).rpm
-sudo zypper install ./pawbar-${V#v}-1.$(uname -m).rpm
+curl -LO https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/pawbar-%PAWBAR_VERSION%-1.$(uname -m).rpm
+sudo zypper install ./pawbar-%PAWBAR_VERSION%-1.$(uname -m).rpm
 ```
 
 ## Prebuilt binary
 
 ```sh
-V=%PAWBAR_VERSION% A=$(uname -m)
-curl -LO https://github.com/nekorg/pawbar/releases/download/$V/pawbar-$V-linux-$A.tar.gz
-tar xf pawbar-$V-linux-$A.tar.gz
-sudo install pawbar-$V-linux-$A/pawbar /usr/local/bin/
+curl -LO https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/pawbar-v%PAWBAR_VERSION%-linux-$(uname -m).tar.gz
+tar xf pawbar-v%PAWBAR_VERSION%-linux-$(uname -m).tar.gz
+sudo install pawbar-v%PAWBAR_VERSION%-linux-$(uname -m)/pawbar /usr/local/bin/
 ```
 
 The tarball also has the man page and the [example configs](/docs/examples).
@@ -194,8 +190,7 @@ and [GitHub](https://github.com/codelif.gpg).
 `SHA256SUMS` covers the tarballs, the `.deb` and the `.rpm`:
 
 ```sh
-V=%PAWBAR_VERSION%
-curl -L --remote-name-all https://github.com/nekorg/pawbar/releases/download/$V/SHA256SUMS{,.asc}
+curl -L --remote-name-all https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/SHA256SUMS{,.asc}
 gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
 ```
@@ -211,6 +206,5 @@ rpm -K pawbar-*.rpm
 Tarballs and `.deb` files have a build attestation from CI:
 
 ```sh
-V=%PAWBAR_VERSION% A=$(uname -m)
-gh attestation verify pawbar-$V-linux-$A.tar.gz --repo nekorg/pawbar
+gh attestation verify pawbar-v%PAWBAR_VERSION%-linux-$(uname -m).tar.gz --repo nekorg/pawbar
 ```
