@@ -4,7 +4,7 @@
 //
 // SPDX-License-Identifier: bsd
 
-package net
+package netspeed
 
 import (
 	"encoding/binary"

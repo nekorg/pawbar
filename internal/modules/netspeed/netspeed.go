@@ -4,7 +4,7 @@
 //
 // SPDX-License-Identifier: bsd
 
-package net
+package netspeed
 
 import (
 	"errors"
@@ -159,7 +159,7 @@ func (m *netModule) sample(ctx *module.Ctx[Options]) {
 	if err != nil {
 		if msg := err.Error(); msg != m.logged {
 			m.logged = msg
-			ctx.Log("net: %v", err)
+			ctx.Log("netspeed: %v", err)
 		}
 		return
 	}

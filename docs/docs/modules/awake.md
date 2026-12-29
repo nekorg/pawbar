@@ -1,14 +1,14 @@
-# Idle inhibitor
+# Awake
 
-`idleinhibitor` is a button that keeps the system awake. While it's on, the screen isn't
+`awake` is a button that keeps the system awake. While it's on, the screen isn't
 locked or turned off after some time without input, for example during a long video or a
 presentation. A left click turns it on and off.
 
-![The icon while the button is off, and while it's on](/shots/module-idleinhibitor.png)
+![The icon while the button is off, and while it's on](/shots/module-awake.png)
 
 ```yaml
 right:
-  - idleinhibitor
+  - awake
 ```
 
 It only affects what happens after a time without input. Locking the screen or suspending the
@@ -18,7 +18,7 @@ system by hand still works, and so does closing the lid.
 
 | State | When it's active | Default |
 |---|---|---|
-| `inhibiting` | the button is on | `format: "󰛑"` |
+| `inhibiting` | the button is on | `format: "󰛐"` |
 
 The module has no options and no placeholders.
 
@@ -54,18 +54,18 @@ The button is highlighted while it's on, and has a text:
 
 ```yaml
 right:
-  - idleinhibitor:
-      id: awake
+  - awake:
+      id: keep
       states:
-        inhibiting: {format: "󰛑 awake", fg: "@warning"}
+        inhibiting: {format: "󰛐 awake", fg: "@warning"}
 ```
 
 ## Defaults
 
 ```yaml
-format: "󰛐"
+format: "󰛑"
 states:
-  inhibiting: { format: "󰛑" }
+  inhibiting: { format: "󰛐" }
 on:
   left: toggle
 ```

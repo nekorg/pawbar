@@ -28,7 +28,7 @@ theme:
       hover: {bg: "@sea", fg: "@deep"}
 left:
   - join: 2
-  - sessioncontrols: {format: "󰈺", fg: "@reef", on: {left: menu}}
+  - session: {format: "󰈺", fg: "@reef", on: {left: menu}}
   - ws:
       gap: 0
       item:

@@ -10,6 +10,7 @@
 package builtin
 
 import (
+	_ "github.com/nekorg/pawbar/internal/modules/awake"
 	_ "github.com/nekorg/pawbar/internal/modules/backlight"
 	_ "github.com/nekorg/pawbar/internal/modules/battery"
 	_ "github.com/nekorg/pawbar/internal/modules/bluetooth"
@@ -17,13 +18,11 @@ import (
 	_ "github.com/nekorg/pawbar/internal/modules/cpu"
 	_ "github.com/nekorg/pawbar/internal/modules/disk"
 	_ "github.com/nekorg/pawbar/internal/modules/exec"
-	_ "github.com/nekorg/pawbar/internal/modules/idleinhibitor"
-	_ "github.com/nekorg/pawbar/internal/modules/locale"
 	_ "github.com/nekorg/pawbar/internal/modules/mpris"
-	_ "github.com/nekorg/pawbar/internal/modules/net"
+	_ "github.com/nekorg/pawbar/internal/modules/netspeed"
 	_ "github.com/nekorg/pawbar/internal/modules/powerprofiles"
 	_ "github.com/nekorg/pawbar/internal/modules/ram"
-	_ "github.com/nekorg/pawbar/internal/modules/sessioncontrols"
+	_ "github.com/nekorg/pawbar/internal/modules/session"
 	_ "github.com/nekorg/pawbar/internal/modules/tray"
 	_ "github.com/nekorg/pawbar/internal/modules/volume"
 	_ "github.com/nekorg/pawbar/internal/modules/wifi"

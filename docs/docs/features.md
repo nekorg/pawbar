@@ -28,7 +28,7 @@ More: [Player menu](/docs/modules/mpris#player-menu)
 ### Calendar, sound, tray and session
 
 [`clock`](/docs/modules/clock), [`volume`](/docs/modules/volume),
-[`tray`](/docs/modules/tray), [`sessioncontrols`](/docs/modules/sessioncontrols) and
+[`tray`](/docs/modules/tray), [`session`](/docs/modules/session) and
 [`powerprofiles`](/docs/modules/powerprofiles) also have menus, which open with a right click.
 Tray menus have the content from the program, and the same colors as all other menus.
 
@@ -77,10 +77,10 @@ A drawer is a group that only shows one of its modules. The others appear on hov
 right:
   - group:
       drawer: {leader: last}
-      modules: [locale, disk, ram]
+      modules: [cpu, disk, ram]
 ```
 
-![The pointer moves onto the memory usage, the locale and the disk usage appear next to it, and disappear after the pointer leaves](/shots/drawer.webp)
+![The pointer moves onto the memory usage, the CPU usage and the disk usage appear next to it, and disappear after the pointer leaves](/shots/drawer.webp)
 
 More: [Drawers](/docs/arranging#drawers)
 

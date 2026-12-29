@@ -212,14 +212,14 @@ Some settings are only read when pawbar starts, so changing them needs a restart
 
 On a reload, modules are matched to their previous entry by position. Adding,
 removing or reordering entries shifts the ones after them, so those are
-restarted. For most modules that makes no difference, but `idleinhibitor`, for
+restarted. For most modules that makes no difference, but `awake`, for
 example, is off again after a restart. An entry with an `id` is matched by its
 `id` instead, and keeps running when it moves, even to another side of the bar:
 
 ```yaml
 right:
-  - idleinhibitor:
-      id: awake
+  - awake:
+      id: keep
 ```
 
 Hot reload needs the config's directory to exist when pawbar starts. If it's

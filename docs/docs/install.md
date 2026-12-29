@@ -173,7 +173,7 @@ Options under `programs.pawbar`:
 | bluez | [`bluetooth`](/docs/modules/bluetooth) |
 | pipewire-pulse or pulseaudio | [`volume`](/docs/modules/volume) |
 | power-profiles-daemon | [`powerprofiles`](/docs/modules/powerprofiles) |
-| xdg-desktop-portal | [`idleinhibitor`](/docs/modules/idleinhibitor) |
+| xdg-desktop-portal | [`awake`](/docs/modules/awake) |
 | ddcutil | [`backlight`](/docs/modules/backlight#permissions), for its udev rules on external monitors |
 | libnotify | warnings about effects |
 

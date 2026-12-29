@@ -110,6 +110,19 @@ right:
 	}
 }
 
+func TestRemovedModuleHint(t *testing.T) {
+	for _, src := range []string{"right: [locale]\n", "theme: { modules: { locale: { fg: red } } }\nright: [tclock]\n"} {
+		_, issues := compileString(t, src)
+		if err := issues.Err(); err == nil || !strings.Contains(err.Error(), "(removed: write `exec:") {
+			t.Errorf("%q: %v", src, err)
+		}
+	}
+	_, issues := compileString(t, "right: [net]\n")
+	if err := issues.Err(); err == nil || !strings.Contains(err.Error(), "(renamed to netspeed)") {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestSpacingReject(t *testing.T) {
 	for _, c := range []struct{ src, want string }{
 		{"bar: { layout: { separator: { format: x, on: { left: noop } } } }\nright: [tclock]\n", `unknown key "on"`},

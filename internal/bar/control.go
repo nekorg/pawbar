@@ -88,8 +88,7 @@ func (l *barLoop) maybeReplyReady() {
 	}
 }
 
-// synthHitPos finds where a synthesized pointer should land on modName, or on
-// the group configured under that name.
+// synthHitPos finds where a synthesized pointer should land on modName.
 func (l *barLoop) synthHitPos(modName, region string) (col, xPx, yPx int, ok bool) {
 	sz := l.vx.Size()
 	cw := 1
@@ -98,14 +97,6 @@ func (l *barLoop) synthHitPos(modName, region string) (col, xPx, yPx int, ok boo
 	}
 	side, idx, found := l.engine.FindSlot(modName)
 	if !found {
-		for _, g := range l.cfg.Groups {
-			if g.Name != "" && g.Name == modName {
-				if gx0, gx1, gok := l.lay.GroupSpanPx(g.ID, cw); gok {
-					midX := (gx0 + gx1) / 2
-					return midX / cw, midX, max(sz.YPixel/2, 1), true
-				}
-			}
-		}
 		return 0, 0, 0, false
 	}
 	x0, x1, ok := l.lay.SpanPx(layout.Hit{Side: int(side), Index: idx, Region: region}, cw)

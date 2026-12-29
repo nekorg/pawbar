@@ -76,7 +76,7 @@ func DefaultFixture() *Fixture {
 					{Region: "1", Icon: "#aad94c"},
 				},
 			},
-			"sessioncontrols": {
+			"session": {
 				Data: map[string]any{},
 			},
 			"powerprofiles": {
@@ -143,10 +143,7 @@ func DefaultFixture() *Fixture {
 				States: []string{"connected"},
 				Data:   map[string]any{"device": "WH-1000XM5"},
 			},
-			"locale": {
-				Data: map[string]any{"locale": "US"},
-			},
-			"idleinhibitor": {
+			"awake": {
 				States: []string{"inactive"},
 				Data:   map[string]any{},
 			},
@@ -202,10 +199,10 @@ func normalizeData(m map[string]any) {
 }
 
 // returns a factory suitable for core.Engine.SetModuleFactory.
-// spacer and sessioncontrols keep their real implementation (no external services).
+// spacer and session keep their real implementation (no external services).
 func ModuleFactory(f *Fixture) func(*config.Instance) module.Instance {
 	return func(inst *config.Instance) module.Instance {
-		if inst.Def.Spacer || inst.Name == "sessioncontrols" {
+		if inst.Def.Spacer || inst.Name == "session" {
 			return inst.Def.New()
 		}
 		mf, ok := f.Modules[inst.Name]

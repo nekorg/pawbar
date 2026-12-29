@@ -34,7 +34,6 @@ theme:
     accent: "#89b4fa"
 left:
   - group:
-      id: outer
       fg: "@text"
       padding: "8px"
       gap: 1
@@ -46,7 +45,6 @@ left:
         - grptest:
             format: "A"
         - group:
-            id: inner_drawer
             fg: "@accent"
             drawer:
               reveal: hover
@@ -81,10 +79,10 @@ left:
 	}
 
 	outer, inner := bar.Groups[0], bar.Groups[1]
-	if outer.Name != "outer" || outer.FirstSlot != 0 || outer.LastSlot != 3 || outer.Parent != 0 {
+	if outer.FirstSlot != 0 || outer.LastSlot != 3 || outer.Parent != 0 {
 		t.Fatalf("outer = %+v", outer)
 	}
-	if inner.Name != "inner_drawer" || inner.Parent != outer.ID || inner.FirstSlot != 1 || inner.LastSlot != 3 {
+	if inner.Parent != outer.ID || inner.FirstSlot != 1 || inner.LastSlot != 3 {
 		t.Fatalf("inner = %+v", inner)
 	}
 	if inner.Drawer == nil || inner.Drawer.Reveal != "hover" || inner.Drawer.Leader != "last" || inner.Drawer.HideDelay.Go() != 250*time.Millisecond {

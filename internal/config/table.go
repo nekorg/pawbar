@@ -541,7 +541,7 @@ func compileTheme(t *Theme, issues *Issues) *compiledTheme {
 		path := "theme.modules." + name
 		def, ok := module.Lookup(name)
 		if !ok {
-			hint := didYouMean(name, module.Names())
+			hint := moduleHint(name)
 			if name == "group" {
 				hint = "groups take their style where they are written"
 			}

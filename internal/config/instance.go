@@ -145,11 +145,6 @@ func checkIDs(bar *Bar, issues *Issues) {
 		at ast.Node
 	}
 	var claims []claim
-	for _, g := range bar.Groups {
-		if g.Name != "" {
-			claims = append(claims, claim{&g.Name, g.idNode})
-		}
-	}
 	for _, inst := range bar.Instances() {
 		if inst.ID != "" {
 			claims = append(claims, claim{&inst.ID, inst.idNode})
@@ -215,11 +210,7 @@ func compileEntryInScope(e ModuleEntry, path string, scope groupScope, theme *co
 	def, ok := module.Lookup(e.Name)
 	if !ok {
 		before := len(*issues)
-		hint := didYouMean(e.Name, module.Names())
-		if r, gone := removedModules[e.Name]; gone {
-			hint = r
-		}
-		issues.addHint(path, e.node(), hint, "unknown module %q", e.Name)
+		issues.addHint(path, e.node(), moduleHint(e.Name), "unknown module %q", e.Name)
 		inst.Err = &(*issues)[before]
 		return inst
 	}
@@ -363,11 +354,7 @@ func (b *Bar) MultiClickBindings() []string {
 	}
 	for _, g := range b.Groups {
 		if g != nil && has(g.On) {
-			name := g.Name
-			if name == "" {
-				name = fmt.Sprintf("group %d", g.ID)
-			}
-			out = append(out, name)
+			out = append(out, fmt.Sprintf("group %d", g.ID))
 		}
 	}
 	return out

@@ -69,9 +69,7 @@ func (d *DrawerConfig) validate(n ast.Node, path string, issues *Issues) {
 // Group is one compiled visual/layout container wrapping a contiguous range of
 // leaf module slots on one side of the bar.
 type Group struct {
-	ID     int    // unique 1-based id within the bar
-	Name   string // optional user id:
-	idNode ast.Node
+	ID     int // unique 1-based id within the bar
 	Side   int // 0 left, 1 middle, 2 right
 	Parent int // 0 if top-level, else enclosing Group.ID
 	Depth  int
@@ -97,7 +95,7 @@ type Group struct {
 }
 
 var groupAllowedKeys = []string{
-	"id", "modules", "gap", "separator", "gap_hit", "padding",
+	"modules", "gap", "separator", "gap_hit", "padding",
 	"fg", "bg", "bold", "dim", "italic", "underline", "blink", "reverse", "strikethrough",
 	"cursor", "effects", "tooltip", "text_size", "valign", "font", "priority", "on", "drawer",
 }
@@ -186,7 +184,6 @@ func compileGroup(
 		FirstSlot: len(*out),
 	}
 
-	g.Name, g.idNode = parseID(n, path, issues)
 	g.Spacing = decodeSpacing(n, path, issues).Over(scope.spacing)
 
 	childHasPri := scope.hasPriority

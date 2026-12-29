@@ -1,15 +1,15 @@
 # Network speed
 
-`net` shows the current download and upload speed.
+`netspeed` shows the current download and upload speed.
 
-![Download and upload speed, and the module without a connection](/shots/module-net.png)
+![Download and upload speed, and the module without a connection](/shots/module-netspeed.png)
 
 This example shows the speed in megabits per second, the unit that internet providers use, and
 only measures cable connections:
 
 ```yaml
 right:
-  - net:
+  - netspeed:
       interface: "en*"
       bits: true
       unit: MB
@@ -96,7 +96,7 @@ The color changes above 5 MB per second, and a tooltip has the name of the inter
 
 ```yaml
 right:
-  - net:
+  - netspeed:
       tooltip: "{interface}"
       states:
         busy: {when: "total_bps > 5e6", fg: "@warning"}
@@ -106,7 +106,7 @@ The numbers always take the same space, so the modules next to them don't move:
 
 ```yaml
 right:
-  - net: "↓{down:7} ↑{up:7}"
+  - netspeed: "↓{down:7} ↑{up:7}"
 ```
 
 ## Defaults

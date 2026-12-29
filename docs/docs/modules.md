@@ -25,8 +25,8 @@ each of them has its own page with its options and examples.
 | [`ram`](/docs/modules/ram) | memory usage |
 | [`disk`](/docs/modules/disk) | used and free space of a file system |
 | [`powerprofiles`](/docs/modules/powerprofiles) | the active power profile, with a menu to change it |
-| [`idleinhibitor`](/docs/modules/idleinhibitor) | a button that keeps the system awake |
-| [`sessioncontrols`](/docs/modules/sessioncontrols) | a menu to reboot, power off, suspend and log out |
+| [`awake`](/docs/modules/awake) | a button that keeps the system awake |
+| [`session`](/docs/modules/session) | a menu to reboot, power off, suspend and log out |
 
 ## Sound and screen
 
@@ -41,7 +41,7 @@ each of them has its own page with its options and examples.
 | Module | What it shows |
 |---|---|
 | [`wifi`](/docs/modules/wifi) | signal strength and name of the Wi-Fi network |
-| [`net`](/docs/modules/net) | download and upload speed |
+| [`netspeed`](/docs/modules/netspeed) | download and upload speed |
 | [`bluetooth`](/docs/modules/bluetooth) | whether Bluetooth is on, and the connected device |
 
 ## Windows and programs
@@ -57,7 +57,6 @@ each of them has its own page with its options and examples.
 | Module | What it shows |
 |---|---|
 | [`clock`](/docs/modules/clock) | date and time, with a calendar |
-| [`locale`](/docs/modules/locale) | language and region of the system |
 | [`exec`](/docs/modules/exec) | output of a command or script |
 
 Some modules need a service such as upower or NetworkManager.

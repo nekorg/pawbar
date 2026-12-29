@@ -4,7 +4,7 @@
 //
 // SPDX-License-Identifier: bsd
 
-package idleinhibitor
+package awake
 
 import (
 	_ "embed"
@@ -14,12 +14,12 @@ import (
 	"github.com/nekorg/pawbar/internal/module"
 )
 
-//go:embed idleinhibitor.yaml
+//go:embed awake.yaml
 var defaults []byte
 
 func init() {
 	module.Define(func() *idleModule { return &idleModule{} }, module.Def{
-		Name:     "idleinhibitor",
+		Name:     "awake",
 		Doc:      "keep the system awake via the desktop portal",
 		States:   []module.StateDef{inhibiting},
 		Defaults: defaults,

@@ -38,13 +38,13 @@ button:
 
 | Module | Default bindings | Unbound actions |
 |---|---|---|
+| [`awake`](/docs/modules/awake) | `left: toggle` | |
 | [`backlight`](/docs/modules/backlight) | `scroll-up: change +5`<br>`scroll-down: change -5` | |
 | [`clock`](/docs/modules/clock) | `right: calendar` | |
 | [`exec`](/docs/modules/exec) | | `refresh` |
-| [`idleinhibitor`](/docs/modules/idleinhibitor) | `left: toggle` | |
 | [`mpris`](/docs/modules/mpris) | `left: play-pause`<br>`middle: raise`<br>`right: menu` | |
 | [`powerprofiles`](/docs/modules/powerprofiles) | `left: next wrap`<br>`right: menu` | `prev` |
-| [`sessioncontrols`](/docs/modules/sessioncontrols) | `right: menu` | |
+| [`session`](/docs/modules/session) | `right: menu` | |
 | [`volume`](/docs/modules/volume) | `left: toggle-mute`<br>`right: menu`<br>`scroll-up: change +5`<br>`scroll-down: change -5` | |
 | [`ws`](/docs/modules/ws) | `left: goto` | `goto-here`<br>`next`<br>`prev` |
 
@@ -179,7 +179,7 @@ These modules have a menu:
 | `clock` | `calendar` | calendar |
 | `mpris` | `menu` | media player with position and volume |
 | `powerprofiles` | `menu` | power profiles |
-| `sessioncontrols` | `menu` | reboot, power off, suspend, log out |
+| `session` | `menu` | reboot, power off, suspend, log out |
 | `volume` | `menu` | audio output devices |
 
 Tray icons and [plugins](/docs/plugins) can have menus as well. Menus aren't available

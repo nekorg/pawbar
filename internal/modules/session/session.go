@@ -4,7 +4,7 @@
 //
 // SPDX-License-Identifier: bsd
 
-package sessioncontrols
+package session
 
 import (
 	_ "embed"
@@ -12,12 +12,12 @@ import (
 	"github.com/nekorg/pawbar/internal/module"
 )
 
-//go:embed sessioncontrols.yaml
+//go:embed session.yaml
 var defaults []byte
 
 func init() {
 	module.Define(func() *scModule { return &scModule{} }, module.Def{
-		Name:     "sessioncontrols",
+		Name:     "session",
 		Doc:      "session menu launcher (lock, logout, shutdown, ...)",
 		Defaults: defaults,
 	}, module.Verb("menu", "open the session menu at the pointer", (*scModule).menu, module.Menu))

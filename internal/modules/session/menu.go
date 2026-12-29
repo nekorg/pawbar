@@ -1,4 +1,4 @@
-package sessioncontrols
+package session
 
 import (
 	"fmt"

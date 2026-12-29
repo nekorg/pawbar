@@ -25,7 +25,7 @@ theme:
       hover: {bg: "#ffffff", fg: "#000000"}
 left:
   - join: 2
-  - sessioncontrols: {format: "]]", fg: "@hi", bold: true, on: {left: menu}}
+  - session: {format: "]]", fg: "@hi", bold: true, on: {left: menu}}
   - ws:
       gap: 0
       item:

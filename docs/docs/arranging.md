@@ -241,11 +241,11 @@ right:
       drawer: {leader: last}
       bg: "#3b4261"
       padding: [0, 1]
-      modules: [locale, disk, ram]
+      modules: [cpu, disk, ram]
   - clock: "{time:%H:%M}"
 ```
 
-![The pointer moves onto the memory usage, the locale and the disk usage appear next to it, and disappear after the pointer leaves](/shots/drawer.webp)
+![The pointer moves onto the memory usage, the CPU usage and the disk usage appear next to it, and disappear after the pointer leaves](/shots/drawer.webp)
 
 | Key | Default | What it does |
 |---|---|---|

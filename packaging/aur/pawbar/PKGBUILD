@@ -16,7 +16,7 @@ optdepends=('shader-slang: shader effects'
             'networkmanager: wifi module'
             'bluez: bluetooth module'
             'pipewire-pulse: volume module (or pulseaudio)'
-            'xdg-desktop-portal: idleinhibitor module'
+            'xdg-desktop-portal: awake module'
             'libnotify: startup warnings as notifications')
 source=("git+https://github.com/nekorg/pawbar.git#tag=v$pkgver?signed")
 sha256sums=('SKIP')

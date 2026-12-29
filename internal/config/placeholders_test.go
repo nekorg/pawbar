@@ -60,6 +60,13 @@ func TestGroupTooltipHasNoPlaceholders(t *testing.T) {
 	mustClean(t, `right: [{group: {tooltip: "[bold]sound[/] {upper('x')}", modules: [tvolume]}}]`)
 }
 
+func TestGroupHasNoID(t *testing.T) {
+	_, issues := compileString(t, `right: [{group: {id: a, modules: [tvolume]}}]`)
+	if err := issues.Err(); err == nil || !strings.Contains(err.Error(), "only modules have an id") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestKnownPlaceholdersPass(t *testing.T) {
 	mustClean(t, `
 right:

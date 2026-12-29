@@ -21,7 +21,7 @@ left:
   - group:
       effects: {pill: {fill: "@segment", radius: 12}}
       modules:
-        - sessioncontrols:
+        - session:
             format: "󰣇"
             fg: "@accent"
             padding: [0, 1, 0, 2]

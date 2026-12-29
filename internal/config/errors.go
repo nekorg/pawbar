@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
+	"github.com/nekorg/pawbar/internal/module"
 	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
@@ -96,9 +97,13 @@ func (is Issues) Err() error {
 // that replaces the usual "did you mean": these are close to nothing by
 // edit distance, so an old config would otherwise get no guidance at all.
 var removedModules = map[string]string{
-	"sep":   `replaced by join: write ` + "`- join: \"│\"`",
-	"space": `replaced by join: write ` + "`- join: 1`",
-	"gap":   `replaced by join: a number or "6px" is empty room (` + "`- join: 1`" + `), other text a separator (` + "`- join: \"│\"`" + `)`,
+	"sep":             `replaced by join: write ` + "`- join: \"│\"`",
+	"space":           `replaced by join: write ` + "`- join: 1`",
+	"gap":             `replaced by join: a number or "6px" is empty room (` + "`- join: 1`" + `), other text a separator (` + "`- join: \"│\"`" + `)`,
+	"sessioncontrols": "renamed to session",
+	"idleinhibitor":   "renamed to awake",
+	"net":             "renamed to netspeed",
+	"locale":          "removed: write `exec: {command: \"echo ${LANG%%.*}\", tick: 0}`",
 }
 
 // removedVerbs does the same for the verbs of a module.
@@ -112,6 +117,13 @@ var removedVerbs = map[string]map[string]string{
 		"brightness-down": "replaced by change: write `change -5`",
 		"set-brightness":  "replaced by change: write `change 50`",
 	},
+}
+
+func moduleHint(name string) string {
+	if r, gone := removedModules[name]; gone {
+		return r
+	}
+	return didYouMean(name, module.Names())
 }
 
 // didYouMean returns a hint string when key is within edit distance 2 of a

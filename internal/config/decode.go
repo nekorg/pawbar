@@ -83,6 +83,9 @@ func checkKeys(n ast.Node, path string, allowed []string, issues *Issues) {
 					hint = "use fit: drawing for true or fit: canvas for false"
 				}
 			}
+			if yamlx.Text(k) == "id" && isEntryOf(path, "group") {
+				hint = "remove it, only modules have an id"
+			}
 			if yamlx.Text(k) == "step" && (isEntryOf(path, "volume") || isEntryOf(path, "backlight")) {
 				hint = "the bindings take the number now: `scroll-up: change +2` and `scroll-down: change -2` under `on`"
 			}

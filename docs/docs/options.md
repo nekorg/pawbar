@@ -226,15 +226,13 @@ These keys work on every module. Explained in
 
 Each module has its own options, placeholders, states and actions:
 
-[`backlight`](/docs/modules/backlight), [`battery`](/docs/modules/battery),
-[`bluetooth`](/docs/modules/bluetooth), [`clock`](/docs/modules/clock),
-[`cpu`](/docs/modules/cpu), [`disk`](/docs/modules/disk), [`exec`](/docs/modules/exec),
-[`idleinhibitor`](/docs/modules/idleinhibitor), [`locale`](/docs/modules/locale),
-[`mpris`](/docs/modules/mpris), [`net`](/docs/modules/net),
+[`awake`](/docs/modules/awake), [`backlight`](/docs/modules/backlight),
+[`battery`](/docs/modules/battery), [`bluetooth`](/docs/modules/bluetooth),
+[`clock`](/docs/modules/clock), [`cpu`](/docs/modules/cpu), [`disk`](/docs/modules/disk),
+[`exec`](/docs/modules/exec), [`mpris`](/docs/modules/mpris), [`netspeed`](/docs/modules/netspeed),
 [`powerprofiles`](/docs/modules/powerprofiles), [`ram`](/docs/modules/ram),
-[`sessioncontrols`](/docs/modules/sessioncontrols), [`tray`](/docs/modules/tray),
-[`volume`](/docs/modules/volume), [`wifi`](/docs/modules/wifi),
-[`window`](/docs/modules/window), [`ws`](/docs/modules/ws)
+[`session`](/docs/modules/session), [`tray`](/docs/modules/tray), [`volume`](/docs/modules/volume),
+[`wifi`](/docs/modules/wifi), [`window`](/docs/modules/window), [`ws`](/docs/modules/ws)
 
 ## Style keys
 
@@ -346,7 +344,6 @@ Explained in [Groups](/docs/arranging#groups).
 | `priority` | whole number | `0` | for the modules inside that don't set their own |
 | `on` | [mapping](#mouse-bindings) | | mouse bindings |
 | `drawer` | `hover`, `click`, `true`, `false`, [mapping](#drawer) | `false` | hide all but one module |
-| `id` | name, used only once | none | a name for the group; it has no effect yet |
 
 ### `drawer`
 

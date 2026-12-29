@@ -47,7 +47,7 @@ right:
             tick: 5s
             padding: 1
         - join: {separator: {format: "", fg: "@thin"}}
-        - net:
+        - netspeed:
             format: "[@rx]↓[/]{down} [@tx]↑[/]{up}"
             use_si: true
             padding: 1

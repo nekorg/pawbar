@@ -4,7 +4,7 @@
 //
 // SPDX-License-Identifier: bsd
 
-package net
+package netspeed
 
 import (
 	_ "embed"
@@ -12,7 +12,7 @@ import (
 	"github.com/nekorg/pawbar/internal/module"
 )
 
-//go:embed net.yaml
+//go:embed netspeed.yaml
 var defaults []byte
 
 type Options struct {
@@ -39,7 +39,7 @@ var disconnected = module.State("disconnected", "no measured interface is up")
 
 func init() {
 	module.Define(func() *netModule { return &netModule{} }, module.Def{
-		Name:     "net",
+		Name:     "netspeed",
 		Doc:      "network throughput",
 		States:   []module.StateDef{disconnected},
 		Defaults: defaults,

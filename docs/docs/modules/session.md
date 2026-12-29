@@ -1,6 +1,6 @@
 # Session menu
 
-`sessioncontrols` is a button with a menu to reboot, power off, suspend and log out. The menu
+`session` is a button with a menu to reboot, power off, suspend and log out. The menu
 opens with a right click.
 
 ![The session menu](/shots/session-menu.png)
@@ -9,7 +9,7 @@ This example opens the menu with a left click too:
 
 ```yaml
 right:
-  - sessioncontrols:
+  - session:
       on:
         left: menu
 ```
@@ -39,7 +39,7 @@ A left click locks the screen, and a right click opens the menu:
 
 ```yaml
 right:
-  - sessioncontrols:
+  - session:
       on:
         left: {run: "loginctl lock-session"}
 ```
