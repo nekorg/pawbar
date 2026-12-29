@@ -19,7 +19,6 @@ complete entry and this page is for when you want more than "it works".
 | [`bluetooth`](#bluetooth) | adapter and device status via bluez |
 | [`clock`](#clock) | date and time, plus a calendar menu |
 | [`cpu`](#cpu) | cpu usage |
-| [`custom`](#custom) | your own text, states and bindings |
 | [`disk`](#disk) | filesystem usage |
 | [`exec`](#exec) | output of a command |
 | [`idleinhibitor`](#idleinhibitor) | keep the system awake |
@@ -294,7 +293,7 @@ CPU usage percentage.
 Shipped defaults:
 
 ```yaml
-format: " {cpu}%"
+format: "{cpu}%"
 tick: 3s
 high_at: 90
 high_for: 7s
@@ -316,29 +315,6 @@ states:
 |---|---|---|
 | `high` | `fg: "@urgent"` | sustained load (see `high_at`/`high_for`) |
 
-## `custom`
-
-User-defined text. Combine `format`, states and `on:` for anything
-interactive; there is no module-specific behavior.
-
-Shipped defaults:
-
-```yaml
-format: ""
-```
-
-```yaml
-- custom:
-    format: "hello"
-    states:
-      alt: { format: "world" }
-    on:
-      left: { cycle: [alt] }
-      right: { run: "pavucontrol" }
-```
-
-No options, placeholders, states or verbs of its own.
-
 ## `disk`
 
 Filesystem usage for one mountpoint.
@@ -346,10 +322,9 @@ Filesystem usage for one mountpoint.
 Shipped defaults:
 
 ```yaml
-format: "{icon}{used_pct}%"
+format: "{used_pct}%"
 tick: 10s
 path: /
-icon: disk
 unit: auto
 use_si: false
 warn_at: 80
@@ -363,7 +338,6 @@ states:
 |---|---|---|
 | `path` | `/` | mountpoint to report |
 | `tick` | `10s` | refresh interval |
-| `icon` | disk icon | icon used by `{icon}` |
 | `unit` | `auto` | `auto` scales dynamically; or a fixed unit (`GB`, `GiB`, `MB`, ...) |
 | `use_si` | `false` | decimal (SI) units instead of binary |
 | `warn_at` | `80` | percentage that turns on `warn` |
@@ -371,7 +345,6 @@ states:
 
 | Placeholder | Description |
 |---|---|
-| `{icon}` | module icon |
 | `{used}` `{free}` `{total}` | space in the selected unit |
 | `{used_pct}` `{free_pct}` | percentages |
 | `{unit}` | selected unit name |
@@ -386,7 +359,7 @@ A handy detail toggle:
 ```yaml
 - disk:
     states:
-      detail: { format: "{icon} {used:.2f}/{total:.2f} {unit}" }
+      detail: { format: " {used:.2f}/{total:.2f} {unit}" }
     on:
       left: { cycle: [detail] }
 ```
@@ -680,9 +653,8 @@ Memory usage.
 Shipped defaults:
 
 ```yaml
-format: "{icon}{used_pct}%"
+format: "{used_pct}%"
 tick: 10s
-icon: compass
 unit: auto
 use_si: false
 warn_at: 80
@@ -693,7 +665,7 @@ states:
 ```
 
 Options, placeholders and states are identical to [`disk`](#disk),
-minus `path` (and with its own default `icon`).
+minus `path`.
 
 ## `sessioncontrols`
 

@@ -1,6 +1,5 @@
-format: "{icon}{used_pct}%"
+format: "{used_pct}%"
 tick: 10s
-icon: compass
 unit: auto
 use_si: false
 warn_at: 80

@@ -210,9 +210,7 @@ Configure an attached effect where it draws. To suppress the pop use
 | `fade` | opt-in | yes | Crossfade when a module's text changes, sharp at rest | `strength` (`1`, `0..1`) |
 | `meter` | `volume`, `backlight` | no | Eased left-to-right fill shown while hovering and for `hold` seconds after the level changes | `strength` (`0.15`, `0..1`), `tint` (foreground), `hold` (`1.5`, `0..3`, `0` for hover only) |
 | `spring` | `ws` (active) | yes | Spring pop from centre when switching workspaces | `amount` (`1`, `0..1`), `tint` (edge sample) |
-| `reveal.beam` | `fullscreen_reveal` | no | Twin glowing fronts racing outward from cursor X on reveal and collapsing inward on hide | `glow` (`1`, `0..3`), `tint` (`@accent`) |
-| `reveal.drop` | opt-in (`fullscreen_reveal`) | no | Liquid curtain unrolling downward from cursor X and lifting back on hide | `spread` (`0.45`, `0..0.8`), `tint` (`@accent`) |
-| `reveal.holo` | opt-in (`fullscreen_reveal`) | no | Holographic chromatic split, slice jitter, and scanline sweep from cursor X | `split` (`18`, `0..48`), `tint` (`@accent`) |
+| `reveal.drop` | `fullscreen_reveal` | no | Liquid curtain unrolling downward from cursor X and lifting back on hide | `spread` (`0.45`, `0..0.8`), `tint` (`@accent`) |
 | `reveal.slide` | opt-in (`fullscreen_reveal`) | no | Clean vertical slide and alpha fade from the top edge | `tint` (`@accent`) |
 
 Fullscreen reveal shaders receive three runtime parameters during transitions:
@@ -368,4 +366,4 @@ contract rule, pawbar logs the compiler error, sends a notification, leaves
 only that effect out, and loads the rest.
 
 Made something pretty? Send a PR. Made something that hurts to look at?
-Send that too, we have `reveal.holo` already.
+Send that too.

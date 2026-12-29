@@ -15,7 +15,6 @@ import (
 	_ "github.com/nekorg/pawbar/internal/modules/bluetooth"
 	_ "github.com/nekorg/pawbar/internal/modules/clock"
 	_ "github.com/nekorg/pawbar/internal/modules/cpu"
-	_ "github.com/nekorg/pawbar/internal/modules/custom"
 	_ "github.com/nekorg/pawbar/internal/modules/disk"
 	_ "github.com/nekorg/pawbar/internal/modules/exec"
 	_ "github.com/nekorg/pawbar/internal/modules/idleinhibitor"

@@ -117,7 +117,6 @@ func (m *ramModule) Render(w *module.Writer[data]) {
 	}
 	pct := usedPct(m.stat.Used, m.stat.Total)
 	w.Text(data{
-		Icon:    m.opts.Icon.Go(),
 		Used:    round2(unit.Of(m.stat.Used)),
 		Free:    round2(unit.Of(m.stat.Available)),
 		Total:   round2(unit.Of(m.stat.Total)),

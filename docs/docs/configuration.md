@@ -234,7 +234,7 @@ bar:
     delay: 200ms       # dwell on the edge before revealing
     hide_delay: 250ms  # grace period after the pointer leaves the bar
     duration: 220ms    # animation length, reveal and hide
-    effect: beam       # beam, drop, holo, slide, none, or { name: { param: value } }
+    effect: drop       # drop, slide, none, or { name: { param: value } }
 ```
 
 On Hyprland and sway/i3 the trigger is armed only on monitors showing a
@@ -243,9 +243,9 @@ not count. Other compositors fall back to pointer-crossing detection and
 park the trigger while the pointer is on the bar. A menu opened from a
 revealed bar keeps it up until the menu closes.
 
-With shaders on, the transitions run `effect` over the whole bar. `beam`,
-`drop`, `holo` and `slide` are short for the `reveal.*` built-ins, and any
-user shader works too. `effect: none` or `duration: 0s` makes it instant.
+With shaders on, the transitions run `effect` over the whole bar. `drop`
+and `slide` are short for the `reveal.*` built-ins, and any user shader
+works too. `effect: none` or `duration: 0s` makes it instant.
 See [Built-in effects](/docs/effects#built-in-effects).
 
 # `theme`

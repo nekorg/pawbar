@@ -705,12 +705,12 @@ func TestFullscreenRevealConfig(t *testing.T) {
 			t.Fatalf("got %+v", f.Bar.FullscreenReveal)
 		}
 
-		f, issues = Load([]byte("bar:\n  fullscreen_reveal:\n    effect:\n      beam:\n        tint: \"#ff8800\"\n        glow: 1.5\n"), "test.yaml")
+		f, issues = Load([]byte("bar:\n  fullscreen_reveal:\n    effect:\n      drop:\n        tint: \"#ff8800\"\n        spread: 0.5\n"), "test.yaml")
 		if len(issues) > 0 {
 			t.Fatalf("unexpected issues: %v", issues.Err())
 		}
 		ef := f.Bar.FullscreenReveal.Val.Effect
-		if ef.Name != "reveal.beam" || ef.Params["tint"].Color != "#ff8800" || len(ef.Params["glow"].Nums) != 1 || ef.Params["glow"].Nums[0] != 1.5 {
+		if ef.Name != "reveal.drop" || ef.Params["tint"].Color != "#ff8800" || len(ef.Params["spread"].Nums) != 1 || ef.Params["spread"].Nums[0] != 0.5 {
 			t.Fatalf("got effect %+v", ef)
 		}
 

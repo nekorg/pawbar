@@ -18,7 +18,6 @@ var defaults []byte
 type Options struct {
 	Tick       module.Duration `yaml:"tick"`
 	Path       string          `yaml:"path"`
-	Icon       module.Icon     `yaml:"icon"`
 	UseSI      bool            `yaml:"use_si"`
 	Scale      module.Scale    `yaml:"unit"`
 	WarnAt     module.Percent  `yaml:"warn_at"`
@@ -26,7 +25,6 @@ type Options struct {
 }
 
 type data struct {
-	Icon    string  `ph:"icon" doc:"module icon"`
 	Used    float64 `ph:"used" doc:"used space in the selected unit"`
 	Free    float64 `ph:"free" doc:"free space in the selected unit"`
 	Total   float64 `ph:"total" doc:"total space in the selected unit"`

@@ -205,20 +205,6 @@ func (p *Percent) UnmarshalYAML(n ast.Node) error {
 
 func (p Percent) Go() int { return int(p) }
 
-// Icon resolves an icon alias through pawbar's icon lookup table.
-type Icon string
-
-func (i *Icon) UnmarshalYAML(n ast.Node) error {
-	var raw string
-	if err := yamlx.Decode(n, &raw); err != nil {
-		return err
-	}
-	*i = Icon(resolveIcon(raw))
-	return nil
-}
-
-func (i Icon) Go() string { return string(i) }
-
 // Scale selects a fixed byte unit or dynamic scaling.
 type Scale struct {
 	Dynamic bool

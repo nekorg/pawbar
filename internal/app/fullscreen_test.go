@@ -336,7 +336,7 @@ func TestBrokerFullscreenRevealFallbackMode(t *testing.T) {
 
 func TestBrokerMidHidePointerReentry(t *testing.T) {
 	h := newBrokerHarness(t, "HDMI-A-1")
-	cfg := config.FullscreenReveal{Toggle: config.Toggle[config.RevealSettings]{On: true, Val: config.RevealSettings{Delay: module.Duration(15 * time.Millisecond), HideDelay: module.Duration(15 * time.Millisecond), Duration: module.Duration(200 * time.Millisecond), Effect: config.RevealEffectConfig{Name: "reveal.beam"}}}}
+	cfg := config.FullscreenReveal{Toggle: config.Toggle[config.RevealSettings]{On: true, Val: config.RevealSettings{Delay: module.Duration(15 * time.Millisecond), HideDelay: module.Duration(15 * time.Millisecond), Duration: module.Duration(200 * time.Millisecond), Effect: config.RevealEffectConfig{Name: "reveal.drop"}}}}
 	h.b.setFullscreenReveal(cfg, true)
 	h.b.setFullscreenOutputs(map[string]bool{"HDMI-A-1": true})
 	_ = h.waitMsg(t, "HDMI-A-1", 200*time.Millisecond) // MsgFullscreen On=true

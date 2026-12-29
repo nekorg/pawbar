@@ -80,7 +80,6 @@ export default defineConfig({
           { text: 'Bluetooth', link: '#bluetooth' },
           { text: 'Clock', link: '#clock' },
           { text: 'CPU', link: '#cpu' },
-          { text: 'Custom', link: '#custom' },
           { text: 'Disk', link: '#disk' },
           { text: 'Gap', link: '#gap' },
           { text: 'Idle Inhibitor', link: '#idleinhibitor' },

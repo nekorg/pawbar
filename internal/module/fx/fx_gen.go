@@ -165,46 +165,6 @@ func (e *PillEffect) SetBorder(c module.Color) { e.fx.SetColor("border", c) }
 // SetBorderWidth sets border_width, 0 to 8, default 1.
 func (e *PillEffect) SetBorderWidth(v float64) { e.fx.Set("border_width", v) }
 
-// RevealBeamEffect is a handle on the built-in reveal.beam effect.
-type RevealBeamEffect struct{ fx *module.Effect }
-
-// RevealBeam returns a handle on the reveal.beam effect. Call it once, in Init.
-func RevealBeam(ctx module.Context) *RevealBeamEffect {
-	return &RevealBeamEffect{ctx.Core().Effect("reveal.beam")}
-}
-
-// Handle returns the untyped handle, for module.Use.
-func (e *RevealBeamEffect) Handle() *module.Effect {
-	if e == nil {
-		return nil
-	}
-	return e.fx
-}
-
-// Trigger restarts the effect's clock.
-func (e *RevealBeamEffect) Trigger() { e.fx.Trigger() }
-
-// SetProgress sets progress, 0 to 1, default 1.
-func (e *RevealBeamEffect) SetProgress(v float64) { e.fx.Set("progress", v) }
-
-// SetOrigin sets origin, 0 to 1, default 0.5.
-func (e *RevealBeamEffect) SetOrigin(v float64) { e.fx.Set("origin", v) }
-
-// SetHiding sets hiding.
-func (e *RevealBeamEffect) SetHiding(on bool) {
-	v := 0.0
-	if on {
-		v = 1
-	}
-	e.fx.Set("hiding", v)
-}
-
-// SetGlow sets glow, 0 to 3, default 1.
-func (e *RevealBeamEffect) SetGlow(v float64) { e.fx.Set("glow", v) }
-
-// SetTint sets the tint colour.
-func (e *RevealBeamEffect) SetTint(c module.Color) { e.fx.SetColor("tint", c) }
-
 // RevealDropEffect is a handle on the built-in reveal.drop effect.
 type RevealDropEffect struct{ fx *module.Effect }
 
@@ -244,46 +204,6 @@ func (e *RevealDropEffect) SetSpread(v float64) { e.fx.Set("spread", v) }
 
 // SetTint sets the tint colour.
 func (e *RevealDropEffect) SetTint(c module.Color) { e.fx.SetColor("tint", c) }
-
-// RevealHoloEffect is a handle on the built-in reveal.holo effect.
-type RevealHoloEffect struct{ fx *module.Effect }
-
-// RevealHolo returns a handle on the reveal.holo effect. Call it once, in Init.
-func RevealHolo(ctx module.Context) *RevealHoloEffect {
-	return &RevealHoloEffect{ctx.Core().Effect("reveal.holo")}
-}
-
-// Handle returns the untyped handle, for module.Use.
-func (e *RevealHoloEffect) Handle() *module.Effect {
-	if e == nil {
-		return nil
-	}
-	return e.fx
-}
-
-// Trigger restarts the effect's clock.
-func (e *RevealHoloEffect) Trigger() { e.fx.Trigger() }
-
-// SetProgress sets progress, 0 to 1, default 1.
-func (e *RevealHoloEffect) SetProgress(v float64) { e.fx.Set("progress", v) }
-
-// SetOrigin sets origin, 0 to 1, default 0.5.
-func (e *RevealHoloEffect) SetOrigin(v float64) { e.fx.Set("origin", v) }
-
-// SetHiding sets hiding.
-func (e *RevealHoloEffect) SetHiding(on bool) {
-	v := 0.0
-	if on {
-		v = 1
-	}
-	e.fx.Set("hiding", v)
-}
-
-// SetSplit sets split, 0 to 48, default 18.
-func (e *RevealHoloEffect) SetSplit(v float64) { e.fx.Set("split", v) }
-
-// SetTint sets the tint colour.
-func (e *RevealHoloEffect) SetTint(c module.Color) { e.fx.SetColor("tint", c) }
 
 // RevealSlideEffect is a handle on the built-in reveal.slide effect.
 type RevealSlideEffect struct{ fx *module.Effect }

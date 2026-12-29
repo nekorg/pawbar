@@ -112,7 +112,6 @@ func DefaultFixture() *Fixture {
 			},
 			"ram": {
 				Data: map[string]any{
-					"icon":     "",
 					"used":     8.4,
 					"free":     7.6,
 					"total":    16.0,
@@ -123,7 +122,6 @@ func DefaultFixture() *Fixture {
 			},
 			"disk": {
 				Data: map[string]any{
-					"icon":     "󰋊",
 					"used":     142.5,
 					"free":     357.5,
 					"total":    500.0,
@@ -151,9 +149,6 @@ func DefaultFixture() *Fixture {
 			"idleinhibitor": {
 				States: []string{"inactive"},
 				Data:   map[string]any{},
-			},
-			"custom": {
-				Data: map[string]any{},
 			},
 		},
 	}

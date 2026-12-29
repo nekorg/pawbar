@@ -153,7 +153,7 @@ const (
 	DefaultFullscreenRevealDelay     = 200 * time.Millisecond
 	DefaultFullscreenRevealHideDelay = 250 * time.Millisecond
 	DefaultFullscreenRevealDuration  = 220 * time.Millisecond
-	DefaultFullscreenRevealEffect    = "reveal.beam"
+	DefaultFullscreenRevealEffect    = "reveal.drop"
 )
 
 // Shaders is the shader engine switch and its settings.
@@ -222,7 +222,7 @@ func (e RevealEffectConfig) Equal(o RevealEffectConfig) bool {
 
 func resolveRevealEffectName(name string) string {
 	switch name {
-	case "beam", "drop", "holo", "slide":
+	case "drop", "slide":
 		return "reveal." + name
 	default:
 		return name

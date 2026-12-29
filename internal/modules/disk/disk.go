@@ -60,7 +60,6 @@ func (m *diskModule) Render(w *module.Writer[data]) {
 		pct = int(float64(m.used) * 100 / float64(m.total))
 	}
 	w.Text(data{
-		Icon:    m.opts.Icon.Go(),
 		Used:    round2(unit.Of(m.used)),
 		Free:    round2(unit.Of(m.free)),
 		Total:   round2(unit.Of(m.total)),

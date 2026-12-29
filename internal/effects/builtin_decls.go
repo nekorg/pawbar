@@ -79,19 +79,6 @@ var staticBuiltins = map[string]staticBuiltin{
 			},
 		},
 	},
-	"reveal.beam": {
-		sha256: "2f56cbb298ef5cbf05400d801465f68d0d58c354a5634afff73f66358b8f298a",
-		decl: Decl{
-			Stage: StageFg,
-			Params: []Param{
-				{Name: "progress", Kind: Float, N: 1, Default: 1, Lo: 0, Hi: 1, Offset: 0},
-				{Name: "origin", Kind: Float, N: 1, Default: 0.5, Lo: 0, Hi: 1, Offset: 4},
-				{Name: "hiding", Kind: Bool, N: 1, Offset: 8},
-				{Name: "glow", Kind: Float, N: 1, Default: 1, Lo: 0, Hi: 3, Offset: 12},
-				{Name: "tint", Kind: Float, N: 4, Color: "@accent", Offset: 16},
-			},
-		},
-	},
 	"reveal.drop": {
 		sha256: "8be71bf6ce47747ae3f801463cad0c94fb045c4a41cd8ec230bda12fcf16b86f",
 		decl: Decl{
@@ -101,19 +88,6 @@ var staticBuiltins = map[string]staticBuiltin{
 				{Name: "origin", Kind: Float, N: 1, Default: 0.5, Lo: 0, Hi: 1, Offset: 4},
 				{Name: "hiding", Kind: Bool, N: 1, Offset: 8},
 				{Name: "spread", Kind: Float, N: 1, Default: 0.45, Lo: 0, Hi: 0.8, Offset: 12},
-				{Name: "tint", Kind: Float, N: 4, Color: "@accent", Offset: 16},
-			},
-		},
-	},
-	"reveal.holo": {
-		sha256: "0054d5cc95ccab04ebe4836df68025d082e406142859469e3db948b3747b2e93",
-		decl: Decl{
-			Stage: StageFg,
-			Params: []Param{
-				{Name: "progress", Kind: Float, N: 1, Default: 1, Lo: 0, Hi: 1, Offset: 0},
-				{Name: "origin", Kind: Float, N: 1, Default: 0.5, Lo: 0, Hi: 1, Offset: 4},
-				{Name: "hiding", Kind: Bool, N: 1, Offset: 8},
-				{Name: "split", Kind: Float, N: 1, Default: 18, Lo: 0, Hi: 48, Offset: 12},
 				{Name: "tint", Kind: Float, N: 4, Color: "@accent", Offset: 16},
 			},
 		},

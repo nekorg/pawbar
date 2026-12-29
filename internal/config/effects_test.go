@@ -138,7 +138,7 @@ outputs:
         effects: screenmenu
     bar:
       effects: screenbg
-      fullscreen_reveal: {effect: holo}
+      fullscreen_reveal: {effect: slide}
     right:
       - fxrequirements:
           effects: {spring: false, overwritten: false, screen: true}
@@ -149,7 +149,7 @@ outputs:
 	want := map[string]bool{
 		"aurora": true, "dim": true, "themed": true, "shimmer": true,
 		"prism": true, "fog": true, "tooltip": true, "ripple": true,
-		"meter": true, "reveal.holo": true, "screen": true, "screenbg": true, "screenmenu": true,
+		"meter": true, "reveal.slide": true, "screen": true, "screenbg": true, "screenmenu": true,
 	}
 	if got := f.RequiredEffects(); !maps.Equal(got, want) {
 		t.Errorf("required effects = %v, want %v", got, want)
