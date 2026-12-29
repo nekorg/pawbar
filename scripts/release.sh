@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # the release steps, in order:
-#   bump vX.Y.Z    write VERSION and the licenses, then commit, tag and push by hand
+#   bump vX.Y.Z    write VERSION, the spec's version and the licenses, then commit, tag and push by hand
 #   build          tarball, deb and rpm in dist/, ci runs this on the tag
 #   sign vX.Y.Z    check and sign the draft release ci made
 #   aur vX.Y.Z     stage the aur commits in dist/aur, pushing is up to you
@@ -129,7 +129,11 @@ aur() {
 }
 
 case $cmd in
-bump) echo "$tag" >VERSION && licenses ;;
+bump)
+	echo "$tag" >VERSION
+	sed -i "s/^\(Version: *\).*/\1${tag#v}/" packaging/rpm/pawbar.spec
+	licenses
+	;;
 build | sign | aur) $cmd ;;
 *) sed -n '2,6s/^# //p' "$0" >&2; exit 1 ;;
 esac
