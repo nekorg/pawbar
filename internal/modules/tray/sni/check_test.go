@@ -55,6 +55,8 @@ type app struct {
 	conn  *dbus.Conn
 	title atomic.Value
 	busy  atomic.Bool
+	// gate holds back every answer until it is closed
+	gate chan struct{}
 }
 
 func newApp(t *testing.T) *app {
@@ -73,6 +75,9 @@ func (a *app) export() {
 	a.t.Helper()
 	err := a.conn.ExportMethodTable(map[string]any{
 		"Get": func(_, name string) (dbus.Variant, *dbus.Error) {
+			if a.gate != nil {
+				<-a.gate
+			}
 			switch {
 			case a.busy.Load():
 				return dbus.Variant{}, dbus.NewError("org.freedesktop.DBus.Error.Failed", nil)
@@ -150,7 +155,10 @@ func TestItemOfAnAppAlreadyGone(t *testing.T) {
 	a := newApp(t)
 	a.register(":1.9999")
 	for range 200 {
-		if len(s.Items()) == 0 {
+		s.mu.RLock()
+		n := len(s.items)
+		s.mu.RUnlock()
+		if n == 0 {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -208,6 +216,30 @@ func TestCheckWaitsForALateItem(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if !s.checkItems(map[string]int{}) || len(s.Items()) != 1 {
 		t.Fatal("an app that has yet to export its item was removed")
+	}
+}
+
+func TestItemShowsUpOnceItIsRead(t *testing.T) {
+	s := testService(t)
+	events := s.IssueListener()
+	a := newApp(t)
+	a.gate = make(chan struct{})
+	a.export()
+	a.register(a.conn.Names()[0])
+	if got := s.Items(); len(got) != 0 {
+		t.Fatalf("an item without its name and icon is listed: %+v", got)
+	}
+	if n := len(s.getRegisteredItems()); n != 1 {
+		t.Fatalf("%d registered items, want 1", n)
+	}
+	close(a.gate)
+	for ev := range events {
+		if ev.Kind == ItemAdded {
+			break
+		}
+	}
+	if got := titles(s); got != "one" {
+		t.Fatalf("items = %q when it was announced, want one", got)
 	}
 }
 

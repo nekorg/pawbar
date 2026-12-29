@@ -101,6 +101,8 @@ type Item struct {
 	// regs counts registrations, an app can take its icon away and bring it
 	// back under the same key
 	regs int
+	// read is set once the app was asked for its properties
+	read bool
 }
 
 type Service struct {
@@ -694,9 +696,10 @@ func (s *Service) trackItem(bus string, path dbus.ObjectPath) {
 		// Watch for changes
 		go s.watchItemProps(it, done)
 
-		s.mu.RLock()
+		s.mu.Lock()
+		it.read = true
 		item := *it
-		s.mu.RUnlock()
+		s.mu.Unlock()
 		s.emit(Event{Kind: ItemAdded, ID: key, Item: item})
 	}()
 }
@@ -1358,13 +1361,16 @@ func (s *Service) emit(ev Event) {
 }
 
 // Public API methods
+// Items leaves out the ones still being read, they have no name or icon yet.
 func (s *Service) Items() []Item {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	out := make([]Item, 0, len(s.items))
 	for _, it := range s.items {
-		out = append(out, *it)
+		if it.read {
+			out = append(out, *it)
+		}
 	}
 
 	sort.Slice(out, func(i, j int) bool {
