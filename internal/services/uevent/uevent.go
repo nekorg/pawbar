@@ -11,7 +11,6 @@ import (
 	"errors"
 	"os"
 
-	"github.com/anatol/uevent.go"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/internal/module"
 )
@@ -26,16 +25,16 @@ func Source(subsystem string) module.Source[struct{}] {
 		}
 		go func() {
 			defer logging.Recover("uevent." + subsystem)
-			dec := uevent.NewDecoder(f)
+			next := decoder(f)
 			for {
-				ev, err := dec.Decode()
+				got, err := next()
 				if err != nil {
 					if !errors.Is(err, os.ErrClosed) {
 						logging.Log.Warn().Msgf("%s: uevent: %v; live updates stopped", subsystem, err)
 					}
 					return
 				}
-				if ev.Subsystem == subsystem {
+				if got == subsystem {
 					emit(struct{}{})
 				}
 			}

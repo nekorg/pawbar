@@ -91,19 +91,6 @@ float4 draw(float4 color, Ctx c, Params p, State s) {
     return float4(0.0, s.n, 0.0, 1.0);
 }
 `
-	// the bar as it was, which for a still bar is the bar
-	trailSrc = `#language slang 2026
-import pawbar_v1;
-
-[History(50)]
-struct Params {
-    float unused;
-};
-
-float4 draw(float4 color, Ctx c, Params p) {
-    return float4(c.history(c.px).rgb, 1.0);
-}
-`
 	// oversized bulk (> 6 KB) spills into katnip's paged store
 	pagedBulkSrc = `#language slang 2026
 import pawbar_v1;

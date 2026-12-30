@@ -391,7 +391,7 @@ func (in *Installer) program(ctx context.Context, src Source, version, dir strin
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	asset := filepath.Base(cmd) + "-linux-" + runtime.GOARCH
+	asset := filepath.Base(cmd) + "-" + runtime.GOOS + "-" + runtime.GOARCH
 	switch {
 	case src.GitHub == "":
 		return "", fmt.Errorf("its command %s is not in the repo, and only GitHub releases can have it prebuilt. clone it to %s and build it there", cmd, filepath.Join(in.Dir, m.Name))
@@ -452,7 +452,7 @@ func (in *Installer) download(ctx context.Context, u string, root *os.Root, to s
 func rightArch(file string) error {
 	f, err := elf.Open(file)
 	if err != nil {
-		return errors.New("not a linux program")
+		return errors.New("not a " + runtime.GOOS + " program")
 	}
 	defer func() { _ = f.Close() }()
 	want := map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}[runtime.GOARCH]

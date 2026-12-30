@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -136,7 +137,10 @@ func expandInclude(v string) string {
 	v = strings.ReplaceAll(v, "$$", "\x00")
 	v = os.Expand(v, func(name string) string {
 		if name == "KITTY_OS" {
-			return "linux"
+			if runtime.GOOS == "linux" {
+				return "linux"
+			}
+			return "bsd"
 		}
 		if val, ok := os.LookupEnv(name); ok {
 			return val

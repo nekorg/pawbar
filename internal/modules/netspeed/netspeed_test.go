@@ -7,6 +7,7 @@
 package netspeed
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/nekorg/pawbar/internal/module"
@@ -28,11 +29,11 @@ func TestLinksSeesLoopback(t *testing.T) {
 			lo = l
 		}
 	}
-	if lo.name != "lo" || lo.index == 0 {
+	if !strings.HasPrefix(lo.name, "lo") || lo.index == 0 {
 		t.Fatalf("no loopback in dump: %+v", all)
 	}
 	one, err := nl.links(lo.index)
-	if err != nil || len(one) != 1 || one[0].name != "lo" {
+	if err != nil || len(one) != 1 || one[0].name != lo.name {
 		t.Fatalf("single get: %+v %v", one, err)
 	}
 	if one[0].rx < lo.rx {

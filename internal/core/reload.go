@@ -8,6 +8,7 @@ package core
 
 import (
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -15,7 +16,10 @@ import (
 	"github.com/rs/zerolog"
 )
 
-const reloadDebounce = 250 * time.Millisecond
+const (
+	reloadDebounce = 250 * time.Millisecond
+	relinkEvery    = 2 * time.Second
+)
 
 // WatchConfig watches the directory containing path (editors replace files
 // by rename, so watching the file itself would go stale) and delivers a
@@ -35,6 +39,7 @@ func WatchFiles(done <-chan struct{}, paths []string, log zerolog.Logger) (<-cha
 	}
 	want := make(map[string]bool)
 	dirs := make(map[string]bool)
+	targets := make(map[string]string)
 	track := func(p string) error {
 		p = filepath.Clean(p)
 		want[p] = true
@@ -45,14 +50,21 @@ func WatchFiles(done <-chan struct{}, paths []string, log zerolog.Logger) (<-cha
 		dirs[d] = true
 		return w.Add(d)
 	}
-	follow := func() {
+	follow := func() (moved bool) {
 		for _, p := range paths {
-			if t, err := filepath.EvalSymlinks(p); err == nil && !want[t] {
+			t, err := filepath.EvalSymlinks(p)
+			if err != nil {
+				continue
+			}
+			moved = moved || targets[p] != t
+			targets[p] = t
+			if !want[t] {
 				if err := track(t); err != nil {
 					log.Warn().Msgf("config watch: %s: %v", t, err)
 				}
 			}
 		}
+		return moved
 	}
 	for _, p := range paths {
 		if err := track(p); err != nil {
@@ -67,6 +79,21 @@ func WatchFiles(done <-chan struct{}, paths []string, log zerolog.Logger) (<-cha
 		defer func() { _ = w.Close() }()
 		var timer *time.Timer
 		var timerC <-chan time.Time
+		soon := func() {
+			if timer == nil {
+				timer = time.NewTimer(reloadDebounce)
+				timerC = timer.C
+			} else {
+				timer.Reset(reloadDebounce)
+			}
+		}
+		// kqueue says nothing about a link that points elsewhere now
+		var relink <-chan time.Time
+		if runtime.GOOS != "linux" {
+			t := time.NewTicker(relinkEvery)
+			defer t.Stop()
+			relink = t.C
+		}
 		for {
 			select {
 			case <-done:
@@ -79,11 +106,10 @@ func WatchFiles(done <-chan struct{}, paths []string, log zerolog.Logger) (<-cha
 					continue
 				}
 				follow()
-				if timer == nil {
-					timer = time.NewTimer(reloadDebounce)
-					timerC = timer.C
-				} else {
-					timer.Reset(reloadDebounce)
+				soon()
+			case <-relink:
+				if follow() {
+					soon()
 				}
 			case err, ok := <-w.Errors:
 				if !ok {

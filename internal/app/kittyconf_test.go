@@ -9,6 +9,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -41,7 +42,11 @@ geninclude gen.py
 include kitty.conf
 `)
 	writeConf(t, filepath.Join(dir, "themes/dark.conf"), "background_opacity 0.8\ninclude ../kitty.conf\n")
-	writeConf(t, filepath.Join(dir, "os-linux.conf"), "tab_bar_edge top\n")
+	osConf := "os-bsd.conf"
+	if runtime.GOOS == "linux" {
+		osConf = "os-linux.conf"
+	}
+	writeConf(t, filepath.Join(dir, osConf), "tab_bar_edge top\n")
 	writeConf(t, filepath.Join(dir, "kitty.d/a.conf"), "click_interval 0.3\n")
 	writeConf(t, filepath.Join(dir, "kitty.d/deep/b.conf"), "click_interval 0.25\n")
 	writeConf(t, filepath.Join(dir, "env.conf"), "scrollback_lines 10\n")
@@ -61,7 +66,7 @@ include kitty.conf
 		}
 	}
 	want := []string{conf}
-	for _, f := range []string{"themes/dark.conf", "os-linux.conf", "kitty.d/a.conf", "kitty.d/deep/b.conf", "env.conf"} {
+	for _, f := range []string{"themes/dark.conf", osConf, "kitty.d/a.conf", "kitty.d/deep/b.conf", "env.conf"} {
 		want = append(want, filepath.Join(dir, f))
 	}
 	slices.Sort(want[1:])

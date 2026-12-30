@@ -12,15 +12,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // powerRoot is a variable so tests can point it at a temporary tree.
 var powerRoot = "/sys/class/power_supply"
-
-// sysfsTick is how often the kernel is asked. it announces the charger, but
-// not every percent.
-const sysfsTick = 30 * time.Second
 
 // readSysfs sums up the computer's batteries like upower's display device.
 func readSysfs() (UPowerDevice, error) {

@@ -15,6 +15,10 @@ import (
 	"github.com/nekorg/pawbar/internal/services/uevent"
 )
 
+// sysfsTick is how often the kernel is asked. it announces the charger, but
+// not every percent.
+const sysfsTick = 30 * time.Second
+
 type batteryModule struct {
 	ctx    *module.Ctx[Options]
 	conn   *dbus.Conn

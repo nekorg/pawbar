@@ -279,11 +279,15 @@ func TestInstallFixedVersion(t *testing.T) {
 
 func TestInstallPrebuilt(t *testing.T) {
 	h := newHub(t)
-	self, err := os.ReadFile("/proc/self/exe")
+	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	asset := "/tool-linux-" + runtime.GOARCH
+	self, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset := "/tool-" + runtime.GOOS + "-" + runtime.GOARCH
 	bin := strings.Replace(small, "./run.sh", "./bin/tool", 1)
 	h.release("v1", map[string]string{ManifestName: bin})
 
@@ -291,10 +295,10 @@ func TestInstallPrebuilt(t *testing.T) {
 	fails(t, err, "no release to download it from")
 	h.latest = "v1"
 	_, err = h.add("me/demo")
-	fails(t, err, "release v1 has no tool-linux-")
+	fails(t, err, "release v1 has no tool-"+runtime.GOOS+"-")
 	h.assets["v1"+asset] = []byte("<html>")
 	_, err = h.add("me/demo")
-	fails(t, err, "not a linux program")
+	fails(t, err, "not a "+runtime.GOOS+" program")
 	h.tidy()
 
 	h.assets["v1"+asset] = self

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/anatol/uevent.go"
 	"golang.org/x/sys/unix"
 )
 
@@ -28,4 +29,16 @@ func open() (*os.File, error) {
 		return nil, fmt.Errorf("uevent bind: %w", err)
 	}
 	return os.NewFile(uintptr(fd), "uevent"), nil
+}
+
+// decoder returns a function that waits for an event and says its subsystem.
+func decoder(f *os.File) func() (string, error) {
+	dec := uevent.NewDecoder(f)
+	return func() (string, error) {
+		ev, err := dec.Decode()
+		if err != nil {
+			return "", err
+		}
+		return ev.Subsystem, nil
+	}
 }

@@ -51,6 +51,20 @@ float4 draw(float4 color, Ctx c, Params p, State s) {
 }
 `
 
+// the bar as it was, which for a still bar is the bar
+const trailSrc = `#language slang 2026
+import pawbar_v1;
+
+[History(50)]
+struct Params {
+    float unused;
+};
+
+float4 draw(float4 color, Ctx c, Params p) {
+    return float4(c.history(c.px).rgb, 1.0);
+}
+`
+
 func TestInstallPixels(t *testing.T) {
 	needTools(t)
 	list := []Effect{

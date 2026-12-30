@@ -8,9 +8,6 @@ package backlight
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
@@ -188,36 +185,6 @@ func legacyDevice(devs []sysfsDevice) (sysfsDevice, bool) {
 	return devs[0], true
 }
 
-// backlightRoot is a variable so tests can point it at a temporary tree.
-var backlightRoot = "/sys/class/backlight"
-
-// scanSysfs lists every backlight device the kernel exposes, dropping the
-// ones that cannot answer for themselves.
-func scanSysfs() []sysfsDevice {
-	entries, err := os.ReadDir(backlightRoot)
-	if err != nil {
-		return nil
-	}
-	var out []sysfsDevice
-	for _, e := range entries {
-		dir := filepath.Join(backlightRoot, e.Name())
-		max, err := readInt(filepath.Join(dir, "max_brightness"))
-		if err != nil || max == 0 {
-			continue
-		}
-		kind, err := os.ReadFile(filepath.Join(dir, "type"))
-		if err != nil {
-			continue
-		}
-		out = append(out, sysfsDevice{
-			Name: e.Name(),
-			Kind: strings.TrimSpace(string(kind)),
-			Max:  max,
-		})
-	}
-	return out
-}
-
 // attribute fills in each device's Connector from the DRM topology.
 func attribute(devs []sysfsDevice, cs []monitor.Connector) []sysfsDevice {
 	for i := range devs {
@@ -229,12 +196,4 @@ func attribute(devs []sysfsDevice, cs []monitor.Connector) []sysfsDevice {
 		}
 	}
 	return devs
-}
-
-func readInt(path string) (int, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return 0, err
-	}
-	return strconv.Atoi(strings.TrimSpace(string(b)))
 }

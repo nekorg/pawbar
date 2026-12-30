@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -290,16 +291,12 @@ func sdkPlugins(t *testing.T) map[string]string {
 
 func openPty(t *testing.T) (*os.File, string) {
 	t.Helper()
-	f, err := os.OpenFile("/dev/ptmx", os.O_RDWR|unix.O_NOCTTY, 0)
+	f, err := openPtmx()
 	if err != nil {
 		t.Skip(err)
 	}
 	t.Cleanup(func() { f.Close() })
-	fd := int(f.Fd())
-	if err := unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0); err != nil {
-		t.Fatal(err)
-	}
-	n, err := unix.IoctlGetInt(fd, unix.TIOCGPTN)
+	n, err := unix.IoctlGetInt(int(f.Fd()), unix.TIOCGPTN)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +463,7 @@ func TestSDKs(t *testing.T) {
 				b := make([]byte, 4096)
 				for {
 					n, err := pty.Read(b)
-					if errors.Is(err, unix.EIO) {
+					if errors.Is(err, unix.EIO) || errors.Is(err, io.EOF) { // nobody has it open
 						time.Sleep(5 * time.Millisecond)
 						continue
 					}
