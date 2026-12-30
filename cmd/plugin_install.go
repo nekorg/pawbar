@@ -185,7 +185,7 @@ func (c *pluginRemoveCmd) Run() error {
 	}
 	if len(files) > 0 {
 		q := fmt.Sprintf("%s has files that are not part of it, or were edited: %s", c.Name, strings.Join(files, ", "))
-		if _, err := unix.IoctlGetTermios(int(os.Stdin.Fd()), unix.TCGETS); err != nil {
+		if _, err := unix.IoctlGetTermios(int(os.Stdin.Fd()), tcgets); err != nil {
 			return fmt.Errorf("%s. run this in a terminal to delete them too", q)
 		}
 		fmt.Printf("%s\ndelete them too? [y/N] ", q)

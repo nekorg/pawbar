@@ -205,7 +205,7 @@ func (c *Canvas) Raw() error {
 	}
 	err = raw.Control(func(fd uintptr) {
 		var t syscall.Termios
-		if !ioctl(fd, syscall.TCGETS, &t) {
+		if !ioctl(fd, tcgets, &t) {
 			return
 		}
 		t.Iflag &^= syscall.IGNBRK | syscall.BRKINT | syscall.PARMRK | syscall.ISTRIP |
@@ -214,7 +214,7 @@ func (c *Canvas) Raw() error {
 		t.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON | syscall.ISIG | syscall.IEXTEN
 		t.Cflag = t.Cflag&^(syscall.CSIZE|syscall.PARENB) | syscall.CS8
 		t.Cc[syscall.VMIN], t.Cc[syscall.VTIME] = 1, 0
-		ioctl(fd, syscall.TCSETS, &t)
+		ioctl(fd, tcsets, &t)
 	})
 	if err == nil && errno != 0 {
 		err = errno

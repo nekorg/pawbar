@@ -32,10 +32,14 @@ func Holder() katnip.Holder {
 	return katnip.DefaultHolder
 }
 
-// Native reports whether img is an ELF executable for this GOARCH.
+// Native reports whether img is an ELF executable for this GOOS and GOARCH.
 func Native(img []byte) bool {
 	want, ok := machines[runtime.GOARCH]
 	if !ok || len(img) < 20 || string(img[:4]) != "\x7fELF" {
+		return false
+	}
+	// FreeBSD brands its executables, linux ones carry 0 or 3
+	if (img[7] == 9) != (runtime.GOOS == "freebsd") {
 		return false
 	}
 	return binary.LittleEndian.Uint16(img[18:20]) == want

@@ -196,10 +196,10 @@ func (b *Bar) Run() error {
 		return err
 	}
 	defer null.Close()
-	if err := syscall.Dup3(int(null.Fd()), 0, 0); err != nil {
+	if err := dup2(int(null.Fd()), 0); err != nil {
 		return err
 	}
-	if err := syscall.Dup3(2, 1, 0); err != nil {
+	if err := dup2(2, 1); err != nil {
 		return err
 	}
 	// comes along with the end of stdin, Stop needs the time

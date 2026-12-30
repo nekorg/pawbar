@@ -13,9 +13,14 @@ all: resvg $(HOLD)
 resvg:
 	cargo build --release --manifest-path resvg/Cargo.toml
 
+ifeq ($(shell uname -s),FreeBSD)
+$(HOLD): hold/hold_freebsd.c
+	$(HOLD_CC) -Os -s -Wall -Wextra -o $@ $<
+else
 $(HOLD): hold/hold.c
 	$(HOLD_CC) $(HOLD_CFLAGS) -Wall -Wextra -o $@ $<
 	$(HOLD_OBJCOPY) -R .comment -R .note.GNU-stack $@
+endif
 
 clean:
 	rm -f $(HOLD)

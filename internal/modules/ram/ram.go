@@ -7,12 +7,7 @@
 package ram
 
 import (
-	"bufio"
-	"errors"
 	"math"
-	"os"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/nekorg/pawbar/internal/module"
@@ -22,50 +17,6 @@ type memStat struct {
 	Total     uint64
 	Available uint64
 	Used      uint64
-}
-
-func readMeminfo() (memStat, error) {
-	f, err := os.Open("/proc/meminfo")
-	if err != nil {
-		return memStat{}, err
-	}
-	defer func() { _ = f.Close() }()
-
-	var total, avail uint64
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := scanner.Text()
-		read := func(prefix string) (uint64, bool) {
-			if !strings.HasPrefix(line, prefix) {
-				return 0, false
-			}
-			fields := strings.Fields(line)
-			if len(fields) < 2 {
-				return 0, false
-			}
-			v, err := strconv.ParseUint(fields[1], 10, 64)
-			if err != nil {
-				return 0, false
-			}
-			return v * 1024, true
-		}
-		if v, ok := read("MemTotal:"); ok {
-			total = v
-		}
-		if v, ok := read("MemAvailable:"); ok {
-			avail = v
-		}
-		if total != 0 && avail != 0 {
-			break
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return memStat{}, err
-	}
-	if total == 0 {
-		return memStat{}, errors.New("MemTotal not found in /proc/meminfo")
-	}
-	return memStat{Total: total, Available: avail, Used: total - avail}, nil
 }
 
 type ramModule struct {
@@ -88,9 +39,9 @@ func (m *ramModule) OnState(ctx *module.Ctx[Options]) {
 }
 
 func (m *ramModule) sample(ctx *module.Ctx[Options]) {
-	stat, err := readMeminfo()
+	stat, err := readMemory()
 	if err != nil {
-		ctx.Log("meminfo: %v", err)
+		ctx.Log("reading memory: %v", err)
 		return
 	}
 	m.stat = stat
