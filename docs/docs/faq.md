@@ -85,7 +85,7 @@ for a failed start. These modules can't start without a service or a device:
 | [`battery`](/docs/modules/battery) | a battery. On a desktop computer, the module can be removed |
 | [`bluetooth`](/docs/modules/bluetooth) | bluez, and a Bluetooth adapter |
 | [`powerprofiles`](/docs/modules/powerprofiles) | power-profiles-daemon or tuned-ppd |
-| [`wifi`](/docs/modules/wifi) | NetworkManager |
+| [`wifi`](/docs/modules/wifi) | NetworkManager, only on Linux |
 | [`window`](/docs/modules/window), [`ws`](/docs/modules/ws) | Hyprland, sway or i3 |
 
 A failed module is started again when the config is saved or pawbar is restarted. This also applies if

@@ -40,7 +40,8 @@ format](/docs/format-strings#numbers-and-text) such as `{used:.1f}` changes that
 The available memory is `MemAvailable` from `/proc/meminfo`, the same value as in the column
 "available" of `free`. It's an estimate by the kernel of how much memory programs can still use
 without swapping. It includes the page cache and other memory that the kernel can reclaim, so a
-large cache doesn't count as used memory.
+large cache doesn't count as used memory. On FreeBSD, it's the sum of the free, inactive, cached and
+laundry memory.
 
 ## Units
 

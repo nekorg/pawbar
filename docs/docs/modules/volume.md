@@ -3,7 +3,7 @@
 `volume` shows the volume of the current audio output, the default sink of the audio server.
 Scrolling on the module changes the volume, a left click mutes the output, and a right click
 opens a menu with all outputs. It works with PipeWire and PulseAudio. PipeWire needs
-`pipewire-pulse`.
+`pipewire-pulse`. FreeBSD has neither by default, and `pkg install pulseaudio` adds PulseAudio.
 
 ![The icon at 20%, 45% and 80%, a muted output, and no connection to the audio server](/shots/module-volume.png)
 

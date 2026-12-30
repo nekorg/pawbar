@@ -31,6 +31,9 @@ logind, which can ask for a password, for example when another user is logged in
 Logout uses the session in the variable `XDG_SESSION_ID`. If the variable isn't set, for example
 in a systemd user service, logind chooses the graphical session of the user.
 
+On FreeBSD, the menu runs `shutdown` and `acpiconf` instead, for which the user has to be in the group
+`operator`. Logout only works on Hyprland and sway there.
+
 There's no entry to lock the screen. A mouse binding can do that instead.
 
 ## Example

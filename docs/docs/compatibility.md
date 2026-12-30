@@ -13,7 +13,7 @@ managers where [kitty's panels](https://sw.kovidgoyal.net/kitty/kittens/panel/) 
 window titles and the detection of fullscreen windows also need support for the compositor in
 pawbar itself, which exists for Hyprland, sway and i3 for now.
 
-For now, pawbar only runs on Linux, on x86_64 and aarch64.
+pawbar runs on Linux, on x86_64 and aarch64, and on [FreeBSD](#freebsd) 14 and 15, on x86_64.
 
 ## Wayland
 
@@ -50,6 +50,23 @@ For now, pawbar only runs on Linux, on x86_64 and aarch64.
 - bspwm and xmonad don't support the window types that kitty needs for panels.
 - The backend of kitty is what counts. With `linux_display_server x11` in `kitty.conf`, this table
   also applies to a Wayland session.
+
+## FreeBSD
+
+The bar, the menus and most modules are the same as on Linux. These modules are different:
+
+| Module | On FreeBSD |
+|---|---|
+| [`wifi`](/docs/modules/wifi) | reads the network from the kernel, NetworkManager isn't needed |
+| [`battery`](/docs/modules/battery#backend) | without upower, reads the battery through ACPI |
+| [`backlight`](/docs/modules/backlight#permissions) | laptop screens only, no DDC/CI for external monitors |
+| [`session`](/docs/modules/session#menu-entries) | the user has to be in the group `operator` |
+| [`volume`](/docs/modules/volume) | needs PulseAudio, and doesn't control the sound system of FreeBSD directly |
+| [`bluetooth`](/docs/modules/bluetooth), [`powerprofiles`](/docs/modules/powerprofiles) | not available, because their services don't exist there |
+
+I could only test pawbar in a virtual machine with sway. A battery, a backlight, a real Wi-Fi card,
+Hyprland and [effects](/docs/effects) are untested on FreeBSD. Problems can be reported on
+[GitHub](https://github.com/nekorg/pawbar/issues).
 
 ## kitty versions
 

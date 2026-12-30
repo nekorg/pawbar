@@ -1,7 +1,8 @@
 # Wi-Fi
 
 `wifi` shows the signal strength of the Wi-Fi network as an icon. It can also show the name of
-the network. The data comes from NetworkManager.
+the network. The data comes from NetworkManager, or from
+the kernel on FreeBSD.
 
 ![The icons from a weak to a strong signal, and the icon without a connection](/shots/module-wifi.png)
 
@@ -26,8 +27,8 @@ right:
 The list of icons can have any length. The range from 0 to 100% is divided equally between the
 icons. With the five default icons, the icon changes at 20%, 40%, 60% and 80%.
 
-`tick` only affects the signal strength. Changes to the connection arrive as D-Bus signals from
-NetworkManager and are shown immediately.
+`tick` only affects the signal strength. Changes to the connection arrive as events from
+NetworkManager or the kernel, and are shown immediately.
 
 ### Adapter
 
@@ -38,7 +39,7 @@ NetworkManager and are shown immediately.
 | `wl*` | the same as `auto`, but only among the adapters whose name matches the pattern |
 
 If several adapters are connected, the module stays with the one it already shows. `nmcli device`
-lists the names of the adapters.
+lists the names of the adapters, and so does `ifconfig -l` on FreeBSD.
 
 An adapter can be plugged in while the bar is running. Until there is one, the module is in the
 state `disconnected`.

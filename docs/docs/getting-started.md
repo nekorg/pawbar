@@ -10,6 +10,7 @@ effects without a single line of GTK.
 | What | Supported |
 |---|---|
 | Compositor | Hyprland and sway: everything. i3: no menus. GNOME: not supported. Others: [Compatibility](/docs/compatibility). |
+| System | Linux on x86_64 and aarch64, [FreeBSD](/docs/compatibility#freebsd) on x86_64 |
 | kitty | 0.42.2+, 0.49+ for [shader effects](/docs/effects), 1.0+ for the ones that keep state |
 | Libraries | glibc 2.35+ (prebuilt binaries), harfbuzz, freetype, fontconfig |
 
@@ -23,6 +24,7 @@ Some modules need a daemon, such as upower for `battery` or NetworkManager for
 | Arch | `yay -S pawbar` (source) or `pawbar-bin` (prebuilt) |
 | Nix | `nix run github:nekorg/pawbar` |
 | Debian, Ubuntu | [`.deb`](/docs/install#debian-ubuntu) |
+| FreeBSD | [tarball](/docs/install#freebsd) |
 | Fedora | [`.rpm`](/docs/install#fedora) |
 | openSUSE | [`.rpm`](/docs/install#opensuse) |
 | Anything else | [prebuilt binary](/docs/install#prebuilt-binary) or [source](/docs/install#from-source) |

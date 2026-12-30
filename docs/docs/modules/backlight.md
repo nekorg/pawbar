@@ -79,8 +79,8 @@ The module has no states of its own.
 | `backend` | What it does |
 |---|---|
 | `auto` | selects the backend for each monitor |
-| `sysfs` | uses the backlight devices of the kernel in `/sys/class/backlight`, for laptop screens |
-| `ddc` | uses DDC/CI over I2C, for external monitors |
+| `sysfs` | uses the backlight devices of the kernel in `/sys/class/backlight`, or in `/dev/backlight` on FreeBSD, for laptop screens |
+| `ddc` | uses DDC/CI over I2C, for external monitors, only on Linux |
 
 `auto` checks these in order, and uses the first one that is available:
 
@@ -121,6 +121,8 @@ pawbar sets the brightness through logind, which allows it for the active sessio
 a udev rule or a password. On a system without logind, pawbar writes to
 `/sys/class/backlight/*/brightness`, for which the user has to be in the group `video`. If that
 fails too, it uses `brightnessctl` if it's installed.
+
+On FreeBSD, pawbar writes to `/dev/backlight/*`, and the user has to be in the group `video`.
 
 ### External monitors
 

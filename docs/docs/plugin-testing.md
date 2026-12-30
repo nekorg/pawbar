@@ -59,9 +59,9 @@ The rest depends on the kind of program:
 
 - **Scripts** are used directly from the repository. A Python plugin also has to contain `pawbar.py`.
 - **Compiled programs** are attached to the GitHub release. The files are named after the command, with the
-  architecture at the end. For `command: ./pomodoro`, they are `pomodoro-linux-amd64` and
-  `pomodoro-linux-arm64`. Don't commit the binary to the repository. `plugin add` downloads the one for the
-  architecture of the system.
+  system and the architecture at the end. For `command: ./pomodoro`, they are `pomodoro-linux-amd64`,
+  `pomodoro-linux-arm64` and `pomodoro-freebsd-amd64`. Don't commit the binary to the repository. `plugin add` downloads the one for the
+  system it runs on.
 
 Nothing from the repository is run during the installation, so a program can't be compiled there. Binaries are
 only downloaded from GitHub. On other hosts, the program has to be in the repository.

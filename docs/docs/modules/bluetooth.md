@@ -1,7 +1,8 @@
 # Bluetooth
 
 `bluetooth` shows whether Bluetooth is on and a device is connected. The module is hidden while
-no device is connected. The data comes from bluez.
+no device is connected. The data comes from bluez, so the module only
+works on Linux.
 
 ![The icon with a connected device, and with Bluetooth turned off](/shots/module-bluetooth.png)
 

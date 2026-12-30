@@ -2,7 +2,8 @@
 
 `powerprofiles` shows the active power profile. A left click switches to the next profile, and
 a right click opens a menu with all of them. The profiles come from power-profiles-daemon, or
-from tuned-ppd, which replaces it on Fedora.
+from tuned-ppd, which replaces it on Fedora. Neither exists on FreeBSD, so the module only works on
+Linux.
 
 ![The icons for performance, balanced and power saving](/shots/module-powerprofiles.png)
 

@@ -1,6 +1,6 @@
 # Install
 
-Latest release: `v%PAWBAR_VERSION%`, for x86_64 and aarch64.
+Latest release: `v%PAWBAR_VERSION%`, for Linux on x86_64 and aarch64, and FreeBSD on x86_64.
 
 | System | |
 |---|---|
@@ -9,6 +9,7 @@ Latest release: `v%PAWBAR_VERSION%`, for x86_64 and aarch64.
 | Fedora | [COPR](#fedora) |
 | openSUSE | [`.rpm`](#opensuse) |
 | Nix, home-manager | [flake](#nix) |
+| FreeBSD | [tarball](#freebsd) |
 | Others | [tarball](#prebuilt-binary), [source](#from-source) |
 
 The prebuilt binary, the `.deb` and the `.rpm` need glibc 2.35 or newer, which
@@ -58,6 +59,19 @@ curl -LO https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/pa
 sudo zypper install ./pawbar-%PAWBAR_VERSION%-1.$(uname -m).rpm
 ```
 
+## FreeBSD
+
+These commands need root, and work on FreeBSD 14 and 15:
+
+```sh
+pkg install kitty
+fetch -o - https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/pawbar-v%PAWBAR_VERSION%-freebsd-amd64.tar.gz | tar xz
+install pawbar-v%PAWBAR_VERSION%-freebsd-amd64/pawbar /usr/local/bin/
+```
+
+[Compatibility](/docs/compatibility#freebsd) lists the modules that are different on FreeBSD.
+For [effects](/docs/effects), install `slang`.
+
 ## Prebuilt binary
 
 ```sh
@@ -82,6 +96,9 @@ sudo make install
 |---|---|
 | `make PREFIX=~/.local install` | installs to `~/.local/bin` instead of `/usr/local/bin` |
 | `sudo make uninstall` | removes the binary and the man page, keeps `~/.config/pawbar` |
+
+On FreeBSD, `pkg install git gmake go rust` installs what the build requires, and the command is
+`gmake` instead of `make`.
 
 ## Nix
 
@@ -173,7 +190,7 @@ Options under `programs.pawbar`:
 |---|---|
 | `slangc` (`shader-slang`) | [effects](/docs/effects) |
 | upower | [`battery`](/docs/modules/battery), which also works without it |
-| NetworkManager | [`wifi`](/docs/modules/wifi) |
+| NetworkManager | [`wifi`](/docs/modules/wifi) on Linux |
 | bluez | [`bluetooth`](/docs/modules/bluetooth) |
 | pipewire-pulse or pulseaudio | [`volume`](/docs/modules/volume) |
 | power-profiles-daemon | [`powerprofiles`](/docs/modules/powerprofiles) |

@@ -52,7 +52,7 @@ right:
 |---|---|
 | `auto` | uses upower, and `sysfs` if upower isn't available or has no battery |
 | `upower` | only uses upower |
-| `sysfs` | reads the battery from the kernel, in `/sys/class/power_supply` |
+| `sysfs` | reads the battery from the kernel, in `/sys/class/power_supply`, or in `hw.acpi.battery` on FreeBSD |
 
 With `sysfs`, the module updates every 30 seconds, and right away when the charger is plugged
 in or unplugged. Several batteries are shown as one, the same as with upower. The batteries of
@@ -71,7 +71,8 @@ it.
 | `{minutes}` | minutes in addition to `{hours}`, from 0 to 59 |
 
 The remaining time is an estimate. With `sysfs`, it's calculated from the current power usage,
-so it changes more often than the one from upower. `{hours}` and `{minutes}` are both 0 when
+so it changes more often than the one from upower. On FreeBSD, `sysfs` only has an estimate while the
+battery is discharging. `{hours}` and `{minutes}` are both 0 when
 there's no estimate, which is the case for a full battery.
 
 ## States

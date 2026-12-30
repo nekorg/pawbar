@@ -83,15 +83,15 @@ the `.deb` and signed `.rpm` files are also on the
 
 ### prebuilt
 
-x86_64 and aarch64 binaries for glibc 2.35+ live on the
-[releases page](https://github.com/nekorg/pawbar/releases/latest), next to
+linux (x86_64 and aarch64, glibc 2.35+) and freebsd (x86_64) binaries live on
+the [releases page](https://github.com/nekorg/pawbar/releases/latest), next to
 checksums, a signature and build attestations. grab the tarball for your
 arch and put `pawbar` on your PATH.
 
 ### build
 
-needs go 1.25.6+, make, a C compiler, cargo. yes there's rust in here. no i
-won't apologize.
+needs go 1.25.6+, make (gmake on freebsd), a C compiler, cargo. yes there's
+rust in here. no i won't apologize.
 
 ```sh
 git clone https://github.com/nekorg/pawbar.git
