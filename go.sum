@@ -8,8 +8,8 @@ github.com/alecthomas/repr v0.5.2 h1:SU73FTI9D1P5UNtvseffFSGmdNci/O6RsqzeXJtP0Qs
 github.com/alecthomas/repr v0.5.2/go.mod h1:Fr0507jx4eOXV7AlPV6AVZLYrLIuIeSOWtW57eE/O/4=
 github.com/anatol/uevent.go v1.0.1 h1:p28ivKinE87sf0hfzvLBv5Dlu8XnNQDYdh/K/gGIVbE=
 github.com/anatol/uevent.go v1.0.1/go.mod h1:h/9exRJPbae3O9/DICbplzjY5yQ7alypsuWErAVIplA=
-github.com/codelif/outputs v0.2.0 h1:o3+hPY0bVjrw0/nLNJC52ZfCU8iAxAic1f8+e+2dDsc=
-github.com/codelif/outputs v0.2.0/go.mod h1:Xh071cMvrv+e1krHKW5fwbHwWinQPLO50unk+D/onMA=
+github.com/codelif/outputs v0.2.1-0.20261230111624-a95807b8137f h1:xrel0TDDTWl75ZUo5Morn8PcS4DIUe90/HhjlADXl+8=
+github.com/codelif/outputs v0.2.1-0.20261230111624-a95807b8137f/go.mod h1:Xh071cMvrv+e1krHKW5fwbHwWinQPLO50unk+D/onMA=
 github.com/codelif/pulseaudio v1.2.0 h1:RQFB33mSOm4w83BbGfEwN4w42xGi7ipDJe3+5EUU0rA=
 github.com/codelif/pulseaudio v1.2.0/go.mod h1:XLFQbmGVWnfNJ4lcxftFdm+CwlZRgEAjCgyW96XIeZw=
 github.com/codelif/xdgicons v0.4.0 h1:xb0PkdmGLCaS6Z7ch7Msy9LuJMfNbYzqjcluA/fkAD8=
@@ -48,10 +48,10 @@ github.com/mattn/go-colorable v0.1.14 h1:9A9LHSqF/7dyVVX6g0U9cwm9pG3kP9gSzcuIPHP
 github.com/mattn/go-colorable v0.1.14/go.mod h1:6LmQG8QLFO4G5z1gPvYEzlUgJ2wF+stgPZH1UqBm1s8=
 github.com/mattn/go-isatty v0.0.20 h1:xfD0iDuEKnDkl03q4limB+vH+GxLEtL/jb4xVJSWWEY=
 github.com/mattn/go-isatty v0.0.20/go.mod h1:W+V8PltTTMOvKvAeJH7IuucS94S2C6jfK/D7dTCTo3Y=
-github.com/nekorg/katnip v0.13.0 h1:7bb25O6S5Q++1y9DF1l4PXIuoC7IzPaG/5svf6B32fc=
-github.com/nekorg/katnip v0.13.0/go.mod h1:wCXnLullM8YtI07ZWaKxOqGP1vNifTF9AYn8Ov6GNl0=
-github.com/nekorg/pawxis v0.18.1-0.20261217075533-b083bf18060c h1:4aGE2bAnCSAnWs+lqrwJ9OfGL+o4MKpjaKufCTYyshQ=
-github.com/nekorg/pawxis v0.18.1-0.20261217075533-b083bf18060c/go.mod h1:i41nbDq0NbWl/G8XjhUIvjw696NIWrUOmM9q/sufErg=
+github.com/nekorg/katnip v0.13.1-0.20261230111625-37909023bb83 h1:32JoXxw1D/DgcPU4i3MRqw7VHBZgVT+E3Z7HshYu95k=
+github.com/nekorg/katnip v0.13.1-0.20261230111625-37909023bb83/go.mod h1:wCXnLullM8YtI07ZWaKxOqGP1vNifTF9AYn8Ov6GNl0=
+github.com/nekorg/pawxis v0.18.1-0.20261230115853-2caef2849aa0 h1:dzQFLjlYZxYl7cGR79kiUDnAS9e9PzpqbWJ97xBGDKE=
+github.com/nekorg/pawxis v0.18.1-0.20261230115853-2caef2849aa0/go.mod h1:i41nbDq0NbWl/G8XjhUIvjw696NIWrUOmM9q/sufErg=
 github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c h1:ncq/mPwQF4JjgDlrVEn3C11VoGHZN7m8qihwgMEtzYw=
 github.com/power-devops/perfstat v0.0.0-20210106213030-5aafc221ea8c/go.mod h1:OmDBASR4679mdNQnz2pUhc2G8CO2JrUAVFDRBDP/hJE=
 github.com/rockorager/go-uucode v1.2.2 h1:bqVVrZtdwb8v4OB5BIw/aSAKXvGMbOjQwDTHsRC7XhU=

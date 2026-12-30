@@ -2,13 +2,13 @@ module github.com/nekorg/pawbar
 
 go 1.25.6
 
-replace go.rockorager.dev/vaxis => github.com/nekorg/pawxis v0.18.1-0.20261217075533-b083bf18060c
+replace go.rockorager.dev/vaxis => github.com/nekorg/pawxis v0.18.1-0.20261230115853-2caef2849aa0
 
 require (
 	github.com/Wifx/gonetworkmanager/v3 v3.2.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/anatol/uevent.go v1.0.1
-	github.com/codelif/outputs v0.2.0
+	github.com/codelif/outputs v0.2.1-0.20261230111624-a95807b8137f
 	github.com/codelif/pulseaudio v1.2.0
 	github.com/codelif/xdgicons v0.4.0
 	github.com/expr-lang/expr v1.18.2
@@ -18,7 +18,7 @@ require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/godbus/dbus/v5 v5.1.0
 	github.com/itchyny/timefmt-go v0.1.6
-	github.com/nekorg/katnip v0.13.0
+	github.com/nekorg/katnip v0.13.1-0.20261230111625-37909023bb83
 	github.com/rs/zerolog v1.35.1
 	github.com/shirou/gopsutil/v3 v3.24.5
 	go.rockorager.dev/vaxis v0.14.0
