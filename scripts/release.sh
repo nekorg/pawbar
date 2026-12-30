@@ -2,7 +2,7 @@
 # the release steps, in order:
 #   bump vX.Y.Z    write the version everywhere and the licenses, then commit, tag and push by hand
 # ci runs the rest on the tag:
-#   build          tarball, deb and rpm in dist/
+#   build          tarball in dist/, on linux a deb and rpm too
 #   sign DIR       sign the files in DIR, write SHA256SUMS and the apt index
 #   aur vX.Y.Z     push both packages to the aur, the release has to be public
 set -euo pipefail
@@ -84,22 +84,26 @@ pubkey() {
 }
 
 build() {
-	local version=${VERSION:-$(git describe --tags --match 'v*' --always)} arch goarch name
-	arch=$(uname -m)
-	goarch=${arch/x86_64/amd64} goarch=${goarch/aarch64/arm64}
-	name=pawbar-$version-linux-$arch
+	local version=${VERSION:-$(git describe --tags --match 'v*' --always)} os arch goarch name make=make
+	local owner=(--owner=0 --group=0 --numeric-owner)
+	os=$(uname -s | tr '[:upper:]' '[:lower:]') arch=$(uname -m)
+	[[ $os != freebsd ]] || { make=gmake owner=(--uid 0 --gid 0 --numeric-owner); }
+	name=pawbar-$version-$os-$arch
 
 	# go.mod alone, a local go.work is ignored
-	GOWORK=off make pawbar VERSION="$version" GOLDFLAGS="-s -w"
+	GOWORK=off $make pawbar VERSION="$version" GOLDFLAGS="-s -w"
 	rm -rf dist && mkdir -p "dist/$name"
 	cp -r pawbar LICENSE README.md docs/examples packaging/pawbar.1 packaging/THIRD-PARTY-LICENSES "dist/$name/"
-	tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$name"
+	tar -C dist "${owner[@]}" -czf "dist/$name.tar.gz" "$name"
 	rm -r "dist/$name"
-	pubkey >dist/key.asc
-	for f in deb rpm; do
-		VERSION=$version GOARCH=$goarch "${NFPM:-nfpm}" package -f packaging/nfpm.yaml -p $f -t dist/
-	done
-	rm dist/key.asc
+	if [[ $os == linux ]]; then
+		goarch=${arch/x86_64/amd64} goarch=${goarch/aarch64/arm64}
+		pubkey >dist/key.asc
+		for f in deb rpm; do
+			VERSION=$version GOARCH=$goarch "${NFPM:-nfpm}" package -f packaging/nfpm.yaml -p $f -t dist/
+		done
+		rm dist/key.asc
+	fi
 	(cd dist && sha256sum pawbar* >SHA256SUMS)
 }
 
@@ -161,6 +165,7 @@ bump)
 	echo "$tag" >VERSION
 	sed -i "s/^\(Version: *\).*/\1${tag#v}/" packaging/rpm/pawbar.spec
 	sed -i "s/^pkgver=.*/pkgver=${tag#v}/; s/^pkgrel=.*/pkgrel=1/" packaging/aur/*/PKGBUILD
+	sed -i "s/^\(DISTVERSION=\t\).*/\1${tag#v}/" packaging/freebsd/Makefile
 	licenses
 	[[ -f packaging/notes/$tag.md ]] || echo "no packaging/notes/$tag.md, the notes will be made from the commits"
 	;;

@@ -71,8 +71,38 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  freebsd:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1.6.2
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOTOOLCHAIN: go1.27.4
+        with:
+          # runs on 15 too, a build from 15 doesn't run here
+          release: "14.5"
+          envs: VERSION GOTOOLCHAIN
+          prepare: pkg install -y bash git gmake go rust
+          run: |
+            git config --global --add safe.directory "$PWD"
+            scripts/release.sh build
+            go version -m pawbar | grep vcs.modified=false || { git status --short; echo "::error::the build is marked dirty"; exit 1; }
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-freebsd
+          path: dist/
+          if-no-files-found: error
+
   release:
-    needs: build
+    needs: [build, freebsd]
     runs-on: ubuntu-24.04
     # holds the two keys
     environment: release
