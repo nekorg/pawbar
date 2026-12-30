@@ -44,6 +44,11 @@ func TestImageRuns(t *testing.T) {
 	defer func() { _ = cmd.Process.Kill() }()
 	time.Sleep(50 * time.Millisecond)
 	ps := func(column string) string {
+		// clean linux builders have no ps
+		if stat, err := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/stat"); err == nil {
+			comm, state, _ := strings.Cut(string(stat[bytes.IndexByte(stat, '(')+1:]), ") ")
+			return map[string]string{"comm": comm, "state": state[:1]}[column]
+		}
 		out, err := exec.Command("ps", "-o", column+"=", "-p", strconv.Itoa(cmd.Process.Pid)).Output()
 		if err != nil {
 			t.Fatal(err)
