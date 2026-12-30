@@ -25,8 +25,9 @@ test: native
 
 install:
 	@[ -f pawbar ] || { echo "no pawbar binary, run make first" >&2; exit 1; }
-	install -Dm755 pawbar "$(DESTDIR)$(BINDIR)/pawbar"
-	install -Dm644 packaging/pawbar.1 "$(DESTDIR)$(MANDIR)/man1/pawbar.1"
+	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(MANDIR)/man1"
+	install -m755 pawbar "$(DESTDIR)$(BINDIR)/pawbar"
+	install -m644 packaging/pawbar.1 "$(DESTDIR)$(MANDIR)/man1/pawbar.1"
 
 uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/pawbar" "$(DESTDIR)$(MANDIR)/man1/pawbar.1"
