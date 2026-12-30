@@ -30,9 +30,8 @@ Nerd Font.
 Kovid Goyal's bar, recreated as shown in the demo video on the
 [kitty homepage](https://sw.kovidgoyal.net/kitty/). The original shows an amount of money instead
 of the battery, which you can add with the [`exec` module](/docs/modules/exec) or a
-[plugin](/docs/plugins). It also has a number at the right edge instead of the other workspaces. I
-don't know what that number is. It could be tmux sessions, but
-[I](https://github.com/kovidgoyal/kitty/issues/391#issuecomment-638320745) [doubt](https://github.com/kovidgoyal/kitty/issues/391#issuecomment-436246034) [it](https://github.com/kovidgoyal/kitty/issues/413#issuecomment-406313321).
+[plugin](/docs/plugins). It also has the number of unread emails at the right edge
+instead of the other workspaces.
 
 [![A black bar with colored arrows. A click on a workspace at the right edge moves it to the left edge](/shots/example-kovid.webp)](/shots/example-kovid.webp){target="_blank"}
 
