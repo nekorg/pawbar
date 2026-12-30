@@ -55,3 +55,26 @@ jobs:
 
       - name: Test with race detector
         run: make test TESTFLAGS=-race
+
+  freebsd:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and test
+        uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1.6.2
+        env:
+          GOTOOLCHAIN: go1.27.4
+        with:
+          release: "14.5"
+          envs: GOTOOLCHAIN
+          copyback: false
+          prepare: pkg install -y git gmake go rust kitty dbus dejavu
+          run: |
+            git config --global --add safe.directory "$PWD"
+            gmake
+            go vet -tags kittyonly,netgo ./...
+            gmake test
