@@ -6,20 +6,16 @@
 
 package wifi
 
-import (
-	"testing"
-
-	"github.com/godbus/dbus/v5"
-)
+import "testing"
 
 func TestPick(t *testing.T) {
-	idle := []adapter{{path: "/1", iface: "wlan0"}, {path: "/2", iface: "wlp2s0"}}
-	second := []adapter{{path: "/1", iface: "wlan0"}, {path: "/2", iface: "wlp2s0", ssid: "home"}}
-	both := []adapter{{path: "/1", iface: "wlan0", ssid: "home"}, {path: "/2", iface: "wlp2s0", ssid: "home"}}
+	idle := []adapter{{id: "/1", iface: "wlan0"}, {id: "/2", iface: "wlp2s0"}}
+	second := []adapter{{id: "/1", iface: "wlan0"}, {id: "/2", iface: "wlp2s0", ssid: "home"}}
+	both := []adapter{{id: "/1", iface: "wlan0", ssid: "home"}, {id: "/2", iface: "wlp2s0", ssid: "home"}}
 	for _, s := range []struct {
-		list        []adapter
-		want        string
-		shown, path dbus.ObjectPath
+		list      []adapter
+		want      string
+		shown, id string
 	}{
 		{nil, "auto", "/1", ""},
 		{idle, "auto", "", "/1"},
@@ -30,8 +26,8 @@ func TestPick(t *testing.T) {
 		{both, "auto", "", "/1"},
 		{both, "auto", "/2", "/2"},
 	} {
-		if got := pick(s.list, s.want, s.shown); got.path != s.path {
-			t.Errorf("pick(%+v, %s, %s) = %q, want %q", s.list, s.want, s.shown, got.path, s.path)
+		if got := pick(s.list, s.want, s.shown); got.id != s.id {
+			t.Errorf("pick(%+v, %s, %s) = %q, want %q", s.list, s.want, s.shown, got.id, s.id)
 		}
 	}
 }
