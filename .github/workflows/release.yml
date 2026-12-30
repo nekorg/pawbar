@@ -72,6 +72,10 @@ jobs:
           if-no-files-found: error
 
   freebsd:
+    strategy:
+      matrix:
+        # arm is emulated and slow
+        arch: [x86_64, aarch64]
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -87,9 +91,11 @@ jobs:
         with:
           # runs on 15 too, a build from 15 doesn't run here
           release: "14.5"
+          arch: ${{ matrix.arch }}
           envs: VERSION GOTOOLCHAIN
           prepare: pkg install -y bash git gmake go rust
           run: |
+            set -e
             git config --global --add safe.directory "$PWD"
             scripts/release.sh build
             go version -m pawbar | grep vcs.modified=false || { git status --short; echo "::error::the build is marked dirty"; exit 1; }
@@ -97,7 +103,7 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-freebsd
+          name: dist-freebsd-${{ matrix.arch }}
           path: dist/
           if-no-files-found: error
 

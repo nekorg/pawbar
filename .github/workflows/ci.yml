@@ -57,6 +57,10 @@ jobs:
         run: make test TESTFLAGS=-race
 
   freebsd:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -70,11 +74,16 @@ jobs:
           GOTOOLCHAIN: go1.27.4
         with:
           release: "14.5"
+          arch: ${{ matrix.arch }}
           envs: GOTOOLCHAIN
           copyback: false
-          prepare: pkg install -y git gmake go rust kitty dbus dejavu
+          prepare: pkg install -y git gmake go rust
           run: |
+            set -e
             git config --global --add safe.directory "$PWD"
             gmake
+            # arm is emulated, too slow for the timeouts in the tests
+            [ "$(uname -m)" = amd64 ] || exit 0
+            pkg install -y kitty dbus dejavu
             go vet -tags kittyonly,netgo ./...
             gmake test
