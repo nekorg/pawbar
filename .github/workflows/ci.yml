@@ -77,7 +77,9 @@ jobs:
           arch: ${{ matrix.arch }}
           envs: GOTOOLCHAIN
           copyback: false
-          prepare: pkg install -y git gmake go rust
+          # the prepared vm is cached by this text, keep it the same in release.yml
+          cache-after-prepare: true
+          prepare: pkg install -y bash git-tiny gmake go rust
           run: |
             set -e
             git config --global --add safe.directory "$PWD"

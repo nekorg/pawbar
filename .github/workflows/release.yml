@@ -93,7 +93,9 @@ jobs:
           release: "14.5"
           arch: ${{ matrix.arch }}
           envs: VERSION GOTOOLCHAIN
-          prepare: pkg install -y bash git gmake go rust
+          # ci.yml fills the cache, by this exact text
+          cache-after-prepare: true
+          prepare: pkg install -y bash git-tiny gmake go rust
           run: |
             set -e
             git config --global --add safe.directory "$PWD"
