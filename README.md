@@ -3,8 +3,8 @@
   <h1>pawbar</h1>
 </div>
 
-pawbar is a status bar where every goddamn surface is a kitty window. bar?
-kitty. tray menu? kitty. calendar? kitty. tooltip? you already know.
+pawbar is a status bar where every single surface is a kitty window. bar?
+kitty. tray menu? kitty. calendar? kitty. tooltip? ...
 
 turns out a terminal is a perfectly good GUI toolkit once you stop asking it to
 pretend it's a VT100.
