@@ -23,8 +23,8 @@ import (
 // of the bar. layer-shell has no event for a click outside a surface, so
 // something has to be there to be clicked.
 
-// catcherOptions park a catcher the way a spare is parked: mapped, off the
-// right edge of its output. menus sit on the overlay layer, so a catcher
+// catcherOptions park a catcher the way a spare is parked: mapped, off
+// every monitor. menus sit on the overlay layer, so a catcher
 // never comes up over one whatever order they mapped in.
 func catcherOptions(mon outputs.Monitor) []katnip.Option {
 	return []katnip.Option{
@@ -294,6 +294,22 @@ func (cs *Catchers) Reapply() {
 	}
 	for c := range cs.retiring {
 		c.reapply()
+	}
+}
+
+func (cs *Catchers) repark() {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	again := func(c *catcher) {
+		if m := cs.modeFor(c.mon.Name); m == CatcherParked || m == CatcherParkedOverlay {
+			c.want(m)
+		}
+	}
+	for _, c := range cs.live {
+		again(c)
+	}
+	for c := range cs.retiring {
+		again(c)
 	}
 }
 

@@ -291,14 +291,21 @@ func (s *Session) finish() {
 	<-s.finished
 }
 
-// park puts the panel back where a spare lives: off-screen past its output's
-// right edge, at the warm size, with the keyboard released. The exact
-// inverse of reveal, and what makes a closed menu reusable instead of dead.
-func (s *Session) park() {
-	err := s.p.Configure(katnip.WithPosition(parkX(s.mon), 0), katnip.WithLayer(katnip.LayerTop), katnip.WithFocus(katnip.FocusNotAllowed))
+// stow moves the panel off every monitor and makes it see-through, in case it
+// ends up on one anyway. every open sets the opacity again.
+func stow(p *katnip.Panel, mon outputs.Monitor) {
+	err := p.Configure(katnip.WithPosition(parkX(mon), 0), katnip.WithLayer(katnip.LayerTop), katnip.WithFocus(katnip.FocusNotAllowed))
 	if err != nil {
 		logging.Log.Warn().Msgf("menus: parking failed: %v", err)
 	}
+	_ = p.SetOpacity(0)
+}
+
+// park puts the panel back where a spare lives: off-screen past every
+// monitor, at the warm size, with the keyboard released. The exact
+// inverse of reveal, and what makes a closed menu reusable instead of dead.
+func (s *Session) park() {
+	stow(s.p, s.mon)
 
 	// Only now is it safe to blank the screen: the panel is off it, so the
 	// last frame the user saw was the menu rather than an empty box.
@@ -585,6 +592,7 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 	// scale and only then settles to its configured size at the real scale;
 	// announcing readiness before the settle would let a menu render at the
 	// wrong metrics (wrong column count, wrapped rows on reveal).
+	_ = p.SetOpacity(0)
 	if err := p.Show(); err != nil {
 		logging.Log.Warn().Msgf("menus: mapping a spare: %v", err)
 		return 1
@@ -605,7 +613,7 @@ func runHost(p *katnip.Panel, mon outputs.Monitor, fxDir string, in <-chan wire.
 	for {
 		// Idle until a bar assigns this spare a menu. Drain vaxis events so
 		// a long-idle spare never wedges vaxis on a full event buffer.
-		open, ok := waitOpen(vx, in, quit)
+		open, ok := waitOpen(vx, in, quit, func() { stow(p, mon) })
 		if !ok {
 			return 0
 		}
@@ -832,7 +840,7 @@ func awaitResize(vx *vaxis.Vaxis, p *katnip.Panel, quit <-chan struct{}, cols, r
 // waitOpen blocks until the owner sends MsgOpen, draining vaxis events in
 // the meantime so an idle spare never stalls vaxis. Returns false once the
 // host has to go, MsgClose arrives, or the terminal quits.
-func waitOpen(vx *vaxis.Vaxis, ctrl <-chan wire.Msg, quit <-chan struct{}) (wire.Msg, bool) {
+func waitOpen(vx *vaxis.Vaxis, ctrl <-chan wire.Msg, quit <-chan struct{}, stow func()) (wire.Msg, bool) {
 	for {
 		select {
 		case ev := <-vx.Events():
@@ -845,6 +853,9 @@ func waitOpen(vx *vaxis.Vaxis, ctrl <-chan wire.Msg, quit <-chan struct{}) (wire
 		case m := <-ctrl:
 			if m.Type == wire.MsgClose && !m.Keep {
 				return wire.Msg{}, false
+			}
+			if m.Type == wire.MsgHide {
+				stow()
 			}
 			if m.Type == wire.MsgOpen {
 				return m, true

@@ -8,6 +8,8 @@ package menus
 
 import (
 	"errors"
+	"slices"
+	"sync"
 
 	"github.com/codelif/outputs"
 	"github.com/nekorg/katnip"
@@ -87,7 +89,7 @@ const (
 	warmCols = 20
 	warmRows = 5
 	// offScreenMargin parks a warm spare this many logical units past the
-	// output's right edge, where the compositor maps it invisibly. The menu
+	// rightmost monitor, where the compositor maps it invisibly. The menu
 	// is brought on-screen by a later Move (the reveal).
 	offScreenMargin = 2000
 )
@@ -103,18 +105,52 @@ const (
 // CatcherTag names the catcher on output.
 func CatcherTag(output string) string { return "catcher:" + output }
 
-// parkX is where a panel waits off-screen: past its output's right edge, or
-// far enough right to be invisible when the output is unknown.
-func parkX(mon outputs.Monitor) int {
-	if mon.ScaledWidth > 0 {
-		return mon.ScaledWidth + offScreenMargin
+// layout is every connected monitor. wlroots compositors draw a panel that is
+// off its own output on whatever output it lands on.
+var layout struct {
+	mu   sync.Mutex
+	mons []outputs.Monitor
+}
+
+// setLayout reports whether a parked panel has to move.
+func setLayout(mons []outputs.Monitor) bool {
+	layout.mu.Lock()
+	defer layout.mu.Unlock()
+	prev := layout.mons
+	layout.mons = slices.Clone(mons)
+	return slices.ContainsFunc(mons, func(m outputs.Monitor) bool {
+		old, ok := findMonitor(prev, m.Name)
+		return ok && pastLayout(old, prev) != pastLayout(m, mons)
+	})
+}
+
+// pastLayout is past the right edge of every monitor, counted from mon's left
+// edge.
+func pastLayout(mon outputs.Monitor, mons []outputs.Monitor) int {
+	edge := mon.X + mon.ScaledWidth
+	for _, m := range mons {
+		edge = max(edge, m.X+m.ScaledWidth)
 	}
-	return 100000
+	return edge - mon.X + offScreenMargin
+}
+
+// parkX is where a panel waits off-screen, far enough right to be invisible
+// when the output is unknown.
+func parkX(mon outputs.Monitor) int {
+	if mon.ScaledWidth <= 0 {
+		return 100000
+	}
+	layout.mu.Lock()
+	defer layout.mu.Unlock()
+	if now, ok := findMonitor(layout.mons, mon.Name); ok {
+		mon = now
+	}
+	return pastLayout(mon, layout.mons)
 }
 
 // spareOptions describe a warm menu host on mon: pinned to that output (so
 // its cell scale matches the eventual on-screen scale even while parked off
-// it), parked past its right edge, with a non-grabbing focus policy so an
+// it), parked past every monitor, with a non-grabbing focus policy so an
 // idle spare never steals the keyboard. The host maps itself off-screen
 // (paying the map round-trip while idle) and switches to exclusive focus only
 // when a menu reveals it. The size is a placeholder; the host resizes to the

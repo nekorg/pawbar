@@ -37,7 +37,7 @@ const (
 	// parent -> catcher. the catcher answers clicks with MsgClicked and
 	// strip pointer transitions with MsgStripHover / MsgStripLeave.
 	MsgShow        // cover the output on top layer
-	MsgHide        // park off-screen on top layer
+	MsgHide        // park off-screen on top layer; an idle menu host takes it too
 	MsgShowOverlay // cover the output on overlay layer (over fullscreen)
 	MsgHideOverlay // park off-screen on overlay layer
 	MsgStrip       // 2px invisible hover strip at top edge on overlay layer

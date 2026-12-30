@@ -151,6 +151,7 @@ func (b *desk) setBarEdge(edge string) {
 // panels.
 func (b *desk) reloaded() {
 	b.catchers.Reapply()
+	b.pool.Repark()
 }
 
 // setShadersDir points the menus at a newly loaded shader pipeline and tells
@@ -674,6 +675,7 @@ func (b *desk) setOutputs(names []string) {
 	b.recomputeCatchersLocked()
 	b.mu.Unlock()
 	b.backoff.Keep(names)
+	menus.SetLayout(b.pool, b.catchers)
 	b.pool.SetOutputs(names)
 	if !b.menusOff {
 		b.catchers.SetOutputs(names)

@@ -88,6 +88,15 @@ func (sp *spare) stopped() bool {
 	}
 }
 
+// repark is for idle spares only, a menu would vanish. the host reads it
+// before any later MsgOpen.
+func (sp *spare) repark() {
+	select {
+	case sp.in <- wire.Msg{Type: wire.MsgHide}:
+	default:
+	}
+}
+
 // kill stops the host and returns once it is gone. A host that ignores the
 // stop loses its panel under it, which ends anything still drawing.
 func (sp *spare) kill() {
@@ -233,6 +242,32 @@ func (b *Pool) SetOutputs(names []string) {
 		go sp.kill()
 	}
 	b.kick()
+}
+
+// SetLayout keeps parked panels off every monitor after one came, went or
+// moved.
+func SetLayout(b *Pool, cs *Catchers) {
+	mons, err := b.monitors()
+	if err != nil {
+		logging.Log.Debug().Msgf("menus: monitor query for parking failed: %v", err)
+		return
+	}
+	if setLayout(mons) {
+		b.Repark()
+		cs.repark()
+	}
+}
+
+// Repark has idle spares park again, after the monitors changed or a kitty
+// config reload made them opaque.
+func (b *Pool) Repark() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, queue := range b.idle {
+		for _, sp := range queue {
+			sp.repark()
+		}
+	}
 }
 
 // WarmFor records that the pointer is on output, which is the pool's cue to
@@ -448,6 +483,8 @@ func (b *Pool) warmOne(output string, mon outputs.Monitor) {
 	keep := err == nil && !b.closed && sp.gen == b.gen && b.live(output) < b.want[output]
 	if keep {
 		b.idle[output] = append(b.idle[output], sp)
+		// the monitors may have moved while it warmed
+		sp.repark()
 	}
 	b.mu.Unlock()
 
