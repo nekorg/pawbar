@@ -13,6 +13,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/services/bus"
 )
 
 //go:embed powerprofiles.yaml
@@ -58,9 +59,9 @@ type ppModule struct {
 
 func (m *ppModule) Init(ctx *module.Ctx[module.None]) error {
 	m.ctx = ctx
-	conn, err := dbus.ConnectSystemBus()
+	conn, err := bus.System()
 	if err != nil {
-		return fmt.Errorf("system bus: %w", err)
+		return err
 	}
 	m.conn = conn
 	m.obj = conn.Object(ppIface, ppPath)

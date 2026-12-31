@@ -12,6 +12,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/internal/services/bus"
 )
 
 type ResumeEvent struct{ Source string }
@@ -22,12 +23,12 @@ func watchResume(ctx context.Context) <-chan ResumeEvent {
 	go func() {
 		defer close(out)
 
-		bus, err := dbus.ConnectSystemBus()
+		conn, err := bus.System()
 		if err != nil {
-			logging.Log.Warn().Msgf("resume watch disabled: system bus: %v", err)
+			logging.Log.Warn().Msgf("resume watch disabled: %v", err)
 			return
 		}
-		defer func() { _ = bus.Close() }()
+		defer func() { _ = conn.Close() }()
 
 		logindOpts := []dbus.MatchOption{
 			dbus.WithMatchSender("org.freedesktop.login1"),
@@ -40,20 +41,20 @@ func watchResume(ctx context.Context) <-chan ResumeEvent {
 			dbus.WithMatchMember("Resuming"),
 		}
 
-		if err := bus.AddMatchSignal(logindOpts...); err != nil {
+		if err := conn.AddMatchSignal(logindOpts...); err != nil {
 			logging.Log.Warn().Msgf("resume watch: login1 match: %v", err)
 		}
-		if err := bus.AddMatchSignal(upowerOpts...); err != nil {
+		if err := conn.AddMatchSignal(upowerOpts...); err != nil {
 			logging.Log.Warn().Msgf("resume watch: upower match: %v", err)
 		}
 		defer func() {
-			_ = bus.RemoveMatchSignal(logindOpts...)
-			_ = bus.RemoveMatchSignal(upowerOpts...)
+			_ = conn.RemoveMatchSignal(logindOpts...)
+			_ = conn.RemoveMatchSignal(upowerOpts...)
 		}()
 
 		sigC := make(chan *dbus.Signal, 8)
-		bus.Signal(sigC)
-		defer bus.RemoveSignal(sigC)
+		conn.Signal(sigC)
+		defer conn.RemoveSignal(sigC)
 
 		var last time.Time
 		const debounce = 250 * time.Millisecond

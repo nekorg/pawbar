@@ -13,6 +13,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/internal/services/bus"
 )
 
 // When picks what counts as saving. Either one is enough.
@@ -46,9 +47,9 @@ func Watch(ctx context.Context, when When) <-chan bool {
 	out := make(chan bool)
 	go func() {
 		defer close(out)
-		conn, err := dbus.ConnectSystemBus()
+		conn, err := bus.System()
 		if err != nil {
-			logging.Log.Warn().Msgf("power: system bus: %v", err)
+			logging.Log.Warn().Msgf("power: %v", err)
 			conn = nil
 		} else {
 			defer func() { _ = conn.Close() }()

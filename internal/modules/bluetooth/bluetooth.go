@@ -12,6 +12,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/services/bus"
 )
 
 type bluetoothModule struct {
@@ -23,11 +24,9 @@ type bluetoothModule struct {
 }
 
 func (m *bluetoothModule) Init(ctx *module.Ctx[module.None]) error {
-	// Private connection: Stop closes it, and closing the shared
-	// dbus.SystemBus() connection would break every other consumer.
-	conn, err := dbus.ConnectSystemBus()
+	conn, err := bus.System()
 	if err != nil {
-		return fmt.Errorf("system bus: %w", err)
+		return err
 	}
 	rule := "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'"
 	if call := conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, rule); call.Err != nil {

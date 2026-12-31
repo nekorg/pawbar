@@ -21,6 +21,7 @@ import (
 	"github.com/nekorg/pawbar/internal/menus/menu"
 	"github.com/nekorg/pawbar/internal/menus/wire"
 	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/services/bus"
 )
 
 const (
@@ -37,9 +38,7 @@ const (
 
 // sessionBus is one connection for every tray menu this process opens. A
 // fresh one per open put an auth handshake on the click path.
-var sessionBus = sync.OnceValues(func() (*dbus.Conn, error) {
-	return dbus.ConnectSessionBus()
-})
+var sessionBus = sync.OnceValues(bus.Session)
 
 type Layout struct {
 	Id         int32

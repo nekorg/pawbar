@@ -19,6 +19,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/internal/services/bus"
 )
 
 const (
@@ -85,7 +86,7 @@ type seek struct {
 }
 
 func (s *Service) Start() error {
-	conn, err := dbus.ConnectSessionBus()
+	conn, err := bus.Session()
 	if err != nil {
 		return err
 	}

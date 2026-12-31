@@ -7,6 +7,7 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/logging"
 	"github.com/nekorg/pawbar/internal/menus/menu"
+	"github.com/nekorg/pawbar/internal/services/bus"
 )
 
 // sessionMenu builds the session-controls menu (reboot, poweroff, suspend,
@@ -36,9 +37,9 @@ func sessionMenu() *menu.List {
 }
 
 func connect() (*dbus.Conn, dbus.BusObject, error) {
-	conn, err := dbus.ConnectSystemBus()
+	conn, err := bus.System()
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to connect system bus: %w", err)
+		return nil, nil, err
 	}
 	obj := conn.Object(
 		"org.freedesktop.login1",

@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/services/bus"
 	"github.com/nekorg/pawbar/internal/services/uevent"
 )
 
@@ -83,9 +83,9 @@ func (b *sysfsBackend) writers() []writer {
 // session to set its own seat's backlight, so this needs no group
 // membership, no udev rule and raises no polkit prompt.
 func (b *sysfsBackend) setViaLogind(raw int) error {
-	conn, err := dbus.ConnectSystemBus()
+	conn, err := bus.System()
 	if err != nil {
-		return fmt.Errorf("system bus: %w", err)
+		return err
 	}
 	defer func() { _ = conn.Close() }()
 

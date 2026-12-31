@@ -12,6 +12,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/module"
+	"github.com/nekorg/pawbar/internal/services/bus"
 )
 
 //go:embed awake.yaml
@@ -38,18 +39,18 @@ const (
 
 type idleModule struct {
 	ctx        *module.Ctx[module.None]
-	bus        *dbus.Conn
+	conn       *dbus.Conn
 	handle     dbus.ObjectPath
 	inhibiting bool
 }
 
 func (m *idleModule) Init(ctx *module.Ctx[module.None]) error {
 	m.ctx = ctx
-	bus, err := dbus.SessionBus()
+	conn, err := bus.Session()
 	if err != nil {
-		return fmt.Errorf("session bus: %w", err)
+		return err
 	}
-	m.bus = bus
+	m.conn = conn
 	return nil
 }
 
@@ -74,10 +75,13 @@ func (m *idleModule) Stop(ctx *module.Ctx[module.None]) {
 			ctx.Log("releasing idle inhibition: %v", err)
 		}
 	}
+	if m.conn != nil {
+		_ = m.conn.Close()
+	}
 }
 
 func (m *idleModule) inhibitIdle() error {
-	obj := m.bus.Object(portalBusName, dbus.ObjectPath(portalObjectPath))
+	obj := m.conn.Object(portalBusName, dbus.ObjectPath(portalObjectPath))
 	call := obj.Call(ifaceInhibit+".Inhibit", 0, "", uint32(flagIdle), map[string]dbus.Variant{})
 	if call.Err != nil {
 		return fmt.Errorf("inhibit call failed: %w", call.Err)
@@ -91,7 +95,7 @@ func (m *idleModule) inhibitIdle() error {
 }
 
 func (m *idleModule) closeRequest() error {
-	req := m.bus.Object(portalBusName, m.handle)
+	req := m.conn.Object(portalBusName, m.handle)
 	if call := req.Call(ifaceRequest+".Close", 0); call.Err != nil {
 		return fmt.Errorf("remove inhibition: %w", call.Err)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/nekorg/pawbar/internal/logging"
+	"github.com/nekorg/pawbar/internal/services/bus"
 )
 
 const (
@@ -107,9 +108,9 @@ type UPowerDevice struct {
 }
 
 func ConnectUPower() (*dbus.Conn, <-chan *dbus.Signal, error) {
-	conn, err := dbus.ConnectSystemBus()
+	conn, err := bus.System()
 	if err != nil {
-		logging.Log.Warn().Msgf("battery: dbus: failed to connect to system bus")
+		logging.Log.Warn().Msgf("battery: %v", err)
 		return nil, nil, err
 	}
 

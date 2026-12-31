@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/godbus/dbus/v5"
+	"github.com/nekorg/pawbar/internal/services/bus"
 )
 
 // The ddcutil-service transport.
@@ -65,7 +66,7 @@ type dbusTransport struct {
 // service, and cached because the answer cannot change without the user
 // installing a package.
 var ServiceAvailable = sync.OnceValue(func() bool {
-	conn, err := dbus.ConnectSessionBus()
+	conn, err := bus.Session()
 	if err != nil {
 		return false
 	}
@@ -87,11 +88,9 @@ func openDBusTransport(d Display) (transport, error) {
 		return nil, errors.New("no EDID to identify the display with")
 	}
 
-	// Private connection: Close is ours to call, and closing the shared
-	// dbus.SessionBus() would break every other consumer in the process.
-	conn, err := dbus.ConnectSessionBus()
+	conn, err := bus.Session()
 	if err != nil {
-		return nil, fmt.Errorf("session bus: %w", err)
+		return nil, err
 	}
 
 	t := &dbusTransport{conn: conn, obj: conn.Object(ddcServiceName, ddcServicePath), edid: edid}
