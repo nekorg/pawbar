@@ -69,6 +69,13 @@ fetch -o - https://github.com/nekorg/pawbar/releases/download/v%PAWBAR_VERSION%/
 install pawbar-v%PAWBAR_VERSION%-freebsd-amd64/pawbar /usr/local/bin/
 ```
 
+FreeBSD doesn't start a D-Bus session on its own, and [`tray`](/docs/modules/tray) and
+[`mpris`](/docs/modules/mpris) need one. `dbus-run-session` starts it together with the compositor:
+
+```sh
+dbus-run-session sway
+```
+
 [Compatibility](/docs/compatibility#freebsd) lists the modules that are different on FreeBSD.
 For [effects](/docs/effects), install `slang`.
 
