@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -500,7 +501,8 @@ right:
   - tvolume:
       on:
         scroll-up: volume-up 5
-        right: [{ run: "notify-send hi" }, { notify: "hello" }]
+        right: [{ run: "notify-send 'a b'" }, { notify: "hello" }]
+        left: { run: [notify-send, a b] }
         middle: { cycle: [loud] }
       states:
         loud: { fg: "#ff0000" }
@@ -509,8 +511,11 @@ right:
 	if a := on["scroll-up"][0]; a.Verb != "volume-up" || len(a.Args) != 1 || a.Args[0] != "5" {
 		t.Errorf("verb args: %+v", a)
 	}
-	if len(on["right"]) != 2 || on["right"][0].Run[0] != "notify-send" || on["right"][1].Notify != "hello" {
+	if len(on["right"]) != 2 || !slices.Equal(on["right"][0].Run, []string{"sh", "-c", "notify-send 'a b'"}) || on["right"][1].Notify != "hello" {
 		t.Errorf("action list: %+v", on["right"])
+	}
+	if r := on["left"][0].Run; !slices.Equal(r, []string{"notify-send", "a b"}) {
+		t.Errorf("run list: %q", r)
 	}
 	if len(on["middle"][0].Cycle) != 1 {
 		t.Errorf("cycle: %+v", on["middle"])

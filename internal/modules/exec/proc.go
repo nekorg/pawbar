@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/nekorg/pawbar/internal/module"
 )
 
 const (
@@ -36,13 +38,13 @@ type event struct {
 
 var errTimeout = errors.New("timed out")
 
-// run starts argv in its own process group and reports through emit until
+// run starts c in its own process group and reports through emit until
 // it ends. stream sends every stdout line, otherwise the last non-empty one
 // rides along with the end. cancelling ctx sends the group SIGTERM, then
 // SIGKILL if it lingers
-func run(ctx context.Context, argv []string, stream bool, emit func(event), logf func(string, ...any)) {
+func run(ctx context.Context, c module.Command, stream bool, emit func(event), logf func(string, ...any)) {
 	start := time.Now()
-	cmd := osexec.Command(argv[0], argv[1:]...)
+	cmd := c.Cmd()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

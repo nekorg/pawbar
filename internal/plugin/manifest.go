@@ -45,7 +45,7 @@ type Manifest struct {
 	Doc      string
 	Version  string
 	Homepage string
-	Command  []string
+	Command  module.Command
 	Protocol int
 	Requires []string
 
@@ -141,12 +141,8 @@ func (m *Manifest) parse(root ast.Node, src string) error {
 		case "homepage":
 			err = text(v, key, &m.Homepage)
 		case "command":
-			if yamlx.IsSeq(v) {
-				err = list(v, key, &m.Command)
-			} else {
-				var s string
-				err = text(v, key, &s)
-				m.Command = strings.Fields(s)
+			if err := yamlx.Decode(v, &m.Command); err != nil {
+				return bad(v, "%s", yamlx.Message(err))
 			}
 		case "protocol":
 			protocol = true
@@ -365,12 +361,21 @@ func (m *Manifest) parseVerbs(n ast.Node) error {
 	})
 }
 
-// argv is the command to start: a path is inside the plugin's folder, a
-// bare name is looked up in PATH.
-func (m *Manifest) argv() []string {
+// program is what the command starts: a path is inside the plugin's folder,
+// a bare name is looked up in PATH. Empty when only the shell knows.
+func (m *Manifest) program() string {
+	p := m.Command.Program()
+	if strings.Contains(p, "/") && !filepath.IsAbs(p) {
+		p = filepath.Join(m.Dir, p)
+	}
+	return p
+}
+
+// argv is the command to start, from the plugin's folder.
+func (m *Manifest) argv() module.Command {
 	argv := slices.Clone(m.Command)
-	if strings.Contains(argv[0], "/") && !filepath.IsAbs(argv[0]) {
-		argv[0] = filepath.Join(m.Dir, argv[0])
+	if _, shell := argv.Text(); !shell {
+		argv[0] = m.program()
 	}
 	return argv
 }
@@ -386,12 +391,15 @@ func (m *Manifest) Runnable() error {
 	if len(missing) > 0 {
 		return fmt.Errorf("needs %s, which is not installed", strings.Join(missing, ", "))
 	}
-	argv := m.argv()
-	if _, err := osexec.LookPath(argv[0]); err != nil {
-		if st, serr := os.Stat(argv[0]); serr == nil && !st.IsDir() {
-			return fmt.Errorf("%s is not executable, chmod +x it", argv[0])
+	p := m.program()
+	if p == "" {
+		return nil
+	}
+	if _, err := osexec.LookPath(p); err != nil {
+		if st, serr := os.Stat(p); serr == nil && !st.IsDir() {
+			return fmt.Errorf("%s is not executable, chmod +x it", p)
 		}
-		return fmt.Errorf("command %s not found", argv[0])
+		return fmt.Errorf("command %s not found", p)
 	}
 	return nil
 }

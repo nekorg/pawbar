@@ -7,12 +7,30 @@
 package core
 
 import (
-	"os/exec"
+	"errors"
 	"slices"
 
 	"github.com/nekorg/pawbar/internal/module"
 	"github.com/rs/zerolog"
 )
+
+// spawn runs c to its end and only minds when it couldn't be started.
+func spawn(c module.Command) error {
+	cmd := c.Cmd()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	// reap it, or every click leaves a zombie
+	_ = cmd.Wait()
+	// how a shell says the same
+	switch cmd.ProcessState.ExitCode() {
+	case 126:
+		return errors.New("not executable")
+	case 127:
+		return errors.New("command not found")
+	}
+	return nil
+}
 
 // RunGroupActions executes group-level actions (run, notify, toggle-drawer).
 func RunGroupActions(acts []module.Action, log zerolog.Logger, notify func(string), toggleDrawer func()) {
@@ -23,14 +41,10 @@ func RunGroupActions(acts []module.Action, log zerolog.Logger, notify func(strin
 				toggleDrawer()
 			}
 		case len(a.Run) > 0:
-			argv := a.Run
 			go func() {
-				cmd := exec.Command(argv[0], argv[1:]...)
-				if err := cmd.Start(); err != nil {
-					log.Error().Msgf("group run %v: %v", argv, err)
-					return
+				if err := spawn(a.Run); err != nil {
+					log.Error().Msgf("group run %s: %v", a.Run, err)
 				}
-				_ = cmd.Wait()
 			}()
 		case a.Notify != "":
 			notify(a.Notify)
@@ -75,15 +89,10 @@ func (e *Engine) runAction(r *runner, a module.Action, at module.VerbArgs) {
 		e.runVerb(r, a, at)
 
 	case len(a.Run) > 0:
-		argv := a.Run
 		r.ctx.Go(func() {
-			cmd := exec.Command(argv[0], argv[1:]...)
-			if err := cmd.Start(); err != nil {
-				e.log.Error().Str("module", r.in().Name).Msgf("run %v: %v", argv, err)
-				return
+			if err := spawn(a.Run); err != nil {
+				e.log.Error().Str("module", r.in().Name).Msgf("run %s: %v", a.Run, err)
 			}
-			// Reap the child; fire-and-forget leaves a zombie per click.
-			_ = cmd.Wait()
 		})
 
 	case a.Notify != "":

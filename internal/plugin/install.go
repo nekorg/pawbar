@@ -373,9 +373,9 @@ func checkout(ctx context.Context, src Source, dir string) error {
 // program makes sure the plugin's command is there, downloading it when the
 // repo doesn't have it. It returns the path of what it downloaded.
 func (in *Installer) program(ctx context.Context, src Source, version, dir string, m *Manifest) (string, error) {
-	cmd := m.Command[0]
+	cmd := m.Command.Program()
 	if !strings.Contains(cmd, "/") {
-		return "", nil // from PATH
+		return "", nil // from PATH, or up to the shell
 	}
 	if !filepath.IsLocal(cmd) {
 		return "", fmt.Errorf("its command %s is outside its own folder", cmd)
@@ -593,10 +593,14 @@ func (m *Manifest) Kind(rec *Record) string {
 	if rec != nil && rec.Binary != "" {
 		return "a program, downloaded prebuilt from the release"
 	}
-	if !strings.Contains(m.Command[0], "/") {
-		return "runs " + m.Command[0]
+	p := m.program()
+	switch {
+	case p == "":
+		return "a shell command"
+	case !strings.Contains(p, "/"):
+		return "runs " + p
 	}
-	f, err := os.Open(m.argv()[0])
+	f, err := os.Open(p)
 	if err != nil {
 		return "a program"
 	}

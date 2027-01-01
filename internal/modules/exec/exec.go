@@ -113,7 +113,7 @@ func (m *execModule) start() {
 		ctx, cancel = context.WithTimeout(m.root, o.Timeout.Go())
 	}
 	m.running, m.cancel = true, cancel
-	argv, stream := []string(o.Command), o.Continuous
+	command, stream := o.Command, o.Continuous
 	emit := func(ev event) {
 		ev.gen = gen
 		select {
@@ -124,7 +124,7 @@ func (m *execModule) start() {
 	logf := m.ctx.Log
 	m.ctx.Go(func() {
 		defer cancel()
-		run(ctx, argv, stream, emit, logf)
+		run(ctx, command, stream, emit, logf)
 	})
 }
 

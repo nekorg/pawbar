@@ -74,7 +74,7 @@ var MultiClicks = []string{
 type Action struct {
 	Verb   string   // invoke a module verb, with Args
 	Args   []string //
-	Run    []string // spawn a command (argv)
+	Run    Command  // spawn a command
 	Notify string   // send a desktop notification
 	Set    string   // toggle a user-defined state
 	Cycle  []string // cycle through user-defined states (off -> [0] -> [1] -> ... -> off)

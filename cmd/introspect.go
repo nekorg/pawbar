@@ -158,7 +158,7 @@ func actionValue(a module.Action) any {
 		}
 		return a.Verb
 	case len(a.Run) > 0:
-		return map[string]any{"run": strings.Join(a.Run, " ")}
+		return map[string]any{"run": a.Run}
 	case a.Notify != "":
 		return map[string]any{"notify": a.Notify}
 	case a.Set != "":

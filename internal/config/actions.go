@@ -25,7 +25,7 @@ var onKeys = append(append(append([]string{}, module.Buttons...), module.MultiCl
 // Grammar per binding:
 //
 //	left: toggle-mute              # verb (words after the name are args)
-//	left: { run: "cmd args" }      # or run: [cmd, arg]
+//	left: { run: "cmd | cmd" }     # a shell; run: [cmd, arg] without one
 //	left: { notify: "hello" }
 //	left: { set: compact }         # toggle a state
 //	left: { cycle: [compact, full] }
@@ -121,16 +121,8 @@ func parseAction(n ast.Node, path string, issues *Issues) (module.Action, bool) 
 					}
 				}
 			case "run":
-				if yamlx.IsSeq(v) {
-					if err := yamlx.Decode(v, &a.Run); err != nil {
-						issues.add(path, v, "bad run: %s", yamlErr(err))
-					}
-				} else {
-					var s string
-					if err := yamlx.Decode(v, &s); err != nil {
-						issues.add(path, v, "bad run: %s", yamlErr(err))
-					}
-					a.Run = strings.Fields(s)
+				if err := yamlx.Decode(v, &a.Run); err != nil {
+					issues.add(path, v, "bad run: %s", yamlErr(err))
 				}
 				primaries++
 			case "notify":

@@ -137,6 +137,24 @@ func TestManifest(t *testing.T) {
 	}
 }
 
+func TestShellCommand(t *testing.T) {
+	for command, want := range map[string]string{
+		`./run.sh "$HOME" 2>/dev/null`:  "",
+		"X=1 ./missing":                 "",
+		"cd . && ./run.sh":              "",
+		"./missing --flag":              "missing not found",
+		"no-such-program-here ./run.sh": "no-such-program-here not found",
+	} {
+		m, err := Load(write(t, "name: x\ncommand: '"+command+"'\nprotocol: 1\n", "#!/bin/sh\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Runnable(); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", command, err, want)
+		}
+	}
+}
+
 func TestManifestErrors(t *testing.T) {
 	base := "name: x\ncommand: ./run.sh\nprotocol: 1\n"
 	for _, c := range []struct{ yaml, want string }{

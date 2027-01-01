@@ -58,8 +58,7 @@ type procEvents struct {
 }
 
 func startProc(m *Manifest, ev procEvents) (*proc, error) {
-	argv := m.argv()
-	cmd := osexec.Command(argv[0], argv[1:]...)
+	cmd := m.argv().Cmd()
 	cmd.Dir = m.Dir
 	// menus are kitty, whatever the bar was started from
 	cmd.Env = append(os.Environ(), "TERM=xterm-kitty", "COLORTERM=truecolor")

@@ -16,8 +16,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/nekorg/pawbar/internal/yamlx"
 )
 
 type collector struct {
@@ -122,33 +120,6 @@ func TestOutputCapped(t *testing.T) {
 	ev := c.evs[0]
 	if ev.code != 0 || len(ev.line) > maxOutput {
 		t.Errorf("code %d, line %d bytes", ev.code, len(ev.line))
-	}
-}
-
-func TestCommandForms(t *testing.T) {
-	cases := map[string][]string{
-		`uptime -p | sed 's/up //'`: {"sh", "-c", "uptime -p | sed 's/up //'"},
-		`[cat, /proc/loadavg]`:      {"cat", "/proc/loadavg"},
-	}
-	for src, want := range cases {
-		n, err := yamlx.Parse([]byte("command: " + src))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var c Command
-		if err := c.UnmarshalYAML(yamlx.Sub(n, "command")); err != nil {
-			t.Fatalf("%s: %v", src, err)
-		}
-		if strings.Join(c, "\x00") != strings.Join(want, "\x00") {
-			t.Errorf("%s: got %q", src, c)
-		}
-	}
-	for _, src := range []string{`""`, `"  "`, `[]`} {
-		n, _ := yamlx.Parse([]byte("command: " + src))
-		var c Command
-		if c.UnmarshalYAML(yamlx.Sub(n, "command")) == nil {
-			t.Errorf("%s: accepted", src)
-		}
 	}
 }
 
