@@ -360,6 +360,18 @@ func TestStubbornPluginDiesWithItsChildren(t *testing.T) {
 	}
 }
 
+func TestStopWaitsBehindAShell(t *testing.T) {
+	m := load(t, "trap 'sleep 0.3; echo bye > bye; exit' TERM\necho $$ >> pid\nwhile :; do sleep 0.1; done")
+	m.Command = module.Command{"sh", "-c", "./run.sh; exit $?"}
+	p := testPool(t)
+	p.Attach(m, "e", opts(1, 1), on1)
+	until(t, "it up", func() bool { return lines(m, "pid")[0] != "" })
+	p.Close()
+	if _, err := os.Stat(filepath.Join(m.Dir, "bye")); err != nil {
+		t.Error("killed before it was done")
+	}
+}
+
 func TestLongLineStopsThePlugin(t *testing.T) {
 	m := load(t, "head -c 2000000 /dev/zero | tr '\\0' x; sleep 60")
 	h := testPool(t).Attach(m, "e", opts(1, 1), on1)

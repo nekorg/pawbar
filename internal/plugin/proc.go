@@ -105,6 +105,9 @@ func startProc(m *Manifest, ev procEvents) (*proc, error) {
 	go func() {
 		err := cmd.Wait()
 		lived := time.Since(start)
+		// a shell dies of the SIGTERM right away, and the program it
+		// started may still be cleaning up
+		p.awaitGroup()
 		// whatever it left running goes with it
 		p.signal(syscall.SIGKILL)
 		p.mu.Lock()
@@ -243,6 +246,18 @@ func (p *proc) reap() {
 	case <-time.After(killAfter):
 		p.ev.note("did not exit in %v, killing it", killAfter)
 		p.signal(syscall.SIGKILL)
+	}
+}
+
+// awaitGroup gives a plugin that was asked to stop until reap's SIGKILL.
+func (p *proc) awaitGroup() {
+	select {
+	case <-p.stopping:
+	default:
+		return
+	}
+	for syscall.Kill(-p.cmd.Process.Pid, 0) == nil {
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
