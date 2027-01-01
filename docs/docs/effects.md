@@ -73,8 +73,8 @@ effects that are already compiled. These changes need a restart of pawbar:
 ### Pausing animations
 
 While an animated effect is visible, kitty redraws the bar at every screen refresh, which
-uses more power. `shimmer` is the only animated built-in effect. The others only need
-redraws during a change, for example on hover or after a click.
+uses more power. `shimmer`, `pulse` and `loading_stripes` are the animated built-in effects.
+The others only need redraws during a change, for example on hover or after a trigger.
 
 `pause_animations` sets when animated effects are paused:
 
@@ -197,7 +197,7 @@ lists them, and also unknown color names.
 
 ## Built-in effects
 
-`indicator`, `pill` and `segment` are drawn behind the text. The others are drawn over it,
+`gradient`, `indicator`, `pill` and `segment` are drawn behind the text. The others are drawn over it,
 so a `ripple` or `meter` with a high `strength` also tints the text. The hover and click
 timing is set for the whole bar with [`bar.motion`](/docs/bar#hover-and-press-timing).
 
@@ -385,6 +385,110 @@ the time, see [Pausing animations](#pausing-animations).
 | `tilt` | `0.45` | `-2`&nbsp;to&nbsp;`2` | how far the band leans; `0` is upright |
 | `hover_only` | `0` | `0`&nbsp;to&nbsp;`1` | `1` shows it only on hover, lower values show it weaker without hover |
 | `tint` | `#ffffff` | color | color of the light |
+
+### Underline
+
+A line at the bottom of a module. To make it grow from the center on hover, use
+`effects: {glow: false, underline: {hover_only: true, center_out: true}}`.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| `height` | `3` | thickness in pixels, from `1` to `16` |
+| `color` | `"#7aa2f7"` | line color |
+| `hover_only` | `false` | show the line only on hover |
+| `center_out` | `false` | grow from the middle instead of fading in; applies with `hover_only` |
+
+### Gradient
+
+A two-color background, drawn left to right or top to bottom. Use `bg: ~` on the
+module if its normal background covers the gradient.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| `start` | `"#7aa2f7"` | color at the left or top |
+| `end` | `"#bb9af7"` | color at the right or bottom |
+| `opacity` | `1` | opacity of the gradient, from `0` to `1` |
+| `vertical` | `false` | draw the gradient top to bottom |
+
+### Pulse
+
+A tint that fades in and out repeatedly. Use it in a [state](/docs/styling#states) to
+pulse only while that state is active.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| `strength` | `0.3` | maximum tint strength, from `0` to `1` |
+| `speed` | `1` | pulses per second, from `0.1` to `5` |
+| `tint` | `"#7aa2f7"` | color of the pulse |
+
+### Outline
+
+A hollow border inside a module. It can fade in on hover, or be enabled only in a state
+such as an active workspace.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| `width` | `1` | line thickness in pixels, from `0` to `8` |
+| `radius` | `4` | corner radius in pixels, from `0` to `64` |
+| `inset` | `1` | distance from the module edges in pixels, from `0` to `24` |
+| `color` | `"#7aa2f7"` | line color |
+| `hover_only` | `false` | show the outline only on hover |
+
+### Status dot
+
+A small dot, in the top-right corner by default. Use `x` and `y` to move it to another
+corner, an edge, or the center.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| `size` | `5` | diameter in pixels, from `2` to `24` |
+| `inset` | `2` | gap from the edge in pixels, from `0` to `24` |
+| `x` | `1` | horizontal position, `0` left to `1` right |
+| `y` | `0` | vertical position, `0` top to `1` bottom |
+| `color` | `"#9ece6a"` | dot color |
+
+### Flash
+
+A one-shot tint that fades out after a [trigger](/docs/writing-an-effect#animation). For
+example, add it in the `muted` state to flash when the volume is muted:
+
+```yaml
+right:
+  - volume:
+      states:
+        muted:
+          effects:
+            flash: {tint: "#f7768e"}
+            status_dot: {color: "#f7768e"}
+```
+
+| Parameter | Default | What it does |
+|---|---|---|
+| `strength` | `0.4` | starting opacity, from `0` to `1` |
+| `duration` | `0.3` | fade time in seconds, from `0.05` to `1` |
+| `tint` | `"#ffffff"` | flash color |
+
+### Loading stripes
+
+Moving diagonal stripes for an operation with no known progress percentage. Use this
+effect in a state that is active while the operation is running.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| `spacing` | `12` | horizontal distance between stripes in pixels, from `4` to `64` |
+| `speed` | `1` | stripe periods per second, from `0.1` to `5` |
+| `strength` | `0.22` | opacity of the stripes, from `0` to `1` |
+| `tint` | `"#ffffff"` | stripe color |
+
+### Edge fade
+
+Fades the module's pixels to transparency at its left or right edge. This includes
+the background, if visible, as well as text.
+
+| Parameter | Default | What it does |
+|---|---|---|
+| `left` | `0` | left fade width in pixels, from `0` to `128`; `0` disables it |
+| `right` | `12` | right fade width in pixels, from `0` to `128`; `0` disables it |
 
 ## Persist support
 

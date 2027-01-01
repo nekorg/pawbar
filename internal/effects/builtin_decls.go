@@ -14,6 +14,15 @@ type staticBuiltin struct {
 // pre-baked declarations for unmodified shipped builtins, verified against
 // slangc reflection by TestBuiltinDeclsAndFastParserMatchReflect.
 var staticBuiltins = map[string]staticBuiltin{
+	"edge_fade": {
+		sha256: "8282a8bfec6c6cb81a98348b324726b2c0d244a8bac0bb66f95c3b9d7e14bf6f",
+		decl: Decl{
+			Params: []Param{
+				{Name: "left", Kind: Float, N: 1, Lo: 0, Hi: 128, Offset: 0},
+				{Name: "right", Kind: Float, N: 1, Default: 12, Lo: 0, Hi: 128, Offset: 4},
+			},
+		},
+	},
 	"fade": {
 		sha256: "ab28f2a435cf5b209f380730b18559ce541180feab84ab7337c9e3069470ce30",
 		decl: Decl{
@@ -23,12 +32,35 @@ var staticBuiltins = map[string]staticBuiltin{
 			},
 		},
 	},
+	"flash": {
+		sha256: "b2a9c6e5c3e912985de427f92287a5affe3c35edd00c058062159d0adb45588e",
+		decl: Decl{
+			Trigger: 1000,
+			Params: []Param{
+				{Name: "strength", Kind: Float, N: 1, Default: 0.4, Lo: 0, Hi: 1, Offset: 0},
+				{Name: "duration", Kind: Float, N: 1, Default: 0.3, Lo: 0.05, Hi: 1, Offset: 4},
+				{Name: "tint", Kind: Float, N: 4, Color: "#ffffff", Offset: 8},
+			},
+		},
+	},
 	"glow": {
 		sha256: "236078b2313cd1b062eff996025b977ddb3e00c1c8f37cd3186a0f766abb3b40",
 		decl: Decl{
 			Params: []Param{
 				{Name: "amount", Kind: Float, N: 1, Default: 1, Lo: 0, Hi: 1, Offset: 0},
 				{Name: "tint", Kind: Float, N: 4, Offset: 4},
+			},
+		},
+	},
+	"gradient": {
+		sha256: "0fc4c2edad98b2512215ecd40819313236df8a3b1582d5aac275251a4292d186",
+		decl: Decl{
+			Stage: StageBg,
+			Params: []Param{
+				{Name: "start", Kind: Float, N: 4, Color: "#7aa2f7", Offset: 0},
+				{Name: "end", Kind: Float, N: 4, Color: "#bb9af7", Offset: 16},
+				{Name: "opacity", Kind: Float, N: 1, Default: 1, Lo: 0, Hi: 1, Offset: 32},
+				{Name: "vertical", Kind: Bool, N: 1, Offset: 36},
 			},
 		},
 	},
@@ -49,6 +81,18 @@ var staticBuiltins = map[string]staticBuiltin{
 			},
 		},
 	},
+	"loading_stripes": {
+		sha256: "4b8a4a062607b5eb20e0f5d1ee091a8ed3a0aa0d4c79838dd1fbb1ebfc87f674",
+		decl: Decl{
+			Animated: true,
+			Params: []Param{
+				{Name: "spacing", Kind: Float, N: 1, Default: 12, Lo: 4, Hi: 64, Offset: 0},
+				{Name: "speed", Kind: Float, N: 1, Default: 1, Lo: 0.1, Hi: 5, Offset: 4},
+				{Name: "strength", Kind: Float, N: 1, Default: 0.22, Lo: 0, Hi: 1, Offset: 8},
+				{Name: "tint", Kind: Float, N: 4, Color: "#ffffff", Offset: 12},
+			},
+		},
+	},
 	"meter": {
 		sha256: "9d103e206504739630ed50df89dd357736be1cf82e408c4f9253f816da27864f",
 		decl: Decl{
@@ -60,6 +104,18 @@ var staticBuiltins = map[string]staticBuiltin{
 			},
 			State: []StateField{
 				{Name: "level", N: 1, Mode: Target, Half: 60, Default: 0, Lo: 0, Hi: 1, Slot: 0},
+			},
+		},
+	},
+	"outline": {
+		sha256: "dec4cd088f571a9fc0b4e18bc3acadbcd8ca6e5dbd9609afb437d2fe3b7c012c",
+		decl: Decl{
+			Params: []Param{
+				{Name: "width", Kind: Float, N: 1, Default: 1, Lo: 0, Hi: 8, Offset: 0},
+				{Name: "radius", Kind: Float, N: 1, Default: 4, Lo: 0, Hi: 64, Offset: 4},
+				{Name: "inset", Kind: Float, N: 1, Default: 1, Lo: 0, Hi: 24, Offset: 8},
+				{Name: "color", Kind: Float, N: 4, Color: "#7aa2f7", Offset: 12},
+				{Name: "hover_only", Kind: Bool, N: 1, Offset: 28},
 			},
 		},
 	},
@@ -77,6 +133,17 @@ var staticBuiltins = map[string]staticBuiltin{
 				{Name: "hover_fill", Kind: Float, N: 4, Offset: 32},
 				{Name: "border", Kind: Float, N: 4, Offset: 48},
 				{Name: "border_width", Kind: Float, N: 1, Default: 1, Lo: 0, Hi: 8, Offset: 64},
+			},
+		},
+	},
+	"pulse": {
+		sha256: "285fbb3f7f8a1787f21e66a853f97f0cab086dd399f25506b4f0a36d939c755b",
+		decl: Decl{
+			Animated: true,
+			Params: []Param{
+				{Name: "strength", Kind: Float, N: 1, Default: 0.3, Lo: 0, Hi: 1, Offset: 0},
+				{Name: "speed", Kind: Float, N: 1, Default: 1, Lo: 0.1, Hi: 5, Offset: 4},
+				{Name: "tint", Kind: Float, N: 4, Color: "#7aa2f7", Offset: 8},
 			},
 		},
 	},
@@ -170,6 +237,29 @@ var staticBuiltins = map[string]staticBuiltin{
 				{Name: "target", N: 1, Mode: SetOnce, Default: 1, Lo: 0, Hi: 1, Slot: 0},
 				{Name: "pos", N: 1, Mode: SetOnce, Default: 1, Lo: 0, Hi: 1.5, Slot: 1},
 				{Name: "vel", N: 1, Mode: SetOnce, Default: 0, Lo: -25, Hi: 25, Slot: 2},
+			},
+		},
+	},
+	"status_dot": {
+		sha256: "c47d4521b3c30e4d6fd37d3ed03b3bac78e9f1f3025cb30c8851b79bb9a633e4",
+		decl: Decl{
+			Params: []Param{
+				{Name: "size", Kind: Float, N: 1, Default: 5, Lo: 2, Hi: 24, Offset: 0},
+				{Name: "inset", Kind: Float, N: 1, Default: 2, Lo: 0, Hi: 24, Offset: 4},
+				{Name: "x", Kind: Float, N: 1, Default: 1, Lo: 0, Hi: 1, Offset: 8},
+				{Name: "y", Kind: Float, N: 1, Lo: 0, Hi: 1, Offset: 12},
+				{Name: "color", Kind: Float, N: 4, Color: "#9ece6a", Offset: 16},
+			},
+		},
+	},
+	"underline": {
+		sha256: "7f7e9d601e77b762b60d6d2ffe3226bc9e95d531310e5a6a43a2643346bceb7d",
+		decl: Decl{
+			Params: []Param{
+				{Name: "height", Kind: Float, N: 1, Default: 3, Lo: 1, Hi: 16, Offset: 0},
+				{Name: "color", Kind: Float, N: 4, Color: "#7aa2f7", Offset: 4},
+				{Name: "hover_only", Kind: Bool, N: 1, Offset: 20},
+				{Name: "center_out", Kind: Bool, N: 1, Offset: 24},
 			},
 		},
 	},

@@ -10,8 +10,8 @@ A file with the name of a [built-in effect](/docs/effects#built-in-effects) repl
 
 ## Example
 
-This effect draws a line at the bottom of a module while the pointer is on it. It's saved
-as `effects/underline.slang`:
+This effect draws a line at the bottom of a module while the pointer is on it. Save it as
+`effects/underline.slang` to replace the [built-in underline](/docs/effects#underline):
 
 ```hlsl
 #language slang 2026
@@ -168,7 +168,7 @@ Effects that move for another reason need an attribute in front of `struct Param
 
 `ms` is a number from `1` to `60000`. `[Trigger]` can't be combined with the other two.
 
-`[Animated]` uses more power, so it's best used in a state. The effect `pulse` fades the
+`[Animated]` uses more power, so it's best used in a state. The custom effect `battery_pulse` fades the
 module to a color and back:
 
 ```hlsl
@@ -188,7 +188,7 @@ float4 draw(float4 color, Ctx c, Params p) {
 - battery:
     states:
       critical:
-        effects: {pulse: true}
+        effects: {battery_pulse: true}
 ```
 
 ![The background of a battery module at 8 percent fades to red and back once per second](/shots/own-pulse.webp)
