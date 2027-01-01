@@ -4,6 +4,31 @@ package fx
 
 import "github.com/nekorg/pawbar/internal/module"
 
+// EdgeFadeEffect is a handle on the built-in edge_fade effect.
+type EdgeFadeEffect struct{ fx *module.Effect }
+
+// EdgeFade returns a handle on the edge_fade effect. Call it once, in Init.
+func EdgeFade(ctx module.Context) *EdgeFadeEffect {
+	return &EdgeFadeEffect{ctx.Core().Effect("edge_fade")}
+}
+
+// Handle returns the untyped handle, for module.Use.
+func (e *EdgeFadeEffect) Handle() *module.Effect {
+	if e == nil {
+		return nil
+	}
+	return e.fx
+}
+
+// Trigger restarts the effect's clock.
+func (e *EdgeFadeEffect) Trigger() { e.fx.Trigger() }
+
+// SetLeft sets left, 0 to 128, default 0.
+func (e *EdgeFadeEffect) SetLeft(v float64) { e.fx.Set("left", v) }
+
+// SetRight sets right, 0 to 128, default 12.
+func (e *EdgeFadeEffect) SetRight(v float64) { e.fx.Set("right", v) }
+
 // FadeEffect is a handle on the built-in fade effect.
 type FadeEffect struct{ fx *module.Effect }
 
@@ -25,6 +50,34 @@ func (e *FadeEffect) Trigger() { e.fx.Trigger() }
 
 // SetStrength sets strength, 0 to 1, default 1.
 func (e *FadeEffect) SetStrength(v float64) { e.fx.Set("strength", v) }
+
+// FlashEffect is a handle on the built-in flash effect.
+type FlashEffect struct{ fx *module.Effect }
+
+// Flash returns a handle on the flash effect. Call it once, in Init.
+func Flash(ctx module.Context) *FlashEffect {
+	return &FlashEffect{ctx.Core().Effect("flash")}
+}
+
+// Handle returns the untyped handle, for module.Use.
+func (e *FlashEffect) Handle() *module.Effect {
+	if e == nil {
+		return nil
+	}
+	return e.fx
+}
+
+// Trigger restarts the effect's clock.
+func (e *FlashEffect) Trigger() { e.fx.Trigger() }
+
+// SetStrength sets strength, 0 to 1, default 0.4.
+func (e *FlashEffect) SetStrength(v float64) { e.fx.Set("strength", v) }
+
+// SetDuration sets duration, 0.05 to 1, default 0.3.
+func (e *FlashEffect) SetDuration(v float64) { e.fx.Set("duration", v) }
+
+// SetTint sets the tint colour.
+func (e *FlashEffect) SetTint(c module.Color) { e.fx.SetColor("tint", c) }
 
 // GlowEffect is a handle on the built-in glow effect.
 type GlowEffect struct{ fx *module.Effect }
@@ -50,6 +103,43 @@ func (e *GlowEffect) SetAmount(v float64) { e.fx.Set("amount", v) }
 
 // SetTint sets the tint colour.
 func (e *GlowEffect) SetTint(c module.Color) { e.fx.SetColor("tint", c) }
+
+// GradientEffect is a handle on the built-in gradient effect.
+type GradientEffect struct{ fx *module.Effect }
+
+// Gradient returns a handle on the gradient effect. Call it once, in Init.
+func Gradient(ctx module.Context) *GradientEffect {
+	return &GradientEffect{ctx.Core().Effect("gradient")}
+}
+
+// Handle returns the untyped handle, for module.Use.
+func (e *GradientEffect) Handle() *module.Effect {
+	if e == nil {
+		return nil
+	}
+	return e.fx
+}
+
+// Trigger restarts the effect's clock.
+func (e *GradientEffect) Trigger() { e.fx.Trigger() }
+
+// SetStart sets the start colour.
+func (e *GradientEffect) SetStart(c module.Color) { e.fx.SetColor("start", c) }
+
+// SetEnd sets the end colour.
+func (e *GradientEffect) SetEnd(c module.Color) { e.fx.SetColor("end", c) }
+
+// SetOpacity sets opacity, 0 to 1, default 1.
+func (e *GradientEffect) SetOpacity(v float64) { e.fx.Set("opacity", v) }
+
+// SetVertical sets vertical.
+func (e *GradientEffect) SetVertical(on bool) {
+	v := 0.0
+	if on {
+		v = 1
+	}
+	e.fx.Set("vertical", v)
+}
 
 // IndicatorEffect is a handle on the built-in indicator effect.
 type IndicatorEffect struct{ fx *module.Effect }
@@ -94,6 +184,37 @@ func (e *IndicatorEffect) SetBorder(c module.Color) { e.fx.SetColor("border", c)
 // SetBorderWidth sets border_width, 0 to 8, default 1.
 func (e *IndicatorEffect) SetBorderWidth(v float64) { e.fx.Set("border_width", v) }
 
+// LoadingStripesEffect is a handle on the built-in loading_stripes effect.
+type LoadingStripesEffect struct{ fx *module.Effect }
+
+// LoadingStripes returns a handle on the loading_stripes effect. Call it once, in Init.
+func LoadingStripes(ctx module.Context) *LoadingStripesEffect {
+	return &LoadingStripesEffect{ctx.Core().Effect("loading_stripes")}
+}
+
+// Handle returns the untyped handle, for module.Use.
+func (e *LoadingStripesEffect) Handle() *module.Effect {
+	if e == nil {
+		return nil
+	}
+	return e.fx
+}
+
+// Trigger restarts the effect's clock.
+func (e *LoadingStripesEffect) Trigger() { e.fx.Trigger() }
+
+// SetSpacing sets spacing, 4 to 64, default 12.
+func (e *LoadingStripesEffect) SetSpacing(v float64) { e.fx.Set("spacing", v) }
+
+// SetSpeed sets speed, 0.1 to 5, default 1.
+func (e *LoadingStripesEffect) SetSpeed(v float64) { e.fx.Set("speed", v) }
+
+// SetStrength sets strength, 0 to 1, default 0.22.
+func (e *LoadingStripesEffect) SetStrength(v float64) { e.fx.Set("strength", v) }
+
+// SetTint sets the tint colour.
+func (e *LoadingStripesEffect) SetTint(c module.Color) { e.fx.SetColor("tint", c) }
+
 // MeterEffect is a handle on the built-in meter effect.
 type MeterEffect struct{ fx *module.Effect }
 
@@ -124,6 +245,46 @@ func (e *MeterEffect) SetHold(v float64) { e.fx.Set("hold", v) }
 
 // SetLevel eases the effect's level toward v, 0 to 1.
 func (e *MeterEffect) SetLevel(v float64) { e.fx.SetState("level", v) }
+
+// OutlineEffect is a handle on the built-in outline effect.
+type OutlineEffect struct{ fx *module.Effect }
+
+// Outline returns a handle on the outline effect. Call it once, in Init.
+func Outline(ctx module.Context) *OutlineEffect {
+	return &OutlineEffect{ctx.Core().Effect("outline")}
+}
+
+// Handle returns the untyped handle, for module.Use.
+func (e *OutlineEffect) Handle() *module.Effect {
+	if e == nil {
+		return nil
+	}
+	return e.fx
+}
+
+// Trigger restarts the effect's clock.
+func (e *OutlineEffect) Trigger() { e.fx.Trigger() }
+
+// SetWidth sets width, 0 to 8, default 1.
+func (e *OutlineEffect) SetWidth(v float64) { e.fx.Set("width", v) }
+
+// SetRadius sets radius, 0 to 64, default 4.
+func (e *OutlineEffect) SetRadius(v float64) { e.fx.Set("radius", v) }
+
+// SetInset sets inset, 0 to 24, default 1.
+func (e *OutlineEffect) SetInset(v float64) { e.fx.Set("inset", v) }
+
+// SetColor sets the color colour.
+func (e *OutlineEffect) SetColor(c module.Color) { e.fx.SetColor("color", c) }
+
+// SetHoverOnly sets hover_only.
+func (e *OutlineEffect) SetHoverOnly(on bool) {
+	v := 0.0
+	if on {
+		v = 1
+	}
+	e.fx.Set("hover_only", v)
+}
 
 // PillEffect is a handle on the built-in pill effect.
 type PillEffect struct{ fx *module.Effect }
@@ -167,6 +328,34 @@ func (e *PillEffect) SetBorder(c module.Color) { e.fx.SetColor("border", c) }
 
 // SetBorderWidth sets border_width, 0 to 8, default 1.
 func (e *PillEffect) SetBorderWidth(v float64) { e.fx.Set("border_width", v) }
+
+// PulseEffect is a handle on the built-in pulse effect.
+type PulseEffect struct{ fx *module.Effect }
+
+// Pulse returns a handle on the pulse effect. Call it once, in Init.
+func Pulse(ctx module.Context) *PulseEffect {
+	return &PulseEffect{ctx.Core().Effect("pulse")}
+}
+
+// Handle returns the untyped handle, for module.Use.
+func (e *PulseEffect) Handle() *module.Effect {
+	if e == nil {
+		return nil
+	}
+	return e.fx
+}
+
+// Trigger restarts the effect's clock.
+func (e *PulseEffect) Trigger() { e.fx.Trigger() }
+
+// SetStrength sets strength, 0 to 1, default 0.3.
+func (e *PulseEffect) SetStrength(v float64) { e.fx.Set("strength", v) }
+
+// SetSpeed sets speed, 0.1 to 5, default 1.
+func (e *PulseEffect) SetSpeed(v float64) { e.fx.Set("speed", v) }
+
+// SetTint sets the tint colour.
+func (e *PulseEffect) SetTint(c module.Color) { e.fx.SetColor("tint", c) }
 
 // RevealDropEffect is a handle on the built-in reveal.drop effect.
 type RevealDropEffect struct{ fx *module.Effect }
@@ -389,3 +578,80 @@ func (e *SpringEffect) SetPos(v float64) { e.fx.SetState("pos", v) }
 
 // SetVel sets the effect's vel to v, -25 to 25.
 func (e *SpringEffect) SetVel(v float64) { e.fx.SetState("vel", v) }
+
+// StatusDotEffect is a handle on the built-in status_dot effect.
+type StatusDotEffect struct{ fx *module.Effect }
+
+// StatusDot returns a handle on the status_dot effect. Call it once, in Init.
+func StatusDot(ctx module.Context) *StatusDotEffect {
+	return &StatusDotEffect{ctx.Core().Effect("status_dot")}
+}
+
+// Handle returns the untyped handle, for module.Use.
+func (e *StatusDotEffect) Handle() *module.Effect {
+	if e == nil {
+		return nil
+	}
+	return e.fx
+}
+
+// Trigger restarts the effect's clock.
+func (e *StatusDotEffect) Trigger() { e.fx.Trigger() }
+
+// SetSize sets size, 2 to 24, default 5.
+func (e *StatusDotEffect) SetSize(v float64) { e.fx.Set("size", v) }
+
+// SetInset sets inset, 0 to 24, default 2.
+func (e *StatusDotEffect) SetInset(v float64) { e.fx.Set("inset", v) }
+
+// SetX sets x, 0 to 1, default 1.
+func (e *StatusDotEffect) SetX(v float64) { e.fx.Set("x", v) }
+
+// SetY sets y, 0 to 1, default 0.
+func (e *StatusDotEffect) SetY(v float64) { e.fx.Set("y", v) }
+
+// SetColor sets the color colour.
+func (e *StatusDotEffect) SetColor(c module.Color) { e.fx.SetColor("color", c) }
+
+// UnderlineEffect is a handle on the built-in underline effect.
+type UnderlineEffect struct{ fx *module.Effect }
+
+// Underline returns a handle on the underline effect. Call it once, in Init.
+func Underline(ctx module.Context) *UnderlineEffect {
+	return &UnderlineEffect{ctx.Core().Effect("underline")}
+}
+
+// Handle returns the untyped handle, for module.Use.
+func (e *UnderlineEffect) Handle() *module.Effect {
+	if e == nil {
+		return nil
+	}
+	return e.fx
+}
+
+// Trigger restarts the effect's clock.
+func (e *UnderlineEffect) Trigger() { e.fx.Trigger() }
+
+// SetHeight sets height, 1 to 16, default 3.
+func (e *UnderlineEffect) SetHeight(v float64) { e.fx.Set("height", v) }
+
+// SetColor sets the color colour.
+func (e *UnderlineEffect) SetColor(c module.Color) { e.fx.SetColor("color", c) }
+
+// SetHoverOnly sets hover_only.
+func (e *UnderlineEffect) SetHoverOnly(on bool) {
+	v := 0.0
+	if on {
+		v = 1
+	}
+	e.fx.Set("hover_only", v)
+}
+
+// SetCenterOut sets center_out.
+func (e *UnderlineEffect) SetCenterOut(on bool) {
+	v := 0.0
+	if on {
+		v = 1
+	}
+	e.fx.Set("center_out", v)
+}
