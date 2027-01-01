@@ -30,6 +30,10 @@ func TestManPageIsComplete(t *testing.T) {
 	k := newParser(&c, io.Discard, io.Discard)
 	flags := func(where string, flags []*kong.Flag) {
 		for _, f := range flags {
+			// only sway uses it
+			if f.Name == "bar-id" {
+				continue
+			}
 			for _, want := range append([]string{"--" + f.Name}, f.Envs...) {
 				if !strings.Contains(sections[where], want) {
 					t.Errorf("section %q lacks %s", where, want)

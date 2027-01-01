@@ -34,7 +34,8 @@ type Options struct {
 
 // Run puts up the bars and returns the exit status once a signal stops it.
 func Run(o Options) int {
-	lock, holder, err := acquireLock()
+	leash := takeLeash()
+	lock, holder, err := awaitLock(leash)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "pawbar is already running")
 		if holder > 0 {
@@ -84,6 +85,7 @@ func Run(o Options) int {
 	}
 	// The flag only ever turns waiting off, so it needs no "was it set"
 	// bookkeeping: either side asking to leave is enough.
+	s.leash = leash
 	s.exitWithoutMonitors = o.ExitWithoutMonitors || f.Bar.ExitWithoutMonitors
 	return s.run()
 }

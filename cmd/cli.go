@@ -33,6 +33,7 @@ type runCmd struct {
 	Strict              bool     `help:"refuse to start on any config issue" env:"PAWBAR_STRICT"`
 	Output              []string `help:"monitor(s) to put a bar on, overriding bar.outputs; repeatable, or all/none" env:"PAWBAR_OUTPUT" placeholder:"NAME"`
 	ExitWithoutMonitors bool     `help:"exit instead of waiting when the compositor reports no monitors" env:"PAWBAR_EXIT_WITHOUT_MONITORS"`
+	BarID               string   `help:"the bar block sway starts pawbar for; not used" name:"bar-id" short:"b" hidden:"" placeholder:"ID"`
 }
 
 func (c *runCmd) Run() error {

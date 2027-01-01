@@ -106,6 +106,8 @@ type supervisor struct {
 	// desk is what the bars share. nil in tests, which have no kitty.
 	desk *desk
 
+	// leash closes when sway replaces the bar it started, nil without one
+	leash <-chan struct{}
 	// exitWithoutMonitors ends the run when the compositor reports no
 	// monitors, instead of idling until one appears.
 	exitWithoutMonitors bool
@@ -345,6 +347,11 @@ func (s *supervisor) run() int {
 		case <-effectsCh:
 			s.log.Info().Msgf("shaders: files in %s changed, restart pawbar to reload shaders", s.effectsDir)
 			notify("pawbar: shaders changed", "restart pawbar to reload effects")
+
+		case <-s.leash:
+			s.log.Info().Msgf("sway let go of its bar, stopping %d bar(s)", len(s.running))
+			s.shutdown()
+			return 0
 
 		case sig := <-sigs:
 			s.log.Info().Msgf("received %s, stopping %d bar(s)", bar.SignalName(sig), len(s.running))

@@ -16,6 +16,7 @@ func TestCLIRouting(t *testing.T) {
 		"":                        "run",
 		"--strict":                "run",
 		"--output eDP-1":          "run",
+		"-b bar-0":                "run",
 		"config check":            "config check",
 		"config resolved":         "config resolved",
 		"config defaults clock":   "config defaults <modules>",
